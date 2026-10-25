@@ -5,4 +5,3 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
-QNT005 | DimensionalAnalysis | Error | Invalid conversion class
