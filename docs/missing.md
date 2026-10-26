@@ -6,11 +6,15 @@ reasons a mistake gets through.
 ## Unknown results
 
 - Methods with plain `float` parameters and return types. Calling them is fine, but the result has no quantity.
-- `Math.Pow`, `Math.Cbrt`, and every other `Math` or `MathF` method outside the
-  [quantity-preserving list](how-it-works.md#how-quantities-combine). `Math.Cbrt(volume)` is not a length. Exponential,
+- Every other `Math` or `MathF` method outside the
+  [table of combinations](how-it-works.md#how-quantities-combine), such as `Floor` and `Round`. Exponential,
   logarithmic, and trigonometric functions are not in this group. Their results are dimensionless.
-- `Math.Sqrt` of a quantity with an odd exponent. `Math.Sqrt(area)` is a length, but `Math.Sqrt(distance)` is
-  unknown.
+- A root of a quantity whose exponents do not divide. `Math.Sqrt(area)` is a length, but `Math.Sqrt(distance)` and
+  `Math.Cbrt(area)` are unknown. `RootN` with a variable degree is unknown too.
+- `Pow` of a quantity with a constant fractional exponent that gives a non-integer exponent. `Math.Pow(length, 1.5)` is
+  unknown. A constant that is not a fraction with a denominator up to 12 reports
+  [QNT006](diagnostics.md#qnt006) on a base with a dimension. The base needs a reference value first, as in
+  `Math.Pow(pressure / referencePressure, 0.37)`.
 - A conditional with mismatched branches. `flag ? length : time` is unknown, so `Metre m = flag ? length : time;`
   passes. Passed to a `Metre` parameter, it is reported as an unannotated argument.
 - The `%` operator, bitwise operators, shifts, `++`, and `--`. The one exception is `&` on vectors, which keeps the

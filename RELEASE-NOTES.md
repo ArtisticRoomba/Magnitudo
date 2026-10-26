@@ -10,6 +10,11 @@ Do not edit released sections by hand pretty please.
 
 - The result of `Exp`, `Log`, `Sin`, `Cos`, and the other transcendental functions is now dimensionless. Assigning it
   to a non-dimensionless quantity, such as `Kelvin t = MathF.Exp(raw);`, reports QNT002.
+- `Pow` with a non-constant exponent now reports QNT006 for a base or exponent with a dimension.
+  `MathF.Pow(length, n)` with a variable `n` compiled before. A constant exponent that is not a fraction, such as
+  `MathF.Pow(pressure, 0.37f)`, reports QNT006 on a base with a dimension. Divide the base by a reference value first.
+- `Math.Pow` and `Math.Cbrt` of a quantity now have a quantity. Assigning the result to a target of another dimension
+  reports QNT002.
 
 ### New features
 
@@ -17,6 +22,16 @@ Do not edit released sections by hand pretty please.
   transcendental functions of `Math`, `MathF`, `float`, and `double`. A literal or unknown argument passes.
 - The result of these functions is dimensionless, so `amplitude * MathF.Sin(omega * t)` is a length. A result
   computed from literals only is a literal.
+- `Pow` with a constant exponent multiplies the exponents. A fraction such as `1.5` or `0.5` also divides them, so
+  `Pow(area, 1.5f)` is a volume. A result that is not an integer power is unknown.
+- `Pow` with a dimensionless base gives a dimensionless result. A variable exponent with an unannotated base gives an
+  unknown result, so `Metre y = MathF.Pow(raw, n);` is silent.
+- `Cbrt` and `float.RootN` or `double.RootN` with a constant degree divide them.
+- `Atan2` and `Atan2Pi` need arguments of the same dimension and give a dimensionless result. Two lengths are correct.
+- `Hypot` gives the common quantity of its arguments. `Lerp` needs endpoints of one dimension and a dimensionless `t`.
+- Scalar `FusedMultiplyAdd` and `MultiplyAddEstimate` give the product's quantity and check the addend.
+- `Sqrt`, `Abs`, `Clamp`, `Max`, `Min`, `CopySign`, and their siblings now cover the static methods of `float` and
+  `double`, so `float.Sqrt(area)` is a length.
 
 ### Bugfixes
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -312,16 +313,28 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
             if (IsTranscendental(operation.TargetMethod))
             {
-                AnalyzeTranscendental(context, operation);
+                ReportNonDimensionless(context, operation, operation.Arguments);
                 return;
             }
+
+            if (IsMathMethod(operation.TargetMethod) && AnalyzeMath(context, operation))
+                return;
 
             // CopySign(x, y) uses only the sign of y, so y can have any quantity.
             if (!IsQuantityPreservingMath(operation.TargetMethod) || IsCopySign(operation.TargetMethod))
                 return;
 
+            ReportArgumentMismatches(context, operation.Arguments);
+        }
+
+        /// <summary>
+        ///     Reports every known argument whose quantity differs from the first known argument, as QNT003.
+        /// </summary>
+        private void ReportArgumentMismatches(
+            OperationAnalysisContext context, IEnumerable<IArgumentOperation> arguments)
+        {
             var expected = QuantityValue.Unknown;
-            foreach (var argument in operation.Arguments)
+            foreach (var argument in arguments)
             {
                 var actual = Infer(argument.Value);
                 if (!actual.IsKnown)
@@ -346,9 +359,64 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        private void AnalyzeTranscendental(OperationAnalysisContext context, IInvocationOperation operation)
+        /// <summary>
+        ///     Applies the checks of <c>Pow</c>, <c>Atan2</c>, <c>Lerp</c>, and the fused multiply-add functions.
+        /// </summary>
+        /// <returns>
+        ///     <see langword="true" /> when the method has its own rule, so the caller skips the other checks.
+        /// </returns>
+        private bool AnalyzeMath(OperationAnalysisContext context, IInvocationOperation operation)
         {
-            foreach (var argument in operation.Arguments)
+            var arguments = operation.Arguments.OrderBy(argument => argument.Parameter?.Ordinal ?? int.MaxValue)
+                .ToList();
+            switch (operation.TargetMethod.Name)
+            {
+                case "Pow" when arguments.Count == 2:
+                    // A constant exponent gives the base a dimension or an unknown one. A variable exponent
+                    // needs a pure number on both sides. A constant with no fraction gives a dimensioned base no
+                    // unit, so the base must be dimensionless.
+                    // An exponent beyond the range of the dimension model is silent, because the call is valid.
+                    if (!TryGetConstant(arguments[1].Value, out double power))
+                        ReportNonDimensionless(context, operation, arguments);
+                    else if (ClassifyExponent(power, out _, out _) == ExponentShape.NotAFraction)
+                        ReportNonDimensionless(context, operation, arguments.Take(1));
+
+                    return true;
+                case "Atan2" or "Atan2Pi" when arguments.Count == 2:
+                    // Atan2(dy, dx) is an angle for two lengths, so the arguments need only match each other.
+                    ReportArgumentMismatches(context, arguments);
+                    return true;
+                case "Lerp" when arguments.Count == 3:
+                    ReportArgumentMismatches(context, arguments.Take(2));
+                    ReportNonDimensionless(context, operation, arguments.Skip(2));
+                    return true;
+                case "FusedMultiplyAdd" or "MultiplyAddEstimate" when arguments.Count == 3:
+                {
+                    var product = Infer(arguments[0].Value).Multiply(Infer(arguments[1].Value));
+                    var addend = Infer(arguments[2].Value);
+                    if (AreIncompatible(product, addend))
+                    {
+                        context.ReportDiagnostic(
+                            Diagnostic.Create(
+                                Diagnostics.IncompatibleArgument,
+                                arguments[2].Value.Syntax.GetLocation(),
+                                addend,
+                                arguments[2].Parameter?.Name ?? "value",
+                                product));
+                    }
+
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
+        private void ReportNonDimensionless(
+            OperationAnalysisContext context, IInvocationOperation operation,
+            IEnumerable<IArgumentOperation> arguments)
+        {
+            foreach (var argument in arguments)
             {
                 var actual = Infer(argument.Value);
                 if (!actual.IsKnown || actual.Dimensions!.IsScalar())
@@ -445,8 +513,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             : GetElementQuantity(source, invocation.Type);
                     }
 
-                    if (IsSquareRoot(invocation.TargetMethod))
-                        return Infer(GetArgument(invocation, 0)).SquareRoot();
+                    if (IsMathMethod(invocation.TargetMethod) && InferMath(invocation) is { } math)
+                        return math;
 
                     if (IsCopySign(invocation.TargetMethod))
                         return Infer(GetArgument(invocation, 0));
@@ -563,7 +631,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 case VectorRule.FusedMultiplyAdd when operands.Count == 3:
                     return Merge(operands[0].Quantity.Multiply(operands[1].Quantity), operands[2].Quantity);
                 case VectorRule.SquareRoot when operands.Count == 1:
-                    return operands[0].Quantity.SquareRoot();
+                    return operands[0].Quantity.Root(2);
                 default:
                     return QuantityValue.Unknown;
             }
@@ -971,15 +1039,162 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>
-        ///     Returns <see langword="true" /> for <c>Math.Sqrt</c> and <c>MathF.Sqrt</c>.
+        ///     Returns <see langword="true" /> for a static method of <c>Math</c>, <c>MathF</c>, <c>float</c>, or
+        ///     <c>double</c>.
         /// </summary>
-        /// <remarks>
-        ///     <c>Math.Cbrt</c> and <c>Math.Pow</c> are not square roots, so they stay unknown. <c>Pow</c> would need a
-        ///     constant exponent to have a dimension at all.
-        /// </remarks>
-        private static bool IsSquareRoot(IMethodSymbol method)
+        private static bool IsMathMethod(IMethodSymbol method)
         {
-            return method.Name == "Sqrt" && method.ContainingType.ToDisplayString() is "System.Math" or "System.MathF";
+            if (!method.IsStatic)
+                return false;
+
+            // Every invocation passes through here, so the check compares names instead of building a display string.
+            var containingType = method.ContainingType;
+            return containingType.SpecialType is SpecialType.System_Single or SpecialType.System_Double ||
+                   containingType is
+                   {
+                       Name: "Math" or "MathF",
+                       ContainingType: null,
+                       ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+                   };
+        }
+
+        /// <summary>
+        ///     Infers the result of <c>Sqrt</c>, <c>Cbrt</c>, <c>RootN</c>, <c>Pow</c>, <c>Atan2</c>, <c>Lerp</c>, and
+        ///     the fused multiply-add functions.
+        /// </summary>
+        /// <returns>
+        ///     The result quantity, or <see langword="null" /> when the method has no rule of its own.
+        /// </returns>
+        private QuantityValue? InferMath(IInvocationOperation invocation)
+        {
+            var first = Infer(GetArgument(invocation, 0));
+            switch (invocation.TargetMethod.Name)
+            {
+                case "Sqrt":
+                    return first.Root(2);
+                case "Cbrt":
+                    return first.Root(3);
+                case "RootN":
+                    return TryGetInteger(GetArgument(invocation, 1), out int degree) && degree != 0
+                        ? first.Root(degree)
+                        : QuantityValue.Unknown;
+                case "Pow":
+                {
+                    var exponent = GetArgument(invocation, 1);
+                    if (TryGetConstant(exponent, out double power))
+                    {
+                        if (ClassifyExponent(power, out int numerator, out int denominator) == ExponentShape.Fraction)
+                            return first.Power(numerator).Root(denominator);
+
+                        // QNT006 covers a dimensioned base, and an exponent out of range gives it an unknown
+                        // result. Otherwise this is a literal, an unknown, or a dimensionless base.
+                        if (first.IsKnown && first.Dimensions!.IsScalar())
+                            return QuantityValue.Dimensionless;
+
+                        return first.IsLiteralScalar ? first : QuantityValue.Unknown;
+                    }
+
+                    // An unannotated base stays unknown, as for a constant exponent. A known or literal base is
+                    // a pure number here, because QNT006 reports a base with a dimension.
+                    if (!first.IsKnown && !first.IsLiteralScalar)
+                        return QuantityValue.Unknown;
+
+                    return first.IsLiteralScalar && Infer(exponent).IsLiteralScalar
+                        ? QuantityValue.LiteralScalar
+                        : QuantityValue.Dimensionless;
+                }
+                case "Atan2" or "Atan2Pi":
+                    return invocation.Arguments.All(argument => Infer(argument.Value).IsLiteralScalar)
+                        ? QuantityValue.LiteralScalar
+                        : QuantityValue.Dimensionless;
+                case "Lerp":
+                    return Infer(GetArgument(invocation, 1)) is { IsKnown: true } end && !first.IsKnown ? end : first;
+                case "FusedMultiplyAdd" or "MultiplyAddEstimate":
+                    return Merge(first.Multiply(Infer(GetArgument(invocation, 1))), Infer(GetArgument(invocation, 2)));
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        ///     Reads a numeric constant from an argument, looking through conversions.
+        /// </summary>
+        private static bool TryGetConstant(IOperation? operation, out double value)
+        {
+            value = 0;
+            if (operation is null)
+                return false;
+
+            var constant = operation.ConstantValue;
+            if (!constant.HasValue && Unwrap(operation) is { } inner)
+                constant = inner.ConstantValue;
+
+            if (constant is not { HasValue: true, Value: { } raw } || raw is string or bool or char ||
+                raw is not IConvertible convertible)
+                return false;
+
+            value = convertible.ToDouble(CultureInfo.InvariantCulture);
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static bool TryGetInteger(IOperation? operation, out int value)
+        {
+            value = 0;
+            if (!TryGetConstant(operation, out double constant) || constant != Math.Floor(constant) ||
+                Math.Abs(constant) > 1024)
+                return false;
+
+            value = (int)constant;
+            return true;
+        }
+
+        /// <summary>
+        ///     The largest numerator that a constant exponent can have. Exponents of a dimension are 32-bit
+        ///     integers, and this limit keeps the product with a catalog exponent in range.
+        /// </summary>
+        private const int MaxExponentNumerator = 1 << 16;
+
+        private enum ExponentShape
+        {
+            Fraction,
+            OutOfRange,
+            NotAFraction
+        }
+
+        /// <summary>
+        ///     Writes a constant exponent as a fraction with the smallest denominator from 1 to 12.
+        /// </summary>
+        /// <param name="value">The constant exponent.</param>
+        /// <param name="numerator">The numerator when the result is <see cref="ExponentShape.Fraction" />.</param>
+        /// <param name="denominator">The denominator when the result is <see cref="ExponentShape.Fraction" />.</param>
+        /// <returns>
+        ///     <see cref="ExponentShape.Fraction" /> when the constant is k/n with n up to 12 and k up to
+        ///     <see cref="MaxExponentNumerator" />. <see cref="ExponentShape.OutOfRange" /> is such a fraction with a
+        ///     larger numerator. <see cref="ExponentShape.NotAFraction" /> is any other constant.
+        /// </returns>
+        /// <remarks>
+        ///     The match tolerates the rounding of a <c>float</c> constant, so <c>1f / 3f</c> is 1/3.
+        /// </remarks>
+        private static ExponentShape ClassifyExponent(double value, out int numerator, out int denominator)
+        {
+            numerator = 0;
+            denominator = 1;
+            for (int n = 1; n <= 12; n++)
+            {
+                double scaled = value * n;
+                double rounded = Math.Round(scaled);
+                if (Math.Abs(scaled - rounded) > 1e-6 * n)
+                    continue;
+
+                if (Math.Abs(rounded) > MaxExponentNumerator)
+                    return ExponentShape.OutOfRange;
+
+                numerator = (int)rounded;
+                denominator = n;
+                return ExponentShape.Fraction;
+            }
+
+            return ExponentShape.NotAFraction;
         }
 
         /// <summary>
@@ -987,17 +1202,12 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         ///     functions of <c>Math</c>, <c>MathF</c>, <c>float</c>, and <c>double</c>.
         /// </summary>
         /// <remarks>
-        ///     The match uses the containing type and the name, so every overload is covered. <c>Atan2</c>, <c>Pow</c>,
-        ///     and <c>Cbrt</c> are not in the set.
+        ///     The match uses the containing type and the name, so every overload is covered. <c>Atan2</c> and <c>Pow</c>
+        ///     are not in the set.
         /// </remarks>
         private static bool IsTranscendental(IMethodSymbol method)
         {
-            if (!method.IsStatic || !TranscendentalNames.Contains(method.Name))
-                return false;
-
-            var containingType = method.ContainingType;
-            return containingType.SpecialType is SpecialType.System_Single or SpecialType.System_Double ||
-                   containingType.ToDisplayString() is "System.Math" or "System.MathF";
+            return TranscendentalNames.Contains(method.Name) && IsMathMethod(method);
         }
 
         private readonly static HashSet<string> TranscendentalNames = new(StringComparer.Ordinal)
@@ -1042,11 +1252,12 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
         private static bool IsQuantityPreservingMath(IMethodSymbol method)
         {
-            string containingType = method.ContainingType.ToDisplayString();
-            if (containingType is not ("System.Math" or "System.MathF"))
+            if (!IsMathMethod(method))
                 return false;
 
-            return method.Name is "Abs" or "Clamp" or "CopySign" or "Max" or "MaxMagnitude" or "Min" or "MinMagnitude";
+            return method.Name is "Abs" or "Clamp" or "CopySign" or "Hypot" or "Max" or "MaxMagnitude"
+                or "MaxMagnitudeNumber" or "MaxNumber" or "Min" or "MinMagnitude" or "MinMagnitudeNumber"
+                or "MinNumber";
         }
 
         private static string GetOperatorText(IBinaryOperation operation)
@@ -1184,14 +1395,24 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>
-        ///     Halves the exponents. An odd exponent gives unknown, and a literal stays a literal.
+        ///     Divides the exponents by <paramref name="n" />. An exponent that does not divide gives unknown, and a
+        ///     literal stays a literal.
         /// </summary>
-        internal QuantityValue SquareRoot()
+        internal QuantityValue Root(int n)
         {
             if (!IsKnown)
                 return this;
 
-            return Dimensions!.TrySquareRoot(out var root) ? new QuantityValue(root) : Unknown;
+            return Dimensions!.TryRoot(n, out var root) ? new QuantityValue(root) : Unknown;
+        }
+
+        /// <summary>
+        ///     Multiplies the exponents by <paramref name="n" />. A literal stays a literal, and an unknown stays
+        ///     unknown. A zero power is dimensionless.
+        /// </summary>
+        internal QuantityValue Power(int n)
+        {
+            return IsKnown ? new QuantityValue(Dimensions!.Power(n)) : this;
         }
 
         public override string ToString()

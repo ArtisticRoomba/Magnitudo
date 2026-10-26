@@ -368,23 +368,38 @@ internal sealed class DimensionVector : IEquatable<DimensionVector>
     }
 
     /// <summary>
-    ///     Halves every exponent, which is the dimension of a square root.
+    ///     Multiplies every exponent by <paramref name="power" />, which is the dimension of an integer power.
     /// </summary>
-    /// <param name="root">The halved dimension, or <see langword="null" /> when the method returns false.</param>
-    /// <returns>
-    ///     <see langword="false" /> when an exponent is odd. Exponents are integers, so <c>length^1</c> has no square
-    ///     root in the model.
-    /// </returns>
-    internal bool TrySquareRoot(out DimensionVector? root)
+    /// <param name="power">The exponent of the power. Zero gives <see cref="Dimensionless" />.</param>
+    internal DimensionVector Power(int power)
     {
-        if (_exponents.Any(pair => pair.Value % 2 != 0))
+        if (power == 0)
+            return Dimensionless;
+
+        return new DimensionVector(
+            _exponents.ToImmutableSortedDictionary(
+                pair => pair.Key, pair => pair.Value * power, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    ///     Divides every exponent by <paramref name="n" />, which is the dimension of an n-th root.
+    /// </summary>
+    /// <param name="n">The degree of the root. It must not be zero. A negative degree inverts the result.</param>
+    /// <param name="root">The root dimension, or <see langword="null" /> when the method returns false.</param>
+    /// <returns>
+    ///     <see langword="false" /> when an exponent is not divisible by <paramref name="n" />. Exponents are
+    ///     integers, so <c>length^1</c> has no square root in the model.
+    /// </returns>
+    internal bool TryRoot(int n, out DimensionVector? root)
+    {
+        if (n == 0 || _exponents.Any(pair => pair.Value % n != 0))
         {
             root = null;
             return false;
         }
 
         root = new DimensionVector(
-            _exponents.ToImmutableSortedDictionary(pair => pair.Key, pair => pair.Value / 2, StringComparer.Ordinal));
+            _exponents.ToImmutableSortedDictionary(pair => pair.Key, pair => pair.Value / n, StringComparer.Ordinal));
         return true;
     }
 

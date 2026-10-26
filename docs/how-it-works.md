@@ -98,9 +98,18 @@ $$
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Not a quantity | QNT001 if they differ |
 | `-a`, `+a`, `(a)`, casts | The operand's quantity | None |
 | `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown | None |
-| `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude` on `Math` or `MathF` | The common dimension | [QNT003](diagnostics.md#qnt003) if arguments differ |
-| `CopySign(x, y)` on `Math` or `MathF` | $[x]$ | None, because `y` only supplies a sign |
-| `Sqrt(x)` on `Math` or `MathF` | $[x]^{1/2}$ when every exponent of $[x]$ is even, otherwise unknown | None |
+| `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double` | The common dimension | [QNT003](diagnostics.md#qnt003) if arguments differ |
+| `CopySign(x, y)` on `Math`, `MathF`, `float`, or `double` | $[x]$ | None, because `y` only supplies a sign |
+| `Sqrt(x)` on `Math`, `MathF`, `float`, or `double` | $[x]^{1/2}$ when every exponent of $[x]$ is even, otherwise unknown | None |
+| `Cbrt(x)` | $[x]^{1/3}$ when every exponent is divisible by 3, otherwise unknown | None |
+| `RootN(x, n)` on `float` or `double`, constant integer `n` other than 0 | $[x]^{1/n}$ when every exponent is divisible by `n`, otherwise unknown. A variable `n` gives unknown. | None |
+| `Pow(x, y)`, constant integer `y` | $[x]^{y}$. A zero `y` is dimensionless. A literal `x` gives a literal. | None |
+| `Pow(x, k/n)`, constant `y` equal to a fraction with `n` from 2 to 12 | $[x]^{k/n}$ when every exponent times `k` is divisible by `n`, otherwise unknown. `0.5` is `Sqrt(x)`. | None |
+| `Pow(x, y)`, constant `y` that is not such a fraction | Dimensionless for a dimensionless `x`, otherwise unknown | [QNT006](diagnostics.md#qnt006) if `x` is known and not dimensionless |
+| `Pow(x, y)`, variable `y` | Unknown for an unknown `x`. Otherwise dimensionless, and two literals give a literal. | [QNT006](diagnostics.md#qnt006) if `x` or `y` is known and not dimensionless |
+| `Atan2(y, x)`, `Atan2Pi(y, x)` | Dimensionless. Two literals give a literal. | QNT003 if `y` and `x` differ. Two lengths are correct. |
+| `FusedMultiplyAdd(a, b, c)` on `Math`, `MathF`, `float`, or `double`, and `MultiplyAddEstimate` on `float` or `double` | $[a][b]$ | QNT003 if $[c]$ differs from $[a][b]$ |
+| `Lerp(a, b, t)` on `float` or `double` | The common dimension of `a` and `b` | QNT003 if `a` and `b` differ. QNT006 if `t` is known and not dimensionless. |
 | `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other transcendental functions on `Math`, `MathF`, `float`, or `double` | Dimensionless. A literal argument gives a literal. | [QNT006](diagnostics.md#qnt006) if an argument is known and not dimensionless |
 | A call with a declared return quantity | That quantity | None |
 | Anything else | Unknown | None |
@@ -124,7 +133,19 @@ $$
 $$
 
 Exponents are integers, so `MathF.Sqrt(distance)` has no dimension in the model. Its result is unknown, not an error.
-A square root of a literal is a literal. `Math.Cbrt` and `Math.Pow` stay unknown.
+A square root of a literal is a literal. `Cbrt` and `RootN` follow the same rule with a divisor of 3 or `n`.
+
+`Pow` with a constant integer exponent multiplies the exponents, so `MathF.Pow(length, 2f)` is an area. A constant
+fraction such as `1.5` is $3/2$. The analyzer multiplies the exponents by 3 and divides by 2, so `Pow(area, 1.5f)` is a
+volume. `Pow(length, 1.5f)` is unknown, because the exponent 3/2 is not an integer. A variable exponent could give any
+power, so `Pow` then needs a dimensionless base and exponent. `MathF.Pow(length, n)` reports QNT006. An unannotated
+base stays unknown, so `Metre y = MathF.Pow(raw, n);` passes. A constant such as `0.37` has no fraction, so a base with
+a dimension would get no unit. `MathF.Pow(pressure, 0.37f)` reports QNT006 on the base. Write
+`MathF.Pow(pressure / referencePressure, 0.37f)` instead. A fraction with a numerator above 65536 is valid but outside
+the range of the model, so its result is unknown and nothing is reported.
+
+`Atan2(dy, dx)` divides two values and takes an angle, so the arguments need the same dimension and the result is
+dimensionless. QNT006 does not apply, because two lengths are correct.
 
 An exponential, logarithm, or trigonometric function has no dimension to give back, because its Taylor series adds
 terms of every power of the argument. Such a series is valid only when the argument is dimensionless. The analyzer

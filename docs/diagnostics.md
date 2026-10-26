@@ -12,7 +12,7 @@ Messages print quantities as exponent vectors, as described in
 | [QNT003](#qnt003) | Incompatible argument quantity | An argument does not match the parameter's quantity. |
 | [QNT004](#qnt004) | Incompatible return quantity | A returned value does not match the declared return quantity. |
 | [QNT005](#qnt005) | Invalid conversion class | A `[UnitConversions]` class is not static partial, or is generic or nested. |
-| [QNT006](#qnt006) | Argument must be dimensionless | A transcendental function such as `Math.Exp` gets an argument with a dimension. |
+| [QNT006](#qnt006) | Argument must be dimensionless | A transcendental function such as `Math.Exp`, a `Pow` with a non-constant exponent or a non-fraction constant exponent, or a `Lerp` weight has a dimension. |
 
 The examples use this catalog:
 
@@ -209,6 +209,19 @@ functions are `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Sinh`,
 `Atanh`, and their variants (`Exp2`, `ExpM1`, `Log10`, `LogP1`, `SinPi`, `SinCos`, and so on) on `Math`, `MathF`,
 `float`, and `double`. Every argument is checked, including the base in `Math.Log(a, newBase)`. Literal and unknown
 arguments pass.
+
+`Pow` is checked in two cases. A variable exponent needs a dimensionless base and a dimensionless exponent. A
+constant exponent that is not a fraction with a denominator up to 12, such as `0.37`, needs a dimensionless base.
+The analyzer reports the base. A literal, unknown, or dimensionless base passes. A fraction such as `1.5` passes
+for any base, because it has a dimension rule.
+
+A dimensioned base raised to a power like `0.37` has no unit. Empirical correlations hide this, because their
+constants absorb the unit. Divide the base by a reference value first:
+
+```csharp
+MathF.Pow(pressure / referencePressure, 0.37f)
+```
+`Lerp(a, b, t)` checks `t` only. QNT006 does not check `Atan2`. [QNT003](#qnt003) requires its two arguments to match.
 
 These functions are power series, so they add terms of every power of the argument. That is meaningful only when the
 argument has no dimension. An Arrhenius factor needs the activation energy divided by the thermal energy:

@@ -677,11 +677,9 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [TestCase("MathF.Sqrt(distance)")]
-    [TestCase("MathF.Pow(distance, 2f)")]
     [TestCase("MathF.Floor(distance)")]
     [TestCase("(float)Math.Sqrt(distance)")]
     [TestCase("(float)Math.Cbrt(distance)")]
-    [TestCase("(float)Math.Pow(distance, 2d)")]
     public async Task MathMethodsOutsideTheQuantityPreservingListHaveNoQuantity(string expression)
     {
         string source = $$"""
@@ -4071,9 +4069,9 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(diagnostics, Is.Empty);
     }
 
-    [TestCase("MathF.Cbrt(d * d * d)")]
-    [TestCase("MathF.Pow(d * d, 0.5f)")]
-    [TestCase("(float)Math.Pow(d * d, 0.5d)")]
+    [TestCase("MathF.Cbrt(d * d)")]
+    [TestCase("float.RootN(d * d, 3)")]
+    [TestCase("float.RootN(d * d * d, 0)")]
     [TestCase("MathF.ReciprocalSqrtEstimate(d * d)")]
     public async Task OtherRootsStayUnknown(string expression)
     {
@@ -4305,6 +4303,477 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostics.Select(diagnostic => diagnostic.GetMessage()), Does.Contain(
                 "Argument of 'Single.Exp' has quantity 'length', but it must be dimensionless"));
         });
+    }
+
+    private const string MathCatalog = """
+                                       length | Metre | global::System.Single | length=1
+                                       time | Second | global::System.Single | time=1
+                                       area | SquareMetre | global::System.Single | length=2
+                                       volume | CubicMetre | global::System.Single | length=3
+                                       ratio | Ratio | global::System.Single | 1
+                                       """;
+
+    private static string[] Described(ImmutableArray<Diagnostic> diagnostics)
+    {
+        return diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}").ToArray();
+    }
+
+    [Test]
+    public async Task PowWithAnIntegerConstantMultipliesTheExponents()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, SquareMetre a)
+                                  {
+                                      SquareMetre ok = MathF.Pow(d, 2f);
+                                      SquareMetre ok64 = (float)Math.Pow(d, 2);
+                                      SquareMetre okFloat = float.Pow(d, 2.0f);
+                                      Metre inverse = 1f / MathF.Pow(d, -1f);
+                                      Ratio none = MathF.Pow(d, 0f);
+                                      Metre wrong = MathF.Pow(d, 2f);
+                                      CubicMetre cube = MathF.Pow(d, 3f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT002 MathF.Pow(d, 2f)" }));
+    }
+
+    [Test]
+    public async Task PowWithAHalfExponentIsASquareRoot()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(SquareMetre a, Metre d)
+                                  {
+                                      Metre ok = (float)Math.Pow(a, 0.5);
+                                      Metre okF = MathF.Pow(a, 0.5f);
+                                      Second wrong = MathF.Pow(a, 0.5f);
+                                      Second odd = MathF.Pow(d, 0.5f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT002 MathF.Pow(a, 0.5f)" }));
+    }
+
+    [Test]
+    public async Task PowWithAVariableExponentReportsQnt006()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, Ratio r, Second t, float n, float raw)
+                                  {
+                                      Ratio a = MathF.Pow(d, n);
+                                      Ratio b = MathF.Pow(r, n);
+                                      Ratio c = MathF.Pow(raw, n);
+                                      Ratio e = MathF.Pow(2f, t);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT006 d", "QNT006 t" }));
+            Assert.That(
+                diagnostics[0].GetMessage(),
+                Is.EqualTo("Argument of 'MathF.Pow' has quantity 'length', but it must be dimensionless"));
+        });
+    }
+
+    [Test]
+    public async Task PowWithAFractionalConstantUsesTheFraction()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(SquareMetre a, CubicMetre v, Metre d)
+                                  {
+                                      CubicMetre ok = MathF.Pow(a, 1.5f);
+                                      CubicMetre ok64 = (float)Math.Pow(a, 1.5);
+                                      SquareMetre twoThirds = MathF.Pow(v, 2f / 3f);
+                                      Metre third = MathF.Pow(v, 1f / 3f);
+                                      Second silent = MathF.Pow(d, 1.5f);
+                                      Second oddThird = MathF.Pow(a, 1f / 3f);
+                                      Second irrational = MathF.Pow(d, 0.123457f);
+                                      Second wrong = MathF.Pow(a, 1.5f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT002 MathF.Pow(a, 1.5f)", "QNT006 d" }));
+    }
+
+    [Test]
+    public async Task PowWithANonFractionConstantNeedsADimensionlessBase()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, Ratio r, float raw)
+                                  {
+                                      float bad = MathF.Pow(d, 0.37f);
+                                      float bad64 = (float)Math.Pow(d, 0.37);
+                                      float scaled = MathF.Pow(d / d, 0.37f);
+                                      float ok = MathF.Pow(r, 0.37f);
+                                      float literal = MathF.Pow(2f, 0.37f);
+                                      float unknown = MathF.Pow(raw, 0.37f);
+                                      float fraction = MathF.Pow(d, 1.5f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(
+            Described(diagnostics),
+            Is.EquivalentTo(new[] { "QNT006 d", "QNT006 d" }));
+        Assert.That(
+            diagnostics.First().GetMessage(),
+            Is.EqualTo("Argument of 'MathF.Pow' has quantity 'length', but it must be dimensionless"));
+    }
+
+    [Test]
+    public async Task PowWithALargeIntegerConstantFollowsTheNormalRule()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d)
+                                  {
+                                      _ = MathF.Pow(d, 2000f);
+                                      _ = (float)Math.Pow(d, 2000);
+                                      Metre wrong = MathF.Pow(d, 2000f);
+                                      Metre outOfRange = MathF.Pow(d, 3e9f);
+                                      _ = MathF.Pow(d, 1e30f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT002 MathF.Pow(d, 2000f)" }));
+    }
+
+    [Test]
+    public async Task PowOfADimensionlessBaseIsDimensionlessForAnyConstant()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, Ratio r)
+                                  {
+                                      Metre ok = d * MathF.Pow(r, 0.37f);
+                                      float wrong = d * MathF.Pow(r, 0.37f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT002 d * MathF.Pow(r, 0.37f)" }));
+    }
+
+    [Test]
+    public async Task PowOfLiteralsIsALiteralAndOfUnknownsIsUnknown()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, float raw, float n)
+                                  {
+                                      Metre a = MathF.Pow(2f, 3f) * d;
+                                      Metre b = MathF.Pow(2f, 0.3f);
+                                      Metre c = MathF.Pow(2f, 2f);
+                                      Metre e = MathF.Pow(raw, 2f);
+                                      Metre f = d * MathF.Pow(raw, n);
+                                  }
+                              }
+                              """;
+
+        Assert.That(await Analyze(source, MathCatalog), Is.Empty);
+    }
+
+    [Test]
+    public async Task CbrtAndRootNDivideTheExponents()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(CubicMetre v, SquareMetre a, Metre d)
+                                  {
+                                      Metre ok = MathF.Cbrt(v);
+                                      Metre ok64 = (float)Math.Cbrt(v);
+                                      Metre okFloat = float.Cbrt(v);
+                                      Metre root = float.RootN(v, 3);
+                                      Metre root2 = double.RootN(a, 2) is var x ? d : d;
+                                      Metre fromArea = float.RootN(a, 2);
+                                      Second wrong = MathF.Cbrt(v);
+                                      Second unknown = MathF.Cbrt(a);
+                                      Second odd = float.RootN(a, 3);
+                                      Second zero = float.RootN(a, 0);
+                                      Metre literal = 2f * MathF.Cbrt(8f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT002 MathF.Cbrt(v)" }));
+    }
+
+    [Test]
+    public async Task RootNWithAVariableDegreeIsUnknown()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(CubicMetre v, int n)
+                                  {
+                                      Second any = float.RootN(v, n);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task Atan2OfTwoLengthsIsDimensionless()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre dy, Metre dx, float raw)
+                                  {
+                                      Ratio a = MathF.Atan2(dy, dx);
+                                      Ratio b = (float)Math.Atan2(dy, dx);
+                                      Ratio c = float.Atan2(dy, dx);
+                                      Ratio e = float.Atan2Pi(dy, dx);
+                                      Ratio f = MathF.Atan2(dy, raw);
+                                      Metre wrong = MathF.Atan2(dy, dx);
+                                      Metre literal = 2f * MathF.Atan2(1f, 1f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT002 MathF.Atan2(dy, dx)" }));
+    }
+
+    [Test]
+    public async Task Atan2OfALengthAndATimeReportsQnt003()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, Second t)
+                                  {
+                                      Ratio a = MathF.Atan2(d, t);
+                                      Ratio b = float.Atan2Pi(t, d);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT003 t", "QNT003 d" }));
+            Assert.That(
+                diagnostics[0].GetMessage(),
+                Is.EqualTo("Argument has quantity 'time', but parameter 'x' requires 'length'"));
+        });
+    }
+
+    [Test]
+    public async Task HypotKeepsTheCommonQuantity()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre x, Metre y, Second t)
+                                  {
+                                      Metre ok = float.Hypot(x, y);
+                                      Metre ok64 = (float)double.Hypot(x, y);
+                                      Metre bad = float.Hypot(x, t);
+                                      Second wrong = float.Hypot(x, y);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT003 t", "QNT002 float.Hypot(x, y)" }));
+    }
+
+    [Test]
+    public async Task ScalarFusedMultiplyAddChecksTheAddend()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, Metre e, SquareMetre a, Second t, float raw)
+                                  {
+                                      SquareMetre ok = MathF.FusedMultiplyAdd(d, e, a);
+                                      SquareMetre ok64 = (float)Math.FusedMultiplyAdd(d, e, a);
+                                      SquareMetre okFloat = float.FusedMultiplyAdd(d, e, a);
+                                      SquareMetre estimate = float.MultiplyAddEstimate(d, e, a);
+                                      SquareMetre unknown = float.FusedMultiplyAdd(d, e, raw);
+                                      SquareMetre literal = float.FusedMultiplyAdd(d, e, 0f);
+                                      SquareMetre bad = MathF.FusedMultiplyAdd(d, e, t);
+                                      SquareMetre bad64 = double.MultiplyAddEstimate(d, e, d) is var z ? a : a;
+                                      Second wrong = MathF.FusedMultiplyAdd(d, e, a);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(
+            Described(diagnostics),
+            Is.EquivalentTo(new[] { "QNT003 t", "QNT003 d", "QNT002 MathF.FusedMultiplyAdd(d, e, a)" }));
+    }
+
+    [Test]
+    public async Task LerpChecksTheEndpointsAndRequiresADimensionlessT()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre a, Metre b, Second t, Ratio r, float raw)
+                                  {
+                                      Metre ok = float.Lerp(a, b, r);
+                                      Metre okRaw = float.Lerp(a, b, raw);
+                                      Metre okLiteral = double.Lerp(a, b, 0.5) is var x ? a : a;
+                                      Metre badT = float.Lerp(a, b, a);
+                                      Metre badEnds = float.Lerp(a, t, r);
+                                      Second wrong = float.Lerp(a, b, r);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(
+            Described(diagnostics),
+            Is.EquivalentTo(new[] { "QNT006 a", "QNT003 t", "QNT002 float.Lerp(a, b, r)" }));
+    }
+
+    [Test]
+    public async Task PowWithAVariableExponentOfAnUnknownBaseIsUnknown()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(float n, float raw)
+                                  {
+                                      Metre y = MathF.Pow(raw, n);
+                                      Metre z = (Metre)MathF.Pow(raw, n);
+                                  }
+                              }
+                              """;
+
+        Assert.That(await Analyze(source, MathCatalog), Is.Empty);
+    }
+
+    [Test]
+    public async Task PowWithAVariableExponentOfAKnownBaseStaysDimensionless()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, Ratio r, float n)
+                                  {
+                                      Ratio ok = MathF.Pow(r, n);
+                                      Metre bad = MathF.Pow(r, n);
+                                      Ratio dimensioned = MathF.Pow(d, n);
+                                  }
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(
+            Described(diagnostics),
+            Is.EquivalentTo(new[] { "QNT002 MathF.Pow(r, n)", "QNT006 d" }));
+    }
+
+    [Test]
+    public async Task SquareRootAndQuantityPreservingFunctionsCoverFloatAndDoubleStatics()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(SquareMetre a, Metre d, Second t)
+                                  {
+                                      Metre side = float.Sqrt(a);
+                                      Metre side64 = (float)double.Sqrt(a);
+                                      Second wrong = float.Sqrt(a);
+                                      Metre abs = float.Abs(d);
+                                      Metre max = float.Max(d, d);
+                                      Metre clamp = float.Clamp(d, d, d);
+                                      Metre copy = float.CopySign(d, t);
+                                      Metre mismatch = double.Min(d, t) is var m ? d : d;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, MathCatalog);
+
+        Assert.That(
+            Described(diagnostics),
+            Is.EquivalentTo(new[] { "QNT002 float.Sqrt(a)", "QNT003 t" }));
     }
 
     private static async Task<ImmutableArray<Diagnostic>> Analyze(

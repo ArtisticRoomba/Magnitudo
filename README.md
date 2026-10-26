@@ -29,7 +29,8 @@ static float Total(Pascal pressure, Kelvin temperature) => pressure + temperatur
 
 - The C# compiler cannot tell `Kelvin` from `Pascal`, so checks cover only annotated code
 - Quantities with the same exponents are interchangeable, so torque and energy look identical
-- `Math.Pow`, `Math.Cbrt`, other functions without a rule, and `Math.Sqrt` of an odd exponent return an unknown quantity
+- Functions without a rule, `Math.Sqrt` of an odd exponent, and `Math.Pow` with a constant exponent that is not a
+  simple fraction return an unknown quantity
 - Tuples, `foreach` variables, and whole-collection assignments are not checked
 - No fractional exponents
 
