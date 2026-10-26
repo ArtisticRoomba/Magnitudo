@@ -679,7 +679,6 @@ public sealed class DimensionalAnalysisAnalyzerTests
     [TestCase("MathF.Sqrt(distance)")]
     [TestCase("MathF.Pow(distance, 2f)")]
     [TestCase("MathF.Floor(distance)")]
-    [TestCase("MathF.Sin(distance)")]
     [TestCase("(float)Math.Sqrt(distance)")]
     [TestCase("(float)Math.Cbrt(distance)")]
     [TestCase("(float)Math.Pow(distance, 2d)")]
@@ -4121,6 +4120,191 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(SpanText),
             Is.EquivalentTo(new[] { "Vector.SquareRoot(d * d)", "Vector128.Sqrt(d128 * d128)" }));
+    }
+
+    [Test]
+    public async Task TranscendentalOfDimensionlessRatioPasses()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, Ratio r)
+                                  {
+                                      Ratio a = MathF.Exp(d / d);
+                                      Ratio b = MathF.Log(r);
+                                      Ratio c = (float)Math.Cos(r);
+                                      Ratio e = MathF.Exp(-r * 2f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task TranscendentalOfALengthReportsQnt006()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d)
+                                  {
+                                      Ratio a = MathF.Exp(d);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Has.Length.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics[0].Id, Is.EqualTo("QNT006"));
+            Assert.That(SpanText(diagnostics[0]), Is.EqualTo("d"));
+            Assert.That(
+                diagnostics[0].GetMessage(),
+                Is.EqualTo("Argument of 'MathF.Exp' has quantity 'length', but it must be dimensionless"));
+        });
+    }
+
+    [Test]
+    public async Task ArrheniusFactorWithoutTheGasConstantReportsQnt006()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Pascal activation, PascalPerMoleKelvin gasConstant, Kelvin t, Mole n)
+                                  {
+                                      Ratio ok = MathF.Exp(-activation / (gasConstant * t * n));
+                                      Ratio bad = MathF.Exp(-activation / (gasConstant * t));
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EquivalentTo(new[] { "QNT006" }));
+    }
+
+    [Test]
+    public async Task TwoArgumentLogChecksBothArguments()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, Second t, Ratio r)
+                                  {
+                                      Ratio fine = (float)Math.Log(r, 2.0);
+                                      Ratio both = (float)Math.Log(d, t);
+                                      Ratio literal = (float)Math.Log(r, 10.0);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.All.EqualTo("QNT006"));
+            Assert.That(diagnostics.Select(SpanText), Is.EquivalentTo(new[] { "d", "t" }));
+        });
+    }
+
+    [Test]
+    public async Task TranscendentalOfALiteralIsALiteral()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run()
+                                  {
+                                      Metre m = 2f * MathF.Cos(0.5f);
+                                      Metre n = MathF.Cos(0.5f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task TranscendentalOfAnUnknownIsDimensionless()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, float raw)
+                                  {
+                                      Metre bad = MathF.Sin(raw);
+                                      Metre good = length * MathF.Sin(raw);
+                                      Metre wrong = length * MathF.Sin(length);
+                                      Kelvin t = MathF.Exp(raw);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+                Is.EquivalentTo(new[]
+                {
+                    "QNT002 MathF.Sin(raw)",
+                    "QNT006 length",
+                    "QNT002 MathF.Exp(raw)"
+                }));
+            Assert.That(
+                diagnostics.Single(diagnostic => SpanText(diagnostic) == "MathF.Sin(raw)").GetMessage(),
+                Is.EqualTo("Cannot assign 'dimensionless' to 'length'"));
+        });
+    }
+
+    [Test]
+    public async Task GenericMathStaticsOnFloatAndDoubleAreChecked()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre d, Ratio r)
+                                  {
+                                      Ratio a = float.Exp(d);
+                                      Ratio b = double.Log10(d) > 0 ? r : r;
+                                      Ratio c = float.Sin(r);
+                                      var pair = Math.SinCos(d);
+                                      Ratio e = MathF.Exp(r);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.All.EqualTo("QNT006"));
+            Assert.That(diagnostics.Select(SpanText), Is.EquivalentTo(new[] { "d", "d", "d" }));
+            Assert.That(diagnostics.Select(diagnostic => diagnostic.GetMessage()), Does.Contain(
+                "Argument of 'Single.Exp' has quantity 'length', but it must be dimensionless"));
+        });
     }
 
     private static async Task<ImmutableArray<Diagnostic>> Analyze(

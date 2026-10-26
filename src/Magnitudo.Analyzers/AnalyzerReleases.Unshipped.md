@@ -5,3 +5,4 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
+QNT006 | DimensionalAnalysis | Error | Argument must be dimensionless

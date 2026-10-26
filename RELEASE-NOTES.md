@@ -8,11 +8,15 @@ Do not edit released sections by hand pretty please.
 
 ### Breaking changes
 
-*None yet*
+- The result of `Exp`, `Log`, `Sin`, `Cos`, and the other transcendental functions is now dimensionless. Assigning it
+  to a non-dimensionless quantity, such as `Kelvin t = MathF.Exp(raw);`, reports QNT002.
 
 ### New features
 
-*None yet*
+- QNT006 reports a known argument with a dimension passed to `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other
+  transcendental functions of `Math`, `MathF`, `float`, and `double`. A literal or unknown argument passes.
+- The result of these functions is dimensionless, so `amplitude * MathF.Sin(omega * t)` is a length. A result
+  computed from literals only is a literal.
 
 ### Bugfixes
 

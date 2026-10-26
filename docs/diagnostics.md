@@ -1,6 +1,6 @@
 # Diagnostics
 
-Magnitudo reports five diagnostics. All are errors in the `DimensionalAnalysis` category, and all are on by default.
+Magnitudo reports seven diagnostics. All are errors in the `DimensionalAnalysis` category, and all are on by default.
 Messages print quantities as exponent vectors, as described in
 [Gotchas](gotchas.md#messages-show-exponents-not-alias-names).
 
@@ -12,6 +12,7 @@ Messages print quantities as exponent vectors, as described in
 | [QNT003](#qnt003) | Incompatible argument quantity | An argument does not match the parameter's quantity. |
 | [QNT004](#qnt004) | Incompatible return quantity | A returned value does not match the declared return quantity. |
 | [QNT005](#qnt005) | Invalid conversion class | A `[UnitConversions]` class is not static partial, or is generic or nested. |
+| [QNT006](#qnt006) | Argument must be dimensionless | A transcendental function such as `Math.Exp` gets an argument with a dimension. |
 
 The examples use this catalog:
 
@@ -198,6 +199,33 @@ public static partial class Temperatures { }
 ```
 
 A generic class needs its type parameters removed. A nested class needs to move to the top level.
+
+## QNT006
+
+`Argument of '{0}' has quantity '{1}', but it must be dimensionless`
+
+The analyzer reports this on an argument of an exponential, logarithmic, trigonometric, or hyperbolic function. The
+functions are `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Sinh`, `Cosh`, `Tanh`, `Asinh`, `Acosh`,
+`Atanh`, and their variants (`Exp2`, `ExpM1`, `Log10`, `LogP1`, `SinPi`, `SinCos`, and so on) on `Math`, `MathF`,
+`float`, and `double`. Every argument is checked, including the base in `Math.Log(a, newBase)`. Literal and unknown
+arguments pass.
+
+These functions are power series, so they add terms of every power of the argument. That is meaningful only when the
+argument has no dimension. An Arrhenius factor needs the activation energy divided by the thermal energy:
+
+```csharp
+internal static Ratio Arrhenius(Pascal activation, PascalPerMoleKelvin gasConstant, Kelvin t, Mole n) =>
+    MathF.Exp(-activation / (gasConstant * t));
+```
+
+```text
+error QNT006: Argument of 'MathF.Exp' has quantity 'amount^-1', but it must be dimensionless
+```
+
+The amount of substance is missing from the denominator. Divide by `gasConstant * t * n` to fix it.
+
+The result of these functions is dimensionless, so `Metre m = MathF.Exp(raw);` is
+[QNT002](diagnostics.md#qnt002).
 
 ## Severity and suppression
 

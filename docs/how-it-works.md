@@ -101,6 +101,7 @@ $$
 | `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude` on `Math` or `MathF` | The common dimension | [QNT003](diagnostics.md#qnt003) if arguments differ |
 | `CopySign(x, y)` on `Math` or `MathF` | $[x]$ | None, because `y` only supplies a sign |
 | `Sqrt(x)` on `Math` or `MathF` | $[x]^{1/2}$ when every exponent of $[x]$ is even, otherwise unknown | None |
+| `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other transcendental functions on `Math`, `MathF`, `float`, or `double` | Dimensionless. A literal argument gives a literal. | [QNT006](diagnostics.md#qnt006) if an argument is known and not dimensionless |
 | A call with a declared return quantity | That quantity | None |
 | Anything else | Unknown | None |
 
@@ -124,6 +125,19 @@ $$
 
 Exponents are integers, so `MathF.Sqrt(distance)` has no dimension in the model. Its result is unknown, not an error.
 A square root of a literal is a literal. `Math.Cbrt` and `Math.Pow` stay unknown.
+
+An exponential, logarithm, or trigonometric function has no dimension to give back, because its Taylor series adds
+terms of every power of the argument. Such a series is valid only when the argument is dimensionless. The analyzer
+reports a known argument with a dimension, and the result is a dimensionless number:
+
+```csharp
+Metre y = amplitude * MathF.Sin(omega * t);   // length * dimensionless
+```
+
+The result is dimensionless even when the argument is unknown, so `Metre m = MathF.Sin(raw);` is
+[QNT002](diagnostics.md#qnt002). If every argument is a literal, the result is a literal. `SinCos` returns a tuple,
+so its result is unknown, but its argument is still checked. `Atan2` takes two arguments of one dimension, so it is
+not in this group.
 
 ## What each position accepts
 

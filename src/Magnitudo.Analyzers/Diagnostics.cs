@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace Magnitudo.Analyzers;
 
 /// <summary>
-///     The descriptors for QNT000 to QNT005. Each new descriptor needs an entry in
+///     The descriptors for QNT000 to QNT006. Each new descriptor needs an entry in
 ///     <c>AnalyzerReleases.Unshipped.md</c>.
 /// </summary>
 internal static class Diagnostics
@@ -54,6 +54,14 @@ internal static class Diagnostics
         "QNT005",
         "Invalid conversion class",
         "Class '{0}' marked [UnitConversions] must be a static partial, non-generic, top-level class",
+        Category,
+        DiagnosticSeverity.Error,
+        true);
+
+    internal readonly static DiagnosticDescriptor NonDimensionlessArgument = new(
+        "QNT006",
+        "Argument must be dimensionless",
+        "Argument of '{0}' has quantity '{1}', but it must be dimensionless",
         Category,
         DiagnosticSeverity.Error,
         true);

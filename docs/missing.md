@@ -7,7 +7,8 @@ reasons a mistake gets through.
 
 - Methods with plain `float` parameters and return types. Calling them is fine, but the result has no quantity.
 - `Math.Pow`, `Math.Cbrt`, and every other `Math` or `MathF` method outside the
-  [quantity-preserving list](how-it-works.md#how-quantities-combine). `Math.Cbrt(volume)` is not a length.
+  [quantity-preserving list](how-it-works.md#how-quantities-combine). `Math.Cbrt(volume)` is not a length. Exponential,
+  logarithmic, and trigonometric functions are not in this group. Their results are dimensionless.
 - `Math.Sqrt` of a quantity with an odd exponent. `Math.Sqrt(area)` is a length, but `Math.Sqrt(distance)` is
   unknown.
 - A conditional with mismatched branches. `flag ? length : time` is unknown, so `Metre m = flag ? length : time;`

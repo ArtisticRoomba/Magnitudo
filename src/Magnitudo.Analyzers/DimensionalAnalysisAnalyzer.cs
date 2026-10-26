@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Magnitudo.Analyzers;
 
 /// <summary>
-///     Reports QNT001 to QNT004 where two known quantities disagree or a known quantity loses its dimension.
+///     Reports QNT001 to QNT004 and QNT006 where two known quantities disagree or a known quantity loses its dimension.
 /// </summary>
 /// <remarks>
 ///     The analyzer does nothing when the compilation has no catalog quantities. It reads quantities from
@@ -25,7 +25,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             Diagnostics.IncompatibleOperands,
             Diagnostics.IncompatibleAssignment,
             Diagnostics.IncompatibleArgument,
-            Diagnostics.IncompatibleReturn);
+            Diagnostics.IncompatibleReturn,
+            Diagnostics.NonDimensionlessArgument);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -309,6 +310,12 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
+            if (IsTranscendental(operation.TargetMethod))
+            {
+                AnalyzeTranscendental(context, operation);
+                return;
+            }
+
             // CopySign(x, y) uses only the sign of y, so y can have any quantity.
             if (!IsQuantityPreservingMath(operation.TargetMethod) || IsCopySign(operation.TargetMethod))
                 return;
@@ -336,6 +343,23 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             argument.Parameter?.Name ?? "value",
                             expected));
                 }
+            }
+        }
+
+        private void AnalyzeTranscendental(OperationAnalysisContext context, IInvocationOperation operation)
+        {
+            foreach (var argument in operation.Arguments)
+            {
+                var actual = Infer(argument.Value);
+                if (!actual.IsKnown || actual.Dimensions!.IsScalar())
+                    continue;
+
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        Diagnostics.NonDimensionlessArgument,
+                        argument.Value.Syntax.GetLocation(),
+                        $"{operation.TargetMethod.ContainingType.Name}.{operation.TargetMethod.Name}",
+                        actual));
             }
         }
 
@@ -426,6 +450,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
                     if (IsCopySign(invocation.TargetMethod))
                         return Infer(GetArgument(invocation, 0));
+
+                    if (IsTranscendental(invocation.TargetMethod))
+                        return InferTranscendental(invocation);
 
                     if (IsQuantityPreservingMath(invocation.TargetMethod))
                     {
@@ -955,6 +982,48 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             return method.Name == "Sqrt" && method.ContainingType.ToDisplayString() is "System.Math" or "System.MathF";
         }
 
+        /// <summary>
+        ///     Returns <see langword="true" /> for the exponential, logarithmic, trigonometric, and hyperbolic
+        ///     functions of <c>Math</c>, <c>MathF</c>, <c>float</c>, and <c>double</c>.
+        /// </summary>
+        /// <remarks>
+        ///     The match uses the containing type and the name, so every overload is covered. <c>Atan2</c>, <c>Pow</c>,
+        ///     and <c>Cbrt</c> are not in the set.
+        /// </remarks>
+        private static bool IsTranscendental(IMethodSymbol method)
+        {
+            if (!method.IsStatic || !TranscendentalNames.Contains(method.Name))
+                return false;
+
+            var containingType = method.ContainingType;
+            return containingType.SpecialType is SpecialType.System_Single or SpecialType.System_Double ||
+                   containingType.ToDisplayString() is "System.Math" or "System.MathF";
+        }
+
+        private readonly static HashSet<string> TranscendentalNames = new(StringComparer.Ordinal)
+        {
+            "Exp", "Exp2", "Exp10", "ExpM1", "Exp2M1", "Exp10M1",
+            "Log", "Log2", "Log10", "LogP1", "Log2P1", "Log10P1",
+            "Sin", "Cos", "Tan", "Asin", "Acos", "Atan",
+            "Sinh", "Cosh", "Tanh", "Asinh", "Acosh", "Atanh",
+            "SinPi", "CosPi", "TanPi", "AsinPi", "AcosPi", "AtanPi",
+            "SinCos", "SinCosPi"
+        };
+
+        /// <summary>
+        ///     The result of a transcendental function is a pure number, so it is dimensionless even when an
+        ///     argument is unknown or wrong. Literal arguments give a literal result.
+        /// </summary>
+        private QuantityValue InferTranscendental(IInvocationOperation invocation)
+        {
+            if (invocation.TargetMethod.ReturnType is INamedTypeSymbol { IsTupleType: true })
+                return QuantityValue.Unknown;
+
+            return invocation.Arguments.All(argument => Infer(argument.Value).IsLiteralScalar)
+                ? QuantityValue.LiteralScalar
+                : QuantityValue.Dimensionless;
+        }
+
         private static bool IsCopySign(IMethodSymbol method)
         {
             return method.Name == "CopySign" && IsQuantityPreservingMath(method);
@@ -1070,6 +1139,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
         internal static QuantityValue Unknown => default;
         internal static QuantityValue LiteralScalar => new(null, true);
+        internal static QuantityValue Dimensionless => new(DimensionVector.Dimensionless);
         internal DimensionVector? Dimensions { get; }
         internal bool IsKnown => Dimensions is not null;
         internal bool IsLiteralScalar { get; }

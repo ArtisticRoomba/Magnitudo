@@ -327,6 +327,12 @@ internal sealed class DimensionVector : IEquatable<DimensionVector>
 {
     private readonly ImmutableSortedDictionary<string, int> _exponents;
 
+    /// <summary>
+    ///     The dimension with no exponents.
+    /// </summary>
+    internal static DimensionVector Dimensionless { get; } =
+        new(ImmutableSortedDictionary.Create<string, int>(StringComparer.Ordinal));
+
     internal DimensionVector(ImmutableSortedDictionary<string, int> exponents)
     {
         _exponents = exponents;
