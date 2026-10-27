@@ -97,7 +97,8 @@ $$
 | `a + b`, `a - b` | The common dimension | [QNT001](diagnostics.md#qnt001) if they differ |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Not a quantity | QNT001 if they differ |
 | `-a`, `+a`, `(a)`, casts | The operand's quantity | None |
-| `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown | None |
+| `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown | QNT001 if both branches are known and differ |
+| `x switch { ... }` | The common dimension of the arms, otherwise unknown | QNT001 if two known arms differ. Arms that throw are skipped. |
 | `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double` | The common dimension | [QNT003](diagnostics.md#qnt003) if arguments differ |
 | `CopySign(x, y)` on `Math`, `MathF`, `float`, or `double` | $[x]$ | None, because `y` only supplies a sign |
 | `Sqrt(x)` on `Math`, `MathF`, `float`, or `double` | $[x]^{1/2}$ when every exponent of $[x]$ is even, otherwise unknown | None |

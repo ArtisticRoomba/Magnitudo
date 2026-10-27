@@ -700,7 +700,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task MismatchedConditionalAssignedToTypedLocalHasNoDiagnostic()
+    public async Task MismatchedConditionalAssignedToTypedLocalIsReportedOncePerExpression()
     {
         const string source = """
                               internal static class Physics
@@ -715,11 +715,13 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics, Is.Empty);
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.Id),
+            Is.EqualTo(new[] { "QNT001", "QNT001" }));
     }
 
     [Test]
-    public async Task MismatchedConditionalPassedToTypedParameterIsAnUnannotatedArgument()
+    public async Task MismatchedConditionalPassedToTypedParameterIsReportedAndUnannotated()
     {
         const string source = """
                               internal static class Physics
@@ -736,8 +738,8 @@ public sealed class DimensionalAnalysisAnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
         Assert.That(
-            diagnostics.Single().GetMessage(),
-            Is.EqualTo("Argument has quantity 'unannotated scalar', but parameter 'value' requires 'length'"));
+            diagnostics.Select(diagnostic => diagnostic.Id),
+            Is.EquivalentTo(new[] { "QNT001", "QNT003" }));
     }
 
     [Test]
@@ -835,7 +837,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                   internal static void Run(bool flag, Metre length, Second time)
                                   {
                                       var fromCall = Raw();
-                                      var fromConditional = flag ? length : time;
+                                      var fromConditional = flag ? length : Raw();
                                       Metre a = fromCall;
                                       Second b = fromCall;
                                       Metre c = fromConditional;
@@ -1159,6 +1161,181 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task MatchingConditionalIsAQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(bool flag, Metre a, Metre b)
+                                  {
+                                      Metre ok = flag ? a : b;
+                                      Second bad = flag ? a : b;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Cannot assign 'length' to 'time'"));
+        });
+    }
+
+    [Test]
+    public async Task MismatchedConditionalIsReportedOnTheExpression()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(bool flag, Metre length, Second time)
+                                  {
+                                      Metre m = flag ? length : time;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator '?:' cannot combine 'length' and 'time'"));
+            Assert.That(SpanText(diagnostic), Is.EqualTo("flag ? length : time"));
+        });
+    }
+
+    [Test]
+    public async Task MismatchedCoalesceIsReported()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre? length, Metre other, Second time)
+                                  {
+                                      _ = length ?? other;
+                                      _ = length ?? time;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator '??' cannot combine 'length' and 'time'"));
+            Assert.That(SpanText(diagnostic), Is.EqualTo("length ?? time"));
+        });
+    }
+
+    [Test]
+    public async Task SwitchWithMatchingArmsIsAQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(int n, Metre a, Metre b)
+                                  {
+                                      Metre ok = n switch { 0 => a, _ => b };
+                                      Second bad = n switch { 0 => a, _ => b };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task SwitchWithMismatchedArmsIsReportedOnce()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(int n, Metre a, Second t, Kelvin k)
+                                  {
+                                      var x = n switch { 0 => a, 1 => t, _ => k };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator 'switch' cannot combine 'length' and 'time'"));
+        });
+    }
+
+    [Test]
+    public async Task SwitchThrowArmIsSkipped()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(int n, Metre a, Metre b)
+                                  {
+                                      Metre ok = n switch { 0 => a, 1 => b, _ => throw new System.ArgumentException() };
+                                      Second bad = n switch { 0 => a, _ => throw new System.ArgumentException() };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task SwitchLiteralArmAdoptsTheQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(int n, Metre a)
+                                  {
+                                      Second bad = n switch { 0 => a, _ => 0f };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task NestedConditionalReportsOnlyTheInnerMismatch()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(bool f, bool g, Metre length, Second time)
+                                  {
+                                      Metre m = f ? (g ? length : time) : length;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
+            Assert.That(SpanText(diagnostic), Is.EqualTo("g ? length : time"));
+        });
+    }
+
+    [Test]
     public async Task SumOfMismatchedQuantitiesIsReportedOnTheExpression()
     {
         const string source = """
@@ -1407,7 +1584,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task CoalesceOfMismatchedQuantitiesIsUnknown()
+    public async Task CoalesceOfMismatchedQuantitiesIsReportedAndUnknown()
     {
         const string source = """
                               internal static class Physics
@@ -1425,11 +1602,8 @@ public sealed class DimensionalAnalysisAnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
         Assert.That(
-            diagnostics.Select(diagnostic => diagnostic.GetMessage()),
-            Is.EqualTo(new[]
-            {
-                "Argument has quantity 'unannotated scalar', but parameter 'value' requires 'length'"
-            }));
+            diagnostics.Select(diagnostic => diagnostic.Id),
+            Is.EquivalentTo(new[] { "QNT001", "QNT001", "QNT003" }));
     }
 
     [Test]

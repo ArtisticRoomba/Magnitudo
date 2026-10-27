@@ -7,7 +7,7 @@ Messages print quantities as exponent vectors, as described in
 | ID | Title | Reported when |
 | --- | --- | --- |
 | [QNT000](#qnt000) | Invalid units catalog | A `.magnitudo` line cannot be parsed or is invalid. |
-| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, or a comparison has operands with different dimensions. |
+| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, a comparison, `?:`, `??`, or `switch` combines different dimensions. |
 | [QNT002](#qnt002) | Incompatible quantity assignment | An assigned value does not match the target's quantity. |
 | [QNT003](#qnt003) | Incompatible argument quantity | An argument does not match the parameter's quantity. |
 | [QNT004](#qnt004) | Incompatible return quantity | A returned value does not match the declared return quantity. |
@@ -61,6 +61,20 @@ error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' and 'temper
 
 No mechanical fix exists, because the expression is wrong. A sum of pressure and temperature usually means a missing
 term or two swapped variables.
+
+The same message covers the branches of `c ? a : b`, `a ?? b`, and a switch expression. The operator text is `?:`,
+`??`, or `switch`. A switch expression reports once, naming its first known arm and the first arm that differs.
+
+```csharp
+Metre m = flag ? length : time;
+```
+
+```text
+error QNT001: Operator '?:' cannot combine 'length' and 'time'
+```
+
+The result of a mismatched expression is unknown, so the assignment adds no second diagnostic. A literal or unknown
+branch does not trigger the check. An arm that throws has no value and is skipped.
 
 A dimensionless `Ratio` is a quantity, so `d + r` fails with `cannot combine 'length' and 'dimensionless'`. Use
 `d * r`. A literal takes the other side's quantity, so `distance > 0f` passes.

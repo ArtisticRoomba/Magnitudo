@@ -15,8 +15,6 @@ reasons a mistake gets through.
   unknown. A constant that is not a fraction with a denominator up to 12 reports
   [QNT006](diagnostics.md#qnt006) on a base with a dimension. The base needs a reference value first, as in
   `Math.Pow(pressure / referencePressure, 0.37)`.
-- A conditional with mismatched branches. `flag ? length : time` is unknown, so `Metre m = flag ? length : time;`
-  passes. Passed to a `Metre` parameter, it is reported as an unannotated argument.
 - The `%` operator, bitwise operators, shifts, `++`, and `--`. The one exception is `&` on vectors, which keeps the
   quantity of the operand that is not a mask.
 - `var` locals initialized from unknown values.
@@ -40,7 +38,6 @@ reasons a mistake gets through.
 ## Constructs without a quantity
 
 - Tuples, deconstruction, and `foreach` variables, even when the written type is an alias.
-- Switch expressions. `d switch { > 0f => d, _ => t }` is unknown, so the analyzer does not compare its arms.
 - Pattern variables from `is`. After `if (x is Metre m)`, `m` has no quantity.
 - Whole arrays and collections. Only elements carry a quantity. `Metre[] xs = pascals;` passes, and so does a
   `Pascal[]` passed to a `Metre[]` parameter.

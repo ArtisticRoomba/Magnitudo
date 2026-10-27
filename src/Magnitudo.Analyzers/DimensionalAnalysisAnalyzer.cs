@@ -59,6 +59,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeArgument, OperationKind.Argument);
             startContext.RegisterOperationAction(analysis.AnalyzeReturn, OperationKind.Return);
             startContext.RegisterOperationAction(analysis.AnalyzeInvocation, OperationKind.Invocation);
+            startContext.RegisterOperationAction(analysis.AnalyzeConditional, OperationKind.Conditional);
+            startContext.RegisterOperationAction(analysis.AnalyzeCoalesce, OperationKind.Coalesce);
+            startContext.RegisterOperationAction(analysis.AnalyzeSwitchExpression, OperationKind.SwitchExpression);
         });
     }
 
@@ -100,6 +103,84 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         left,
                         right));
             }
+        }
+
+        internal void AnalyzeConditional(OperationAnalysisContext context)
+        {
+            var operation = (IConditionalOperation)context.Operation;
+            if (operation.WhenFalse is null)
+                return;
+
+            ReportBranchMismatch(
+                context,
+                operation.Syntax,
+                "?:",
+                Infer(operation.WhenTrue),
+                Infer(operation.WhenFalse));
+        }
+
+        internal void AnalyzeCoalesce(OperationAnalysisContext context)
+        {
+            var operation = (ICoalesceOperation)context.Operation;
+            ReportBranchMismatch(context, operation.Syntax, "??", Infer(operation.Value), Infer(operation.WhenNull));
+        }
+
+        internal void AnalyzeSwitchExpression(OperationAnalysisContext context)
+        {
+            var operation = (ISwitchExpressionOperation)context.Operation;
+            QuantityValue first = default;
+            foreach (var arm in operation.Arms)
+            {
+                if (IsThrow(arm.Value))
+                    continue;
+
+                var quantity = Infer(arm.Value);
+                if (!quantity.IsKnown)
+                    continue;
+
+                if (!first.IsKnown)
+                {
+                    first = quantity;
+                    continue;
+                }
+
+                if (AreIncompatible(first, quantity))
+                {
+                    ReportBranchMismatch(context, operation.Syntax, "switch", first, quantity);
+                    return;
+                }
+            }
+        }
+
+        private static void ReportBranchMismatch(
+            OperationAnalysisContext context,
+            SyntaxNode syntax,
+            string operatorText,
+            QuantityValue first,
+            QuantityValue second)
+        {
+            if (!AreIncompatible(first, second))
+                return;
+
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.IncompatibleOperands,
+                    syntax.GetLocation(),
+                    operatorText,
+                    first,
+                    second));
+        }
+
+        private static bool IsThrow(IOperation? operation)
+        {
+            while (operation is IConversionOperation or IParenthesizedOperation)
+            {
+                operation = operation is IConversionOperation conversion
+                    ? conversion.Operand
+                    : ((IParenthesizedOperation)operation).Operand;
+            }
+
+            return operation is IThrowOperation;
         }
 
         internal void AnalyzeAssignment(OperationAnalysisContext context)
@@ -536,6 +617,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     return InferBinary(binary);
                 case IConditionalOperation conditional:
                     return Merge(Infer(conditional.WhenTrue), Infer(conditional.WhenFalse));
+                case ISwitchExpressionOperation switchExpression:
+                    return InferSwitchExpression(switchExpression);
                 case IConditionalAccessOperation conditionalAccess:
                     return Infer(conditionalAccess.WhenNotNull);
                 case ICoalesceOperation coalesce:
@@ -551,6 +634,29 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 default:
                     return QuantityValue.Unknown;
             }
+        }
+
+        /// <summary>
+        ///     Merges the arms of a switch expression, skipping arms that throw.
+        /// </summary>
+        /// <remarks>
+        ///     An unknown arm or a mismatch makes the result unknown, like <see cref="Merge" /> does for a conditional.
+        /// </remarks>
+        private QuantityValue InferSwitchExpression(ISwitchExpressionOperation operation)
+        {
+            QuantityValue result = default;
+            var hasValue = false;
+            foreach (var arm in operation.Arms)
+            {
+                if (IsThrow(arm.Value))
+                    continue;
+
+                var quantity = Infer(arm.Value);
+                result = hasValue ? Merge(result, quantity) : quantity;
+                hasValue = true;
+            }
+
+            return result;
         }
 
         private QuantityValue InferBinary(IBinaryOperation binary)

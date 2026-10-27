@@ -15,9 +15,13 @@ Do not edit released sections by hand pretty please.
   `MathF.Pow(pressure, 0.37f)`, reports QNT006 on a base with a dimension. Divide the base by a reference value first.
 - `Math.Pow` and `Math.Cbrt` of a quantity now have a quantity. Assigning the result to a target of another dimension
   reports QNT002.
+- A conditional or coalesce with branches of different known dimensions now reports QNT001.
+  `Metre m = flag ? length : time;` compiled before.
 
 ### New features
 
+- Switch expressions have a quantity. It is the common quantity of the arms, and a literal arm adopts it. Two known
+  arms of different dimensions report QNT001 once. Arms that throw are skipped.
 - QNT006 reports a known argument with a dimension passed to `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other
   transcendental functions of `Math`, `MathF`, `float`, and `double`. A literal or unknown argument passes.
 - The result of these functions is dimensionless, so `amplitude * MathF.Sin(omega * t)` is a length. A result
