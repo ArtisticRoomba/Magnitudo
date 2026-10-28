@@ -74,6 +74,11 @@ List<Metre> path;                  // path[3] is a length
 Dictionary<int, Metre> byIndex;    // byIndex[7] is a length
 ```
 
+A whole collection is checked by its element quantity. `Metre[] xs = pascals;`, a `Pascal[]` passed to a `Metre[]` or
+`ReadOnlySpan<Metre>` parameter, and a `return` of the wrong array are errors. This covers arrays, `Span<T>`,
+`Memory<T>`, and types that implement `IEnumerable<T>`. The analyzer reports only when both sides have a known element
+quantity, so a plain `float[]` is silent. A `Vector<Pascal>[]` has the element quantity of its lanes.
+
 An indexer that declares its own quantity, such as `public Metre this[int i]`, takes precedence over the element type.
 Across assemblies, use `[ElementQuantity("length")]` because the element alias is erased.
 

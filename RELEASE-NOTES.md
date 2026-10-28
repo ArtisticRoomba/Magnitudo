@@ -17,6 +17,8 @@ Do not edit released sections by hand pretty please.
   reports QNT002.
 - A conditional or coalesce with branches of different known dimensions now reports QNT001.
   `Metre m = flag ? length : time;` compiled before.
+- Whole arrays and collections are now checked by element quantity. `Metre[] xs = pascals;` compiled before and now
+  reports QNT002.
 
 ### New features
 
@@ -36,6 +38,8 @@ Do not edit released sections by hand pretty please.
 - Scalar `FusedMultiplyAdd` and `MultiplyAddEstimate` give the product's quantity and check the addend.
 - `Sqrt`, `Abs`, `Clamp`, `Max`, `Min`, `CopySign`, and their siblings now cover the static methods of `float` and
   `double`, so `float.Sqrt(area)` is a length.
+- A whole array, span, or collection has the quantity of its elements. Assignment, initializers, arguments, and
+  `return` compare element quantities when both sides are known. A plain `float[]` stays silent.
 
 ### Bugfixes
 

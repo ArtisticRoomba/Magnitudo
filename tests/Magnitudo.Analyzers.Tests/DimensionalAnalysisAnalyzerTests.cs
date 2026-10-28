@@ -891,49 +891,6 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task WholeArrayAndCollectionAssignmentIsNotChecked()
-    {
-        const string source = """
-                              using System.Collections.Generic;
-
-                              internal static class Physics
-                              {
-                                  internal static void Run(Pascal[] pascals, List<Pascal> list)
-                                  {
-                                      Metre[] xs = pascals;
-                                      List<Metre> ys = list.ConvertAll(p => (Metre)p);
-                                      Metre[] zs;
-                                      zs = pascals;
-                                  }
-                              }
-                              """;
-
-        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
-
-        Assert.That(diagnostics, Is.Empty);
-    }
-
-    [Test]
-    public async Task WholeArrayArgumentIsNotChecked()
-    {
-        const string source = """
-                              internal static class Physics
-                              {
-                                  private static void Take(Metre[] values) { }
-
-                                  internal static void Run(Pascal[] pascals)
-                                  {
-                                      Take(pascals);
-                                  }
-                              }
-                              """;
-
-        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
-
-        Assert.That(diagnostics, Is.Empty);
-    }
-
-    [Test]
     public async Task YieldReturnIsNotChecked()
     {
         const string source = """
@@ -2517,6 +2474,183 @@ public sealed class DimensionalAnalysisAnalyzerTests
                 "Cannot assign 'time' to 'length'",
                 "Cannot assign 'length' to 'time'"
             }));
+    }
+
+    [Test]
+    public async Task WholeCollectionAssignmentAndInitializerAreChecked()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static Metre[] _field = new Metre[1];
+
+                                  internal static void Run(Pascal[] pascals, List<Pascal> list, Metre[] metres)
+                                  {
+                                      Metre[] a = pascals;
+                                      Metre[] b = metres;
+                                      Span<Metre> c = pascals;
+                                      List<Metre> d = list;
+                                      _field = pascals;
+                                      metres = pascals;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.GetMessage()),
+            Is.EqualTo(Enumerable.Repeat(
+                "Cannot assign 'elements of length^-1 mass^1 time^-2' to 'elements of length'",
+                5)));
+    }
+
+    [Test]
+    public async Task WholeCollectionArgumentIsChecked()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void Array(Metre[] values) { }
+                                  private static void Span(ReadOnlySpan<Metre> values) { }
+                                  private static void Many(List<Metre> values) { }
+                                  private static void Fill(out Metre[] values) => values = new Metre[1];
+
+                                  internal static void Run(Pascal[] pascals, Metre[] metres, List<Pascal> list)
+                                  {
+                                      Array(pascals);
+                                      Span(pascals);
+                                      Many(list);
+                                      Array(metres);
+                                      Span(metres);
+                                      Fill(out pascals);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.GetMessage()),
+            Is.EqualTo(new[]
+            {
+                "Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires 'elements of length'",
+                "Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires 'elements of length'",
+                "Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires 'elements of length'",
+                "Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires 'elements of length'"
+            }));
+    }
+
+    [Test]
+    public async Task WholeCollectionReturnIsChecked()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static Metre[] Bad(Pascal[] pascals) => pascals;
+                                  internal static Metre[] AlsoBad(Pascal[] pascals) { return pascals; }
+                                  internal static Metre[] Good(Metre[] metres) => metres;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.Id),
+            Is.EqualTo(new[] { "QNT004", "QNT004" }));
+    }
+
+    [Test]
+    public async Task WholeCollectionWithUnknownElementQuantityIsSilent()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void Typed(Metre[] values) { }
+                                  private static void Plain(float[] values) { }
+
+                                  internal static void Run(Pascal[] pascals, float[] raw, Metre[] metres)
+                                  {
+                                      Metre[] a = raw;
+                                      float[] b = pascals;
+                                      Metre[] c = new float[3];
+                                      Metre[] d = { 1f, 2f };
+                                      Metre[] e = [1f, 2f];
+                                      Typed(raw);
+                                      Plain(pascals);
+                                      Plain(metres);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task WholeCollectionHandlesNullableAndElementQuantityParameters()
+    {
+        const string source = """
+                              #nullable enable
+                              using Magnitudo;
+
+                              internal static class Physics
+                              {
+                                  private static void Typed([ElementQuantity("length")] float[] values) { }
+
+                                  internal static void Run(Pascal[]? pascals, Metre[]? metres, float[] raw)
+                                  {
+                                      Metre[]? a = pascals;
+                                      Metre[]? b = metres;
+                                      Typed(pascals!);
+                                      Typed(metres!);
+                                      Typed(raw);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.Id),
+            Is.EqualTo(new[] { "QNT002", "QNT003" }));
+    }
+
+    [Test]
+    public async Task WholeVectorCollectionIsCheckedByLaneQuantity()
+    {
+        const string source = """
+                              using System;
+                              using System.Numerics;
+
+                              internal static class Physics
+                              {
+                                  private static void Run(Span<Vector<Metre>> values) { }
+
+                                  internal static void Test(Vector<Pascal>[] pascals, Vector<Metre>[] metres)
+                                  {
+                                      Vector<Metre>[] a = pascals;
+                                      Vector<Metre>[] b = metres;
+                                      Run(pascals);
+                                      Run(metres);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.Id),
+            Is.EqualTo(new[] { "QNT002", "QNT003" }));
     }
 
     [Test]

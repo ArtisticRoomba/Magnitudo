@@ -126,6 +126,15 @@ Vector.Widen(p, out Vector<double> low, out Vector<double> high);
 
 Here `pressures` is a `Pascal[]` and `temperatures` is a `Kelvin[]`. Declare the halves as `Vector<Pascal64>`.
 
+A whole array or collection carries the quantity of its elements. The message says so:
+
+```csharp
+Metre[] heights = pressures;
+// error QNT002: Cannot assign 'elements of length^-1 mass^1 time^-2' to 'elements of length'
+```
+
+The analyzer reports this only when both element quantities are known. A plain `float[]` on either side is silent.
+
 ## QNT003
 
 `Argument has quantity '{0}', but parameter '{1}' requires '{2}'`
@@ -145,6 +154,10 @@ SetTarget(raw);
 An unannotated argument fails here even though assignment accepts it.
 [How Magnitudo works](how-it-works.md#what-each-position-accepts) gives the reason. Annotate `raw` at its source, or
 write `Kelvin t = raw;` before the call. Literals such as `SetTarget(0f)` pass.
+
+A collection argument compares element quantities. Passing a `Pascal[]` to a `Metre[]` or `ReadOnlySpan<Metre>`
+parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires
+'elements of length'`. A `float[]` argument is silent.
 
 For `out`, the caller's variable must accept the parameter's quantity. `Read(out p)` with `Pascal p` and an
 `out Kelvin` parameter fails. The message still names the argument first.

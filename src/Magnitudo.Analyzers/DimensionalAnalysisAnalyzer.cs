@@ -269,6 +269,17 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
         private void ReportInitializerIfNeeded(OperationAnalysisContext context, ISymbol symbol, IOperation initializer)
         {
+            if (IsCollectionFlow(GetSymbolType(symbol), initializer))
+            {
+                ReportElementAssignment(
+                    context,
+                    initializer.Syntax.GetLocation(),
+                    GetSymbolElementQuantity(symbol),
+                    GetElementQuantity(initializer, null));
+
+                return;
+            }
+
             var target = GetSymbolQuantity(symbol);
             var value = Infer(initializer);
             if (IsIncompatibleAssignment(target, value))
@@ -287,6 +298,12 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             var operation = (IArgumentOperation)context.Operation;
             if (operation.Parameter is null)
                 return;
+
+            if (IsCollectionFlow(operation.Parameter.Type, operation.Value))
+            {
+                AnalyzeCollectionArgument(context, operation);
+                return;
+            }
 
             var declared = GetSymbolQuantity(operation.Parameter);
 
@@ -350,6 +367,107 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        /// <summary>
+        ///     Decides whether a value of a collection type flows into a target of a collection type.
+        /// </summary>
+        /// <remarks>
+        ///     The check looks through conversions, so a <c>Metre[]</c> passed to a <c>ReadOnlySpan&lt;Metre&gt;</c>
+        ///     parameter counts.
+        /// </remarks>
+        private static bool IsCollectionFlow(ITypeSymbol? targetType, IOperation value)
+        {
+            return IsCollectionType(targetType) && IsCollectionType(Unwrap(value)?.Type);
+        }
+
+        /// <summary>
+        ///     Decides whether a type holds elements that carry a quantity: an array, a span, a memory, or an
+        ///     <c>IEnumerable&lt;T&gt;</c>.
+        /// </summary>
+        /// <remarks>
+        ///     A lane vector and <c>Nullable&lt;T&gt;</c> are scalars with one quantity, so they do not count.
+        /// </remarks>
+        private static bool IsCollectionType(ITypeSymbol? type)
+        {
+            type = UnwrapNullable(type);
+            if (type is IArrayTypeSymbol)
+                return true;
+
+            if (type is not INamedTypeSymbol { IsGenericType: true } named || LaneVectors.IsLaneVector(type))
+                return false;
+
+            if (named.OriginalDefinition.ContainingNamespace?.ToDisplayString() == "System" &&
+                named.OriginalDefinition.Name is "Span" or "ReadOnlySpan" or "Memory" or "ReadOnlyMemory")
+                return true;
+
+            return named.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T ||
+                   named.AllInterfaces.Any(
+                       @interface => @interface.OriginalDefinition.SpecialType ==
+                                     SpecialType.System_Collections_Generic_IEnumerable_T);
+        }
+
+        private static ITypeSymbol? GetSymbolType(ISymbol symbol)
+        {
+            return symbol switch
+            {
+                ILocalSymbol local => local.Type,
+                IFieldSymbol field => field.Type,
+                IPropertySymbol property => property.Type,
+                IParameterSymbol parameter => parameter.Type,
+                _ => null
+            };
+        }
+
+        private QuantityValue GetSymbolElementQuantity(ISymbol symbol)
+        {
+            var attributed = GetAttributeQuantity(symbol, ElementQuantityAttributeName);
+            return attributed.IsKnown ? attributed : GetSyntaxQuantity(symbol, true);
+        }
+
+        /// <summary>
+        ///     Writes a quantity as the quantity of the elements of a collection, for use in a message.
+        /// </summary>
+        private static string ElementsOf(QuantityValue quantity)
+        {
+            return "elements of " + quantity;
+        }
+
+        /// <summary>
+        ///     Reports QNT002 when two collections hold different known element quantities.
+        /// </summary>
+        /// <remarks>
+        ///     A collection without a known element quantity, such as a plain <c>float[]</c>, stays silent.
+        /// </remarks>
+        private static void ReportElementAssignment(
+            OperationAnalysisContext context, Location location, QuantityValue target, QuantityValue value)
+        {
+            if (!AreIncompatible(target, value))
+                return;
+
+            context.ReportDiagnostic(
+                Diagnostic.Create(Diagnostics.IncompatibleAssignment, location, ElementsOf(value), ElementsOf(target)));
+        }
+
+        private void AnalyzeCollectionArgument(OperationAnalysisContext context, IArgumentOperation operation)
+        {
+            if (operation.Value is IDiscardOperation)
+                return;
+
+            var parameter = operation.Parameter!;
+            var declared = GetSymbolElementQuantity(parameter);
+            var actual = GetElementQuantity(operation.Value, null);
+            if (!AreIncompatible(declared, actual))
+                return;
+
+            // The comparison is symmetric, so `out` and `ref` arguments need no separate case.
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.IncompatibleArgument,
+                    operation.Value.Syntax.GetLocation(),
+                    ElementsOf(actual),
+                    parameter.Name,
+                    ElementsOf(declared)));
+        }
+
         internal void AnalyzeReturn(OperationAnalysisContext context)
         {
             var operation = (IReturnOperation)context.Operation;
@@ -363,6 +481,29 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
             if (function is null)
                 return;
+
+            if (!function.IsAsync && IsCollectionFlow(function.ReturnType, operation.ReturnedValue))
+            {
+                var expectedElements = GetAttributeQuantity(
+                    function.GetReturnTypeAttributes(),
+                    ElementQuantityAttributeName);
+
+                if (!expectedElements.IsKnown)
+                    expectedElements = GetSyntaxQuantity(function, true);
+
+                var actualElements = GetElementQuantity(operation.ReturnedValue, null);
+                if (AreIncompatible(expectedElements, actualElements))
+                {
+                    context.ReportDiagnostic(
+                        Diagnostic.Create(
+                            Diagnostics.IncompatibleReturn,
+                            operation.ReturnedValue.Syntax.GetLocation(),
+                            ElementsOf(actualElements),
+                            ElementsOf(expectedElements)));
+                }
+
+                return;
+            }
 
             var expected = GetReturnStatementQuantity(function);
 
@@ -516,6 +657,17 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             OperationAnalysisContext context, IOperation targetOperation,
             IOperation valueOperation, Location location)
         {
+            if (IsCollectionFlow(targetOperation.Type, valueOperation))
+            {
+                ReportElementAssignment(
+                    context,
+                    location,
+                    GetElementQuantity(targetOperation, null),
+                    GetElementQuantity(valueOperation, null));
+
+                return;
+            }
+
             var target = Infer(targetOperation);
             var value = Infer(valueOperation);
             if (IsIncompatibleAssignment(target, value))
