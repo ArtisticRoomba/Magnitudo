@@ -1,7 +1,7 @@
 # Diagnostics
 
-Magnitudo reports seven diagnostics. All are errors in the `DimensionalAnalysis` category, and all are on by default.
-Messages print quantities as exponent vectors, as described in
+Magnitudo reports eight diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 are errors and are on by
+default. [QNT007](#qnt007) is a warning and is off by default. Messages print quantities as exponent vectors, as described in
 [Gotchas](gotchas.md#messages-show-exponents-not-alias-names).
 
 | ID | Title | Reported when |
@@ -13,6 +13,7 @@ Messages print quantities as exponent vectors, as described in
 | [QNT004](#qnt004) | Incompatible return quantity | A returned value does not match the declared return quantity. |
 | [QNT005](#qnt005) | Invalid conversion class | A `[UnitConversions]` class is not static partial, or is generic or nested. |
 | [QNT006](#qnt006) | Argument must be dimensionless | A transcendental function such as `Math.Exp`, a `Pow` with a non-constant exponent or a non-fraction constant exponent, or a `Lerp` weight has a dimension. |
+| [QNT007](#qnt007) | Unchecked quantity | A known operand meets an unannotated one. Off by default. |
 
 The examples use this catalog:
 
@@ -266,6 +267,40 @@ The amount of substance is missing from the denominator. Divide by `gasConstant 
 
 The result of these functions is dimensionless, so `Metre m = MathF.Exp(raw);` is
 [QNT002](diagnostics.md#qnt002).
+
+## QNT007
+
+`Operator '{0}' combines '{1}' with an unannotated value, so the result is not checked`
+
+This rule is off by default. An unannotated value is unknown, and an unknown value never causes an error inside an
+expression. The result of `length + raw` is unknown, so every check downstream of it is also skipped. QNT007 lists
+those places.
+
+The analyzer reports at the unknown operand when the other operand is known. A literal or a compile-time constant
+does not count as unknown, because it adopts the other operand's quantity. Two unknown operands are silent.
+
+```csharp
+Metre Shift(Metre length, float raw) => length + raw;
+// warning QNT007: Operator '+' combines 'length' with an unannotated value, so the result is not checked
+```
+
+The rule covers these constructs:
+
+- The operators `+`, `-`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>`, and `>=`. String concatenation is excluded.
+- The compound assignments `+=`, `-=`, `*=`, and `/=` with a known target.
+- `Max`, `Min`, `Clamp`, `Hypot`, `Atan2`, `Lerp` endpoints, and scalar `FusedMultiplyAdd`.
+- The vector helpers that need matching operands, such as `Vector.Min`, `Vector.Multiply`, and `Vector.LessThan`.
+
+The fix is to give the unknown value a quantity. Declare a typed local, such as `Metre shift = raw;`, or annotate the
+source. A hoisted `Vector<float> half` becomes `Vector<Ratio> half`.
+
+QNT007 is meant for auditing code, not for always-on use. Raw values are normal at the edges of a program, so a
+project that adopts quantities step by step reports many warnings. Turn the rule on for a review, then turn it off:
+
+```ini
+[*.cs]
+dotnet_diagnostic.QNT007.severity = warning
+```
 
 ## Severity and suppression
 

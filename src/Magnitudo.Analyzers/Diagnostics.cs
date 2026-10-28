@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace Magnitudo.Analyzers;
 
 /// <summary>
-///     The descriptors for QNT000 to QNT006. Each new descriptor needs an entry in
+///     The descriptors for QNT000 to QNT007. Each new descriptor needs an entry in
 ///     <c>AnalyzerReleases.Unshipped.md</c>.
 /// </summary>
 internal static class Diagnostics
@@ -65,4 +65,12 @@ internal static class Diagnostics
         Category,
         DiagnosticSeverity.Error,
         true);
+
+    internal readonly static DiagnosticDescriptor UncheckedQuantity = new(
+        "QNT007",
+        "Unchecked quantity",
+        "Operator '{0}' combines '{1}' with an unannotated value, so the result is not checked",
+        Category,
+        DiagnosticSeverity.Warning,
+        false);
 }

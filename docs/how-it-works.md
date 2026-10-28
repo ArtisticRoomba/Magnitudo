@@ -48,7 +48,8 @@ The analyzer gives every expression one of three states:
 
 A literal adopts the quantity of whatever it meets, so `distance * 2f + 1f` is a length. An unknown value never causes
 an error inside an expression: `length + someFloat` passes. Errors come from two known quantities that disagree, or from
-unknown values at certain declaration boundaries.
+unknown values at certain declaration boundaries. To find the expressions that silently lose checking, enable the
+opt-in warning [QNT007](diagnostics.md#qnt007).
 
 ## Where quantities come from
 

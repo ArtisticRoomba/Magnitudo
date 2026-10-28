@@ -5084,8 +5084,184 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Is.EquivalentTo(new[] { "QNT002 float.Sqrt(a)", "QNT003 t" }));
     }
 
-    private static async Task<ImmutableArray<Diagnostic>> Analyze(
+    [Test]
+    public async Task UncheckedQuantityIsOffByDefault()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static float Run(Metre length, float raw) => length + raw;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [TestCase("length + raw", "+")]
+    [TestCase("raw + length", "+")]
+    [TestCase("length - raw", "-")]
+    [TestCase("length * raw", "*")]
+    [TestCase("raw / length", "/")]
+    [TestCase("length < raw", "<")]
+    [TestCase("length == raw", "==")]
+    public async Task UncheckedQuantityReportsKnownWithUnknown(string expression, string op)
+    {
+        string source = $$"""
+                          internal static class C
+                          {
+                              internal static void Run(Metre length, float raw) { _ = {{expression}}; }
+                          }
+                          """;
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzeWithUnchecked(source, Catalog);
+
+        Assert.That(diagnostics, Has.Length.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics[0].Id, Is.EqualTo("QNT007"));
+            Assert.That(diagnostics[0].Severity, Is.EqualTo(DiagnosticSeverity.Warning));
+            Assert.That(SpanText(diagnostics[0]), Is.EqualTo("raw"));
+            Assert.That(
+                diagnostics[0].GetMessage(),
+                Is.EqualTo(
+                    $"Operator '{op}' combines 'length' with an unannotated value, so the result is not checked"));
+        });
+    }
+
+    [TestCase("length + 2f")]
+    [TestCase("2f * length")]
+    [TestCase("length * 2")]
+    [TestCase("length + length")]
+    [TestCase("raw + raw2")]
+    [TestCase("raw * raw2")]
+    [TestCase("raw * 2f")]
+    public async Task UncheckedQuantityIgnoresLiteralsAndMatchingOperands(string expression)
+    {
+        string source = $$"""
+                          internal static class C
+                          {
+                              internal static void Run(Metre length, float raw, float raw2) { _ = {{expression}}; }
+                          }
+                          """;
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzeWithUnchecked(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task UncheckedQuantityReportsCompoundAssignment()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Run(Metre length, float raw, float total)
+                                  {
+                                      length += raw;
+                                      length *= raw;
+                                      length += 1f;
+                                      total += raw;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzeWithUnchecked(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EquivalentTo(new[] { "QNT007 raw", "QNT007 raw" }));
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.GetMessage()),
+            Has.Some.Contain("Operator '+='").And.Some.Contain("Operator '*='"));
+    }
+
+    [Test]
+    public async Task UncheckedQuantityIgnoresStringConcatenation()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static string Run(Metre length, string label) => label + length;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzeWithUnchecked(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task UncheckedQuantityReportsHoistedVectorConstant()
+    {
+        const string source = """
+                              using System.Numerics;
+
+                              internal static class C
+                              {
+                                  internal static Vector<Pascal> Mean(Vector<Pascal> a, Vector<Pascal> b)
+                                  {
+                                      Vector<float> half = new Vector<float>(0.5f);
+                                      return half * (a + b);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzeWithUnchecked(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EquivalentTo(new[] { "QNT007 half" }));
+    }
+
+    [Test]
+    public async Task UncheckedQuantityReportsMathAndVectorHelpers()
+    {
+        const string source = """
+                              using System;
+                              using System.Numerics;
+
+                              internal static class C
+                              {
+                                  internal static void Run(Metre length, float raw, Vector<Pascal> p, Vector<float> v)
+                                  {
+                                      Math.Max(length, raw);
+                                      MathF.Min(raw, length);
+                                      MathF.Min(raw, 1f);
+                                      MathF.FusedMultiplyAdd(length, 2f, raw);
+                                      Vector.Min(p, v);
+                                      Vector.Multiply(p, v);
+                                      Vector.Min(p, p);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzeWithUnchecked(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EquivalentTo(
+                new[] { "QNT007 raw", "QNT007 raw", "QNT007 raw", "QNT007 v", "QNT007 v" }));
+    }
+
+    private static Task<ImmutableArray<Diagnostic>> Analyze(
         string source, string catalog,
+        params MetadataReference[] references)
+    {
+        return AnalyzeCore(source, catalog, false, references);
+    }
+
+    /// <summary>
+    ///     Runs <see cref="Analyze" /> with QNT007 set to warning, because the rule is off by default.
+    /// </summary>
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeWithUnchecked(string source, string catalog)
+    {
+        return AnalyzeCore(source, catalog, true);
+    }
+
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeCore(
+        string source, string catalog, bool enableUnchecked,
         params MetadataReference[] references)
     {
         var additionalText = new InMemoryAdditionalText("Test.magnitudo", catalog);
@@ -5098,6 +5274,13 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
             Is.Empty);
+
+        if (enableUnchecked)
+        {
+            compilation = compilation.WithOptions(
+                compilation.Options.WithSpecificDiagnosticOptions(
+                    ImmutableDictionary<string, ReportDiagnostic>.Empty.Add("QNT007", ReportDiagnostic.Warn)));
+        }
 
         var options = new AnalyzerOptions(ImmutableArray.Create<AdditionalText>(additionalText));
         var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(new DimensionalAnalysisAnalyzer());

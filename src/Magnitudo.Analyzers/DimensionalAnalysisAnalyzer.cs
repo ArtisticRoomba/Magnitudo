@@ -10,6 +10,7 @@ namespace Magnitudo.Analyzers;
 
 /// <summary>
 ///     Reports QNT001 to QNT004 and QNT006 where two known quantities disagree or a known quantity loses its dimension.
+///     Reports the opt-in QNT007 where a known operand meets an unannotated one.
 /// </summary>
 /// <remarks>
 ///     The analyzer does nothing when the compilation has no catalog quantities. It reads quantities from
@@ -27,7 +28,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             Diagnostics.IncompatibleAssignment,
             Diagnostics.IncompatibleArgument,
             Diagnostics.IncompatibleReturn,
-            Diagnostics.NonDimensionlessArgument);
+            Diagnostics.NonDimensionlessArgument,
+            Diagnostics.UncheckedQuantity);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -88,12 +90,23 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         internal void AnalyzeBinary(OperationAnalysisContext context)
         {
             var operation = (IBinaryOperation)context.Operation;
-            if (!RequiresEqualOperands(operation.OperatorKind) || IsStringConcatenation(operation))
+            var checksOperands = RequiresEqualOperands(operation.OperatorKind);
+            var isScaling = operation.OperatorKind is BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide;
+            if (!(checksOperands || isScaling) || IsStringConcatenation(operation))
                 return;
 
             var left = Infer(operation.LeftOperand);
             var right = Infer(operation.RightOperand);
-            if (AreIncompatible(left, right))
+            ReportUnchecked(
+                context,
+                GetOperatorText(operation),
+                new[]
+                {
+                    new VectorOperand(operation.LeftOperand, "left", left),
+                    new VectorOperand(operation.RightOperand, "right", right)
+                });
+
+            if (checksOperands && AreIncompatible(left, right))
             {
                 context.ReportDiagnostic(
                     Diagnostic.Create(
@@ -197,6 +210,22 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             var operation = (ICompoundAssignmentOperation)context.Operation;
             var target = Infer(operation.Target);
             var value = Infer(operation.Value);
+            if (operation.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract
+                    or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide &&
+                target.IsKnown)
+            {
+                // An unannotated target is QNT002 territory, so only a known target counts here.
+                ReportUnchecked(
+                    context,
+                    operation.Syntax is AssignmentExpressionSyntax assignment
+                        ? assignment.OperatorToken.Text
+                        : operation.OperatorKind.ToString(),
+                    new[]
+                    {
+                        new VectorOperand(operation.Target, "target", target),
+                        new VectorOperand(operation.Value, "value", value)
+                    });
+            }
 
             // A literal or unannotated value takes the target's quantity, like a plain assignment.
             if (!value.IsKnown)
@@ -225,6 +254,47 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         operation.Syntax.GetLocation(),
                         result,
                         target));
+            }
+        }
+
+        /// <summary>
+        ///     Reports QNT007 on each unknown operand when another operand has a known quantity.
+        /// </summary>
+        /// <param name="context">The analysis context.</param>
+        /// <param name="operatorText">The operator or method name for the message.</param>
+        /// <param name="operands">The operands that must share a quantity or combine into one.</param>
+        /// <remarks>
+        ///     A literal or a compile-time constant is not unknown, because it adopts the other operand's quantity.
+        ///     The rule is silent when no operand is known.
+        /// </remarks>
+        private static void ReportUnchecked(
+            OperationAnalysisContext context, string operatorText, IReadOnlyList<VectorOperand> operands)
+        {
+            var known = QuantityValue.Unknown;
+            foreach (var operand in operands)
+            {
+                if (operand.Quantity.IsKnown)
+                {
+                    known = operand.Quantity;
+                    break;
+                }
+            }
+
+            if (!known.IsKnown)
+                return;
+
+            foreach (var operand in operands)
+            {
+                if (operand.Quantity.IsKnown || operand.Quantity.IsLiteralScalar ||
+                    operand.Value.ConstantValue.HasValue)
+                    continue;
+
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        Diagnostics.UncheckedQuantity,
+                        operand.Value.Syntax.GetLocation(),
+                        operatorText,
+                        known));
             }
         }
 
@@ -546,15 +616,16 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (!IsQuantityPreservingMath(operation.TargetMethod) || IsCopySign(operation.TargetMethod))
                 return;
 
-            ReportArgumentMismatches(context, operation.Arguments);
+            ReportArgumentMismatches(context, operation.TargetMethod, operation.Arguments);
         }
 
         /// <summary>
         ///     Reports every known argument whose quantity differs from the first known argument, as QNT003.
         /// </summary>
         private void ReportArgumentMismatches(
-            OperationAnalysisContext context, IEnumerable<IArgumentOperation> arguments)
+            OperationAnalysisContext context, IMethodSymbol method, IEnumerable<IArgumentOperation> arguments)
         {
+            ReportUncheckedArguments(context, method, arguments);
             var expected = QuantityValue.Unknown;
             foreach (var argument in arguments)
             {
@@ -579,6 +650,15 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             expected));
                 }
             }
+        }
+
+        private void ReportUncheckedArguments(
+            OperationAnalysisContext context, IMethodSymbol method, IEnumerable<IArgumentOperation> arguments)
+        {
+            ReportUnchecked(
+                context,
+                $"{method.ContainingType.Name}.{method.Name}",
+                arguments.Select(argument => new VectorOperand(argument.Value, argument.Parameter?.Name ?? "value", Infer(argument.Value))).ToList());
         }
 
         /// <summary>
@@ -606,14 +686,15 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     return true;
                 case "Atan2" or "Atan2Pi" when arguments.Count == 2:
                     // Atan2(dy, dx) is an angle for two lengths, so the arguments need only match each other.
-                    ReportArgumentMismatches(context, arguments);
+                    ReportArgumentMismatches(context, operation.TargetMethod, arguments);
                     return true;
                 case "Lerp" when arguments.Count == 3:
-                    ReportArgumentMismatches(context, arguments.Take(2));
+                    ReportArgumentMismatches(context, operation.TargetMethod, arguments.Take(2));
                     ReportNonDimensionless(context, operation, arguments.Skip(2));
                     return true;
                 case "FusedMultiplyAdd" or "MultiplyAddEstimate" when arguments.Count == 3:
                 {
+                    ReportUncheckedArguments(context, operation.TargetMethod, arguments);
                     var product = Infer(arguments[0].Value).Multiply(Infer(arguments[1].Value));
                     var addend = Infer(arguments[2].Value);
                     if (AreIncompatible(product, addend))
@@ -936,6 +1017,15 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return;
 
             var operands = GetVectorOperands(operation.TargetMethod, operation.Instance, operation.Arguments);
+            if (rule.Rule is VectorRule.Same or VectorRule.Compare or VectorRule.Multiply or VectorRule.Divide
+                    or VectorRule.FusedMultiplyAdd)
+            {
+                ReportUnchecked(
+                    context,
+                    $"{operation.TargetMethod.ContainingType.Name}.{operation.TargetMethod.Name}",
+                    operands);
+            }
+
             switch (rule.Rule)
             {
                 case VectorRule.Same:

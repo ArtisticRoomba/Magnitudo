@@ -22,6 +22,8 @@ Do not edit released sections by hand pretty please.
 
 ### New features
 
+- QNT007 is a new warning that is off by default. It reports an unannotated operand that meets a known one, such as
+  `length + raw`, `length *= raw`, or `Math.Max(length, raw)`. Enable it in `.editorconfig` to audit code.
 - Switch expressions have a quantity. It is the common quantity of the arms, and a literal arm adopts it. Two known
   arms of different dimensions report QNT001 once. Arms that throw are skipped.
 - QNT006 reports a known argument with a dimension passed to `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other

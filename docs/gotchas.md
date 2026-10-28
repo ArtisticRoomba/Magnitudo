@@ -74,7 +74,7 @@ Vector<Pascal> mean = half * (a + b);   // half is unknown, so the product is un
 ```
 
 The assignment to `mean` passes because an unknown value can claim a unit. The analyzer has stopped checking that
-expression without a message. Declare the factor with a dimensionless alias, `Vector<Ratio> half`, or write the
+expression without a message. The off-by-default rule [QNT007](diagnostics.md#qnt007) reports `half` here. Declare the factor with a dimensionless alias, `Vector<Ratio> half`, or write the
 broadcast inline. A hoisted `Vector<float> zero` does no harm in comparisons and in `ConditionalSelect`, because those
 take their quantity from the other operand.
 
