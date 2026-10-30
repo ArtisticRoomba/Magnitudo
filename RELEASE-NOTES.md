@@ -22,6 +22,10 @@ Do not edit released sections by hand pretty please.
 
 ### New features
 
+- A quantity line takes an optional fifth field of options. `kind=name` separates quantities that share a dimension,
+  so `Joule e = torque;` reports QNT002. `affine` marks an absolute quantity, so adding two absolute temperatures
+  reports QNT001. The options are opt-in, and catalogs without them behave as before. Write the mean of two absolute
+  temperatures as `a + (b - a) / 2f`.
 - QNT007 is a new warning that is off by default. It reports an unannotated operand that meets a known one, such as
   `length + raw`, `length *= raw`, or `Math.Max(length, raw)`. Enable it in `.editorconfig` to audit code.
 - Switch expressions have a quantity. It is the common quantity of the arms, and a literal arm adopts it. Two known

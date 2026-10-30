@@ -106,7 +106,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     new VectorOperand(operation.RightOperand, "right", right)
                 });
 
-            if (checksOperands && AreIncompatible(left, right))
+            if (checksOperands && (AreIncompatible(left, right) ||
+                                   IsAffineSumError(operation.OperatorKind, left, right)))
             {
                 context.ReportDiagnostic(
                     Diagnostic.Create(
@@ -225,6 +226,19 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         new VectorOperand(operation.Target, "target", target),
                         new VectorOperand(operation.Value, "value", value)
                     });
+            }
+
+            if (IsAffineSumError(operation.OperatorKind, target, value))
+            {
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        Diagnostics.IncompatibleOperands,
+                        operation.Syntax.GetLocation(),
+                        operation.Syntax is AssignmentExpressionSyntax compound
+                            ? compound.OperatorToken.Text
+                            : operation.OperatorKind.ToString(),
+                        target,
+                        value));
             }
 
             // A literal or unannotated value takes the target's quantity, like a plain assignment.
@@ -831,7 +845,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         return math;
 
                     if (IsCopySign(invocation.TargetMethod))
-                        return Infer(GetArgument(invocation, 0));
+                        return Infer(GetArgument(invocation, 0)).WithoutAffine();
 
                     if (IsTranscendental(invocation.TargetMethod))
                         return InferTranscendental(invocation);
@@ -839,7 +853,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     if (IsQuantityPreservingMath(invocation.TargetMethod))
                     {
                         return invocation.Arguments.Select(argument => Infer(argument.Value))
-                            .FirstOrDefault(quantity => quantity.IsKnown);
+                            .FirstOrDefault(quantity => quantity.IsKnown)
+                            .WithoutAffine();
                     }
 
                     return QuantityValue.Unknown;
@@ -901,7 +916,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             var right = Infer(binary.RightOperand);
             return binary.OperatorKind switch
             {
-                BinaryOperatorKind.Add or BinaryOperatorKind.Subtract => Merge(left, right),
+                BinaryOperatorKind.Add => MergeSum(left, right, false),
+                BinaryOperatorKind.Subtract => MergeSum(left, right, true),
                 BinaryOperatorKind.Multiply => left.Multiply(right),
                 BinaryOperatorKind.Divide => left.Divide(right),
                 BinaryOperatorKind.And when LaneVectors.IsLaneVector(binary.Type) => MaskMerge(left, right),
@@ -925,7 +941,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (!right.IsKnown)
                 return left;
 
-            return left.Dimensions!.Equals(right.Dimensions) ? left : QuantityValue.Unknown;
+            return QuantityValue.AreCompatible(left, right) ? QuantityValue.Combine(left, right) : QuantityValue.Unknown;
         }
 
         /// <summary>
@@ -958,11 +974,12 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             switch (rule.Rule)
             {
                 case VectorRule.Same:
-                    return operands.Select(operand => operand.Quantity).FirstOrDefault(quantity => quantity.IsKnown);
+                    return operands.Select(operand => operand.Quantity).FirstOrDefault(quantity => quantity.IsKnown)
+                        .WithoutAffine();
                 case VectorRule.Mask when operands.Count == 2:
                     return MaskMerge(operands[0].Quantity, operands[1].Quantity);
                 case VectorRule.First:
-                    return operands.Count > 0 ? operands[0].Quantity : QuantityValue.Unknown;
+                    return operands.Count > 0 ? operands[0].Quantity.WithoutAffine() : QuantityValue.Unknown;
                 case VectorRule.Multiply when operands.Count == 2:
                     return operands[0].Quantity.Multiply(operands[1].Quantity);
                 case VectorRule.Divide when operands.Count == 2:
@@ -1456,7 +1473,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         ? QuantityValue.LiteralScalar
                         : QuantityValue.Dimensionless;
                 case "Lerp":
-                    return Infer(GetArgument(invocation, 1)) is { IsKnown: true } end && !first.IsKnown ? end : first;
+                    return (Infer(GetArgument(invocation, 1)) is { IsKnown: true } end && !first.IsKnown ? end : first)
+                        .WithoutAffine();
                 case "FusedMultiplyAdd" or "MultiplyAddEstimate":
                     return Merge(first.Multiply(Infer(GetArgument(invocation, 1))), Infer(GetArgument(invocation, 2)));
                 default:
@@ -1618,7 +1636,27 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
         private static bool AreIncompatible(QuantityValue left, QuantityValue right)
         {
-            return left.IsKnown && right.IsKnown && !left.Dimensions!.Equals(right.Dimensions);
+            return left.IsKnown && right.IsKnown && !QuantityValue.AreCompatible(left, right);
+        }
+
+        /// <summary>
+        ///     Decides whether a sum or difference of compatible operands adds two absolute values or subtracts an
+        ///     absolute value from a relative one.
+        /// </summary>
+        /// <remarks>
+        ///     A literal or unknown operand is never an error, because it adopts the other side.
+        /// </remarks>
+        private static bool IsAffineSumError(BinaryOperatorKind kind, QuantityValue left, QuantityValue right)
+        {
+            if (!left.IsKnown || !right.IsKnown || !QuantityValue.AreCompatible(left, right))
+                return false;
+
+            return kind switch
+            {
+                BinaryOperatorKind.Add => left.IsAffine && right.IsAffine,
+                BinaryOperatorKind.Subtract => !left.IsAffine && right.IsAffine,
+                _ => false
+            };
         }
 
         /// <summary>
@@ -1628,7 +1666,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         private static bool IsIncompatibleAssignment(QuantityValue target, QuantityValue value)
         {
             if (target.IsKnown && value.IsKnown)
-                return !target.Dimensions!.Equals(value.Dimensions);
+                return !QuantityValue.AreCompatible(target, value);
 
             // A literal or unannotated value can claim a unit: `Kelvin t = raw;`.
             if (target.IsKnown)
@@ -1658,7 +1696,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (actual.IsLiteralScalar)
                 return false;
 
-            return !actual.IsKnown || !expected.Dimensions!.Equals(actual.Dimensions);
+            return !actual.IsKnown || !QuantityValue.AreCompatible(expected, actual);
         }
 
         /// <summary>
@@ -1678,7 +1716,36 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (!left.IsKnown || !right.IsKnown)
                 return QuantityValue.Unknown;
 
-            return left.Dimensions!.Equals(right.Dimensions) ? left : QuantityValue.Unknown;
+            return QuantityValue.AreCompatible(left, right) ? QuantityValue.Combine(left, right) : QuantityValue.Unknown;
+        }
+
+        /// <summary>
+        ///     Combines the operands of <c>+</c> or <c>-</c>, applying the affine rules.
+        /// </summary>
+        /// <remarks>
+        ///     An absolute value minus an absolute value is a difference: same dimension, no kind, not absolute. An
+        ///     absolute value plus or minus a relative one stays absolute with the absolute side's kind. The error
+        ///     cases (absolute plus absolute, relative minus absolute) still return an absolute value so that one
+        ///     mistake does not cascade.
+        /// </remarks>
+        private static QuantityValue MergeSum(QuantityValue left, QuantityValue right, bool isSubtract)
+        {
+            if (left.IsLiteralScalar)
+                return right;
+
+            if (right.IsLiteralScalar)
+                return left;
+
+            if (!left.IsKnown || !right.IsKnown || !QuantityValue.AreCompatible(left, right))
+                return QuantityValue.Unknown;
+
+            if (left.IsAffine && right.IsAffine)
+                return isSubtract ? QuantityValue.Difference(left) : QuantityValue.Combine(left, right);
+
+            if (left.IsAffine)
+                return left;
+
+            return right.IsAffine ? right : QuantityValue.Combine(left, right);
         }
     }
 
@@ -1687,13 +1754,18 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
     /// </summary>
     /// <remarks>
     ///     The default value is unknown. A literal has no dimension and adopts the dimension of whatever it meets.
+    ///     A known value can also carry a kind name and an absolute (affine) flag from the catalog. Neither one
+    ///     changes dimension math. <see cref="AreCompatible" /> compares kinds, and the sum rules compare the flag.
     /// </remarks>
     private readonly struct QuantityValue
     {
-        private QuantityValue(DimensionVector? dimensions, bool isLiteralScalar = false)
+        private QuantityValue(
+            DimensionVector? dimensions, bool isLiteralScalar = false, string? kind = null, bool isAffine = false)
         {
             Dimensions = dimensions;
             IsLiteralScalar = dimensions is null && isLiteralScalar;
+            Kind = dimensions is null ? null : kind;
+            IsAffine = dimensions is not null && isAffine;
         }
 
         internal static QuantityValue Unknown => default;
@@ -1703,30 +1775,87 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         internal bool IsKnown => Dimensions is not null;
         internal bool IsLiteralScalar { get; }
 
+        /// <summary>
+        ///     The kind name, or <see langword="null" /> when the value has none.
+        /// </summary>
+        internal string? Kind { get; }
+
+        /// <summary>
+        ///     Whether the value is an absolute quantity, such as a temperature, instead of a difference.
+        /// </summary>
+        internal bool IsAffine { get; }
+
         internal static QuantityValue From(QuantityDefinition definition)
         {
-            return new QuantityValue(definition.Dimensions);
+            return new QuantityValue(definition.Dimensions, false, definition.Kind, definition.IsAffine);
         }
 
         /// <summary>
-        ///     Adds the exponents of both operands. A literal operand leaves the other operand unchanged.
+        ///     Returns <see langword="true" /> when both values are known, their dimensions are equal, and their
+        ///     kinds do not conflict. Kinds conflict only when both values have a kind and the names differ.
+        /// </summary>
+        internal static bool AreCompatible(QuantityValue left, QuantityValue right)
+        {
+            return left.Dimensions!.Equals(right.Dimensions) &&
+                   (left.Kind is null || right.Kind is null || left.Kind == right.Kind);
+        }
+
+        /// <summary>
+        ///     Merges two compatible values. The result keeps the kind only when both sides have the same kind, and
+        ///     is absolute only when both sides are absolute.
+        /// </summary>
+        internal static QuantityValue Combine(QuantityValue left, QuantityValue right)
+        {
+            return new QuantityValue(
+                left.Dimensions,
+                false,
+                left.Kind == right.Kind ? left.Kind : null,
+                left.IsAffine && right.IsAffine);
+        }
+
+        /// <summary>
+        ///     The difference of two absolute values: the same dimension, with no kind and not absolute.
+        /// </summary>
+        internal static QuantityValue Difference(QuantityValue absolute)
+        {
+            return new QuantityValue(absolute.Dimensions);
+        }
+
+        /// <summary>
+        ///     Returns the value as a relative one. The kind stays.
+        /// </summary>
+        internal QuantityValue WithoutAffine()
+        {
+            return IsAffine ? new QuantityValue(Dimensions, false, Kind) : this;
+        }
+
+        /// <summary>
+        ///     Adds the exponents of both operands. A literal or a kindless dimensionless operand keeps the kind
+        ///     of the other operand. The result is never absolute.
         /// </summary>
         internal QuantityValue Multiply(QuantityValue other)
         {
             if (IsLiteralScalar)
-                return other;
+                return other.WithoutAffine();
 
             if (other.IsLiteralScalar)
-                return this;
+                return WithoutAffine();
 
             if (!IsKnown || !other.IsKnown)
                 return Unknown;
 
-            return new QuantityValue(Dimensions!.Multiply(other.Dimensions!));
+            string? kind = null;
+            if (other.Dimensions!.IsScalar() && other.Kind is null)
+                kind = Kind;
+            else if (Dimensions!.IsScalar() && Kind is null)
+                kind = other.Kind;
+
+            return new QuantityValue(Dimensions!.Multiply(other.Dimensions!), false, kind);
         }
 
         /// <summary>
         ///     Subtracts the exponents of <paramref name="other" />. A literal numerator inverts the denominator.
+        ///     A literal or kindless dimensionless divisor keeps the kind. The result is never absolute.
         /// </summary>
         internal QuantityValue Divide(QuantityValue other)
         {
@@ -1734,17 +1863,18 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return other.IsKnown ? new QuantityValue(other.Dimensions!.Invert()) : other;
 
             if (other.IsLiteralScalar)
-                return this;
+                return WithoutAffine();
 
             if (!IsKnown || !other.IsKnown)
                 return Unknown;
 
-            return new QuantityValue(Dimensions!.Divide(other.Dimensions!));
+            string? kind = other.Dimensions!.IsScalar() && other.Kind is null ? Kind : null;
+            return new QuantityValue(Dimensions!.Divide(other.Dimensions!), false, kind);
         }
 
         /// <summary>
         ///     Divides the exponents by <paramref name="n" />. An exponent that does not divide gives unknown, and a
-        ///     literal stays a literal.
+        ///     literal stays a literal. The result has no kind.
         /// </summary>
         internal QuantityValue Root(int n)
         {
@@ -1756,17 +1886,30 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
         /// <summary>
         ///     Multiplies the exponents by <paramref name="n" />. A literal stays a literal, and an unknown stays
-        ///     unknown. A zero power is dimensionless.
+        ///     unknown. A zero power is dimensionless. The result has no kind.
         /// </summary>
         internal QuantityValue Power(int n)
         {
             return IsKnown ? new QuantityValue(Dimensions!.Power(n)) : this;
         }
 
+        /// <summary>
+        ///     Writes the dimension, then the kind and the absolute flag: <c>length^2 mass^1 time^-2 (torque)</c>
+        ///     or <c>temperature (absolute, thermal)</c>.
+        /// </summary>
         public override string ToString()
         {
-            return Dimensions?.ToString() ??
-                   (IsLiteralScalar ? "numeric literal" : "unannotated scalar");
+            if (Dimensions is null)
+                return IsLiteralScalar ? "numeric literal" : "unannotated scalar";
+
+            if (Kind is null && !IsAffine)
+                return Dimensions.ToString();
+
+            string marker = IsAffine
+                ? Kind is null ? "absolute" : "absolute, " + Kind
+                : Kind!;
+
+            return Dimensions + " (" + marker + ")";
         }
     }
 

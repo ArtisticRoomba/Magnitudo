@@ -6,19 +6,10 @@ These behaviors are by design, but they surprise people. For constructs the anal
 ## Same dimension, different meaning
 
 The analyzer compares exponent vectors only. Torque and energy are both $M\,L^2\,T^{-2}$. Frequency and radioactivity
-are both $T^{-1}$.
+are both $T^{-1}$. Without help, `Joule e = someTorque;` has no diagnostic.
 
-```text
-energy | Joule       | global::System.Single | mass=1,length=2,time=-2
-torque | NewtonMetre | global::System.Single | mass=1,length=2,time=-2
-```
-
-```csharp
-Joule e = someTorque;    // no diagnostic
-```
-
-The only workaround is an extra base dimension that separates the two. Every quantity derived from them then has to
-carry it. Most projects should accept the overlap.
+Add `kind=` to the catalog lines to separate them. Two quantities with different kinds are incompatible. See
+[Kinds and absolute quantities](catalog.md#kinds-and-absolute-quantities).
 
 ## Messages show exponents, not alias names
 
@@ -48,9 +39,12 @@ unit in a typed local first.
 
 ## Conversions are affine
 
-`FromCelsius(a) - FromCelsius(b)` is a difference in kelvin, which is correct. `FromCelsius(a) + FromCelsius(b)` adds two
-absolute temperatures. That sum has no physical meaning, and the analyzer cannot detect it. Convert at the edges and do
-arithmetic on canonical values.
+`FromCelsius(a) - FromCelsius(b)` is a difference in kelvin, which is correct. `FromCelsius(a) + FromCelsius(b)` adds
+two absolute temperatures, which has no physical meaning. The analyzer reports it only when the catalog line has the
+`affine` option. Without the option, convert at the edges and do arithmetic on canonical values.
+
+With `affine`, the mean `(a + b) / 2f` of two absolute temperatures is also QNT001. Write `a + (b - a) / 2f`.
+See [Kinds and absolute quantities](catalog.md#kinds-and-absolute-quantities).
 
 ## One catalog error causes many C# errors
 

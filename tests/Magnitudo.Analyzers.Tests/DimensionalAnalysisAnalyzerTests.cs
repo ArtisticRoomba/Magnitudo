@@ -2980,15 +2980,15 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
     [TestCase("pressure | Pascal")]
     [TestCase("pressure | Pascal | global::System.Single")]
-    [TestCase("pressure | Pascal | global::System.Single | mass=1 | extra")]
-    [TestCase("Convert | length | Metre | global::System.Single | length=1")]
+    [TestCase("pressure | Pascal | global::System.Single | mass=1 | kind=a | extra")]
+    [TestCase("Convert | length | Metre | global::System.Single | length=1 | 0")]
     public void CatalogRejectsQuantityLinesWithTheWrongColumnCount(string line)
     {
         ImmutableArray<Diagnostic> diagnostics = ParseCatalog(line);
 
         Assert.That(
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
-            Is.EqualTo(new[] { "Invalid units catalog: Expected 'id | alias | storage type | dimensions'." }));
+            Is.EqualTo(new[] { "Invalid units catalog: Expected 'id | alias | storage type | dimensions [| options]'." }));
     }
 
     [TestCase("9pressure | Pascal | global::System.Single | mass=1")]
@@ -5307,6 +5307,371 @@ public sealed class DimensionalAnalysisAnalyzerTests
             compilation.SyntaxTrees
                 .Where(tree => tree.FilePath.Contains("QuantityAliases"))
                 .Select(tree => tree.ToString()));
+    }
+
+    private const string KindCatalog = """
+                                       length | Metre | float | length=1
+                                       mass | Kilogram | float | mass=1
+                                       time | Second | float | time=1
+                                       amount | Mole | float | amount=1
+                                       volume | CubicMetre | float | length=3
+                                       ratio | Ratio | float | 1
+                                       pressure | Pascal | float | mass=1,length=-1,time=-2
+                                       gasConstant | GasConstant | float | mass=1,length=2,time=-2,temperature=-1,amount=-1
+                                       force | Newton | float | mass=1,length=1,time=-2
+                                       energy | Joule | float | mass=1,length=2,time=-2 | kind=energy
+                                       torque | NewtonMetre | float | mass=1,length=2,time=-2 | kind=torque
+                                       work | Work | float | mass=1,length=2,time=-2
+                                       temperature | Kelvin | float | temperature=1 | affine
+                                       temperatureDelta | KelvinDelta | float | temperature=1
+                                       convert | temperature | Celsius | float | 1 | 273.15
+                                       """;
+
+    [TestCase("pressure | Pascal | float | mass=1 | kind=a | extra", "Expected 'id | alias | storage type | dimensions [| options]'.")]
+    [TestCase("pressure | Pascal | float | mass=1 | colour=red", "Unknown option 'colour=red'. Use 'kind=<name>' or 'affine'.")]
+    [TestCase("pressure | Pascal | float | mass=1 | kindly", "Unknown option 'kindly'. Use 'kind=<name>' or 'affine'.")]
+    [TestCase("pressure | Pascal | float | mass=1 | kind", "Unknown option 'kind'. Use 'kind=<name>' or 'affine'.")]
+    [TestCase("pressure | Pascal | float | mass=1 | kind=a,kind=b", "Option 'kind' is listed more than once.")]
+    [TestCase("pressure | Pascal | float | mass=1 | kind=", "Option 'kind' needs a name, as in 'kind=torque'.")]
+    [TestCase("pressure | Pascal | float | mass=1 | kind=9a", "Kind name '9a' must be an identifier.")]
+    [TestCase("pressure | Pascal | float | mass=1 | affine,affine", "Option 'affine' is listed more than once.")]
+    [TestCase("pressure | Pascal | float | mass=1 | ", "The options field is empty. Use 'kind=<name>' or 'affine'.")]
+    [TestCase("pressure | Pascal | float | mass=1 | affine,", "Unknown option ''. Use 'kind=<name>' or 'affine'.")]
+    public void CatalogRejectsInvalidOptions(string line, string message)
+    {
+        ImmutableArray<Diagnostic> diagnostics = ParseCatalog(line);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.GetMessage()),
+            Is.EqualTo(new[] { "Invalid units catalog: " + message }));
+    }
+
+    [Test]
+    public void CatalogSkipsALineWithInvalidOptions()
+    {
+        var compilation = GenerateAliases(
+            CreateCompilation("internal static class C { }"),
+            "length | Metre | float | length=1\nbad | Bad | float | length=1 | colour=red",
+            out ImmutableArray<Diagnostic> diagnostics);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Has.Length.EqualTo(1));
+            Assert.That(GeneratedSource(compilation), Does.Contain("Metre").And.Not.Contain("Bad"));
+        });
+    }
+
+    [Test]
+    public void CatalogAcceptsKindAndAffineOptions()
+    {
+        ImmutableArray<Diagnostic> diagnostics = ParseCatalog(KindCatalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task KindConflictIsAnAssignmentError()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(NewtonMetre torque) { Joule e = torque; }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
+            Assert.That(
+                diagnostic.GetMessage(),
+                Is.EqualTo("Cannot assign 'length^2 mass^1 time^-2 (torque)' to 'length^2 mass^1 time^-2 (energy)'"));
+        });
+    }
+
+    [Test]
+    public async Task KindlessValuesAreCompatibleWithKindedTargets()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(Newton force, Metre distance, Work work, Joule energy)
+                                  {
+                                      NewtonMetre t = force * distance;
+                                      Joule e = force * distance;
+                                      NewtonMetre fromWork = work;
+                                      Work w = energy;
+                                      _ = energy + work;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task ScalingKeepsTheKindButOtherProductsDropIt()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(Joule energy, NewtonMetre torque, Ratio ratio, Metre distance)
+                                  {
+                                      Joule kept = 2f * energy;
+                                      Joule keptRight = energy * 2f;
+                                      Joule keptDivided = energy / 2f;
+                                      Joule keptByRatio = energy * ratio;
+                                      Joule keptNegated = -energy;
+                                      Joule keptByMax = System.MathF.Max(energy, energy);
+                                      Joule fromTorque = torque * ratio;
+                                      NewtonMetre torqueFromEnergy = 2f * energy;
+                                      Joule alsoEnergy = torque * distance / distance;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 torque * ratio", "QNT002 2f * energy" }));
+    }
+
+    [Test]
+    public async Task KindConflictsAreCheckedInOperandsArgumentsAndReturns()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void Accept(Joule value) { }
+
+                                  private static Joule Convert(NewtonMetre torque) => torque;
+
+                                  internal static void Use(Joule energy, NewtonMetre torque)
+                                  {
+                                      _ = energy + torque;
+                                      _ = energy < torque;
+                                      Accept(torque);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.Id),
+            Is.EquivalentTo(new[] { "QNT004", "QNT001", "QNT001", "QNT003" }));
+    }
+
+    [Test]
+    public async Task AddingTwoAbsoluteValuesIsAnError()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(Kelvin a, Kelvin b, KelvinDelta d)
+                                  {
+                                      _ = a + b;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
+            Assert.That(
+                diagnostic.GetMessage(),
+                Is.EqualTo("Operator '+' cannot combine 'temperature (absolute)' and 'temperature (absolute)'"));
+        });
+    }
+
+    [Test]
+    public async Task SubtractingAbsoluteValuesGivesARelativeValue()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(Kelvin a, Kelvin b, KelvinDelta d)
+                                  {
+                                      KelvinDelta difference = a - b;
+                                      Kelvin asKelvin = a - b;
+                                      _ = (a - b) + a;
+                                      _ = (a - b) + (a - b);
+                                      _ = (a - b) - a;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT001 (a - b) - a" }));
+    }
+
+    [Test]
+    public async Task AbsolutePlusRelativeStaysAbsolute()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(Kelvin t, KelvinDelta d)
+                                  {
+                                      Kelvin sum = t + d;
+                                      Kelvin sumLeft = d + t;
+                                      Kelvin lower = t - d;
+                                      _ = (t + d) + t;
+                                      _ = (t - d) + t;
+                                      _ = (d + t) + t;
+                                      _ = (t + d) + d;
+                                      _ = d - t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 (t + d) + t", "QNT001 (t - d) + t", "QNT001 (d + t) + t", "QNT001 d - t"
+                }));
+    }
+
+    [Test]
+    public async Task LiteralsAdoptTheAbsoluteSide()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(Kelvin t)
+                                  {
+                                      _ = (t + 1f) + t;
+                                      _ = (t - 1f) + t;
+                                      _ = (1f + t) + t;
+                                      _ = (t + 1f) - t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT001 (t + 1f) + t", "QNT001 (t - 1f) + t", "QNT001 (1f + t) + t" }));
+    }
+
+    [Test]
+    public async Task CompoundAssignmentFollowsTheAffineRules()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(Kelvin t, Kelvin other, KelvinDelta d)
+                                  {
+                                      t += d;
+                                      t -= d;
+                                      t += other;
+                                      d -= other;
+                                      d += other;
+                                      t -= other;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT001 t += other", "QNT001 d -= other" }));
+    }
+
+    [Test]
+    public async Task GeneratedConversionsReturnAbsoluteValues()
+    {
+        const string source = """
+                              namespace Numos.Units;
+
+                              [Magnitudo.UnitConversions]
+                              public static partial class Temperatures;
+
+                              internal static class Use
+                              {
+                                  internal static void Run(float a, float b)
+                                  {
+                                      _ = Temperatures.FromCelsius(a) - Temperatures.FromCelsius(b);
+                                      _ = Temperatures.FromCelsius(a) + Temperatures.FromCelsius(b);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT001 Temperatures.FromCelsius(a) + Temperatures.FromCelsius(b)" }));
+    }
+
+    [Test]
+    public async Task ProductsAndQuotientsDropTheAbsoluteFlag()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(Pascal p, CubicMetre v, Mole n, GasConstant r, Kelvin t)
+                                  {
+                                      Kelvin temperature = p * v / (n * r);
+                                      _ = temperature + (p * v / (n * r));
+                                      _ = t * 2f + t;
+                                      _ = System.MathF.Max(t, t) + t;
+                                      _ = (p * v / (n * r)) - t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT001" }));
+        Assert.That(SpanText(diagnostics.Single()), Is.EqualTo("(p * v / (n * r)) - t"));
+    }
+
+    [Test]
+    public async Task ComparisonsAndAssignmentsIgnoreTheAbsoluteFlag()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void Accept(Kelvin value) { }
+
+                                  private static KelvinDelta Pass(Kelvin value) => value;
+
+                                  internal static void Use(Kelvin t, Kelvin other, KelvinDelta d)
+                                  {
+                                      _ = t < other;
+                                      _ = t >= d;
+                                      _ = t == d;
+                                      _ = d != t;
+                                      Accept(d);
+                                      Kelvin fromDelta = d;
+                                      KelvinDelta fromAbsolute = t;
+                                      _ = t > 0f ? t : d;
+                                      _ = (t > 0f ? t : d) + t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(diagnostics, Is.Empty);
     }
 
     private static ImmutableArray<Diagnostic> ParseCatalog(string catalog)

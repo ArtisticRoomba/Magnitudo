@@ -151,8 +151,8 @@ internal sealed class UnitCatalog
     private static QuantityDefinition ParseQuantityLine(string line)
     {
         string[] parts = line.Split('|');
-        if (parts.Length != 4)
-            throw new FormatException("Expected 'id | alias | storage type | dimensions'.");
+        if (parts.Length is not (4 or 5))
+            throw new FormatException("Expected 'id | alias | storage type | dimensions [| options]'.");
 
         string id = parts[0].Trim();
         string alias = parts[1].Trim();
@@ -193,7 +193,62 @@ internal sealed class UnitCatalog
             }
         }
 
-        return new QuantityDefinition(id, alias, storageType, new DimensionVector(dimensions.ToImmutable()));
+        string? kind = null;
+        var isAffine = false;
+        if (parts.Length == 5)
+            ParseOptions(parts[4], out kind, out isAffine);
+
+        return new QuantityDefinition(
+            id, alias, storageType, new DimensionVector(dimensions.ToImmutable()), kind, isAffine);
+    }
+
+    /// <summary>
+    ///     Parses the fifth field of a quantity line: a comma-separated list of <c>kind=name</c> and <c>affine</c>.
+    /// </summary>
+    /// <param name="text">The field text.</param>
+    /// <param name="kind">The kind name, or <see langword="null" /> when the field has no <c>kind</c> option.</param>
+    /// <param name="isAffine">Whether the field has the <c>affine</c> option.</param>
+    /// <exception cref="FormatException">
+    ///     The field is empty, has an unknown option, or repeats an option. The kind name must be an identifier.
+    /// </exception>
+    private static void ParseOptions(string text, out string? kind, out bool isAffine)
+    {
+        kind = null;
+        isAffine = false;
+        if (text.Trim().Length == 0)
+            throw new FormatException("The options field is empty. Use 'kind=<name>' or 'affine'.");
+
+        foreach (string entry in text.Split(','))
+        {
+            string option = entry.Trim();
+            if (option == "affine")
+            {
+                if (isAffine)
+                    throw new FormatException("Option 'affine' is listed more than once.");
+
+                isAffine = true;
+                continue;
+            }
+
+            if (option.StartsWith("kind", StringComparison.Ordinal) &&
+                option.Substring(4).TrimStart().StartsWith("=", StringComparison.Ordinal))
+            {
+                if (kind is not null)
+                    throw new FormatException("Option 'kind' is listed more than once.");
+
+                string name = option.Substring(option.IndexOf('=') + 1).Trim();
+                if (name.Length == 0)
+                    throw new FormatException("Option 'kind' needs a name, as in 'kind=torque'.");
+
+                if (!IsIdentifier(name))
+                    throw new FormatException($"Kind name '{name}' must be an identifier.");
+
+                kind = name;
+                continue;
+            }
+
+            throw new FormatException($"Unknown option '{option}'. Use 'kind=<name>' or 'affine'.");
+        }
     }
 
     private static UnitConversionDefinition ParseConversionLine(string line)
@@ -298,17 +353,33 @@ internal sealed class UnitConversionDefinition
 }
 
 /// <summary>
-///     One quantity line: a stable ID, the alias, the storage type behind the alias, and the dimension.
+///     One quantity line: a stable ID, the alias, the storage type behind the alias, the dimension, and the optional
+///     kind and affine options.
 /// </summary>
 internal sealed class QuantityDefinition
 {
-    internal QuantityDefinition(string id, string alias, string storageType, DimensionVector dimensions)
+    internal QuantityDefinition(
+        string id, string alias, string storageType, DimensionVector dimensions,
+        string? kind = null, bool isAffine = false)
     {
         Id = id;
         Alias = alias;
         StorageType = storageType;
         Dimensions = dimensions;
+        Kind = kind;
+        IsAffine = isAffine;
     }
+
+    /// <summary>
+    ///     The kind name from <c>kind=...</c>, or <see langword="null" />. Two quantities with the same dimension
+    ///     and different kinds are incompatible.
+    /// </summary>
+    internal string? Kind { get; }
+
+    /// <summary>
+    ///     Whether the line has the <c>affine</c> option: the quantity is an absolute value, such as a temperature.
+    /// </summary>
+    internal bool IsAffine { get; }
 
     internal string Id { get; }
     internal string Alias { get; }

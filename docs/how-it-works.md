@@ -17,7 +17,10 @@ The catalog writes these as `length=1,time=-1` and `mass=1,length=1,time=-2`. Ba
 add `tick` or `currency` without changing Magnitudo.
 
 The analyzer compares exponent vectors, never names. `Kelvin` and `Kelvin64` match because both are `temperature=1`.
-Torque and energy also match, which [Gotchas](gotchas.md#same-dimension-different-meaning) covers.
+Torque and energy also match unless the catalog gives them different kinds. A kind or the `affine` option refines
+compatibility without changing the dimension math. See [Kinds and absolute quantities](catalog.md#kinds-and-absolute-quantities).
+Two known quantities are compatible when their dimensions are equal and their kinds do not conflict. A product or a quotient
+drops the kind, except with a literal or a dimensionless factor.
 
 ## Why aliases erase to primitives
 

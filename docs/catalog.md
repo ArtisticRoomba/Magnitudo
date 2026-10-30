@@ -15,7 +15,7 @@ Lines are pipe-separated. Lines that start with `#` and blank lines are ignored.
 ## Quantity lines
 
 ```text
-stableId | Alias | global::System.Single | baseDimension=exponent,...
+stableId | Alias | global::System.Single | baseDimension=exponent,... | options
 ```
 
 | Field | Rule |
@@ -24,6 +24,7 @@ stableId | Alias | global::System.Single | baseDimension=exponent,...
 | `Alias` | An identifier, unique across the catalog, and not a C# keyword. Code uses it as a type name. |
 | Storage type | A type name. The generator maps it to a `global using` target and does not check that the type exists. Native integers are rejected. |
 | Dimensions | Comma-separated `name=exponent` pairs with integer exponents. `1` or an empty field means dimensionless. |
+| Options | Optional. A comma-separated list of `kind=name` and `affine`. See [Kinds and absolute quantities](#kinds-and-absolute-quantities). |
 
 An identifier starts with a letter or `_` and continues with letters, digits, or `_`. The parser drops zero exponents,
 so `length=1,time=0` equals `length=1`.
@@ -67,9 +68,78 @@ names `var`, `dynamic`, `nint`, `nuint`, and `_`. An alias named `var` would cha
 Two aliases with the same exponents are compatible, so `Kelvin` and `Kelvin64` mix freely. The analyzer does not check
 the narrowing from `double` to `float`. The C# compiler handles that as usual.
 
+## Kinds and absolute quantities
+
+Dimensions alone cannot tell torque from energy, because both are $M\,L^2\,T^{-2}$. They also cannot tell a
+temperature of 300 K from a temperature difference of 300 K. Two options on the fifth field of a quantity line add that
+meaning. Both are opt-in. A line without options behaves as before.
+
+```text
+energy      | Joule       | global::System.Single | mass=1,length=2,time=-2 | kind=energy
+torque      | NewtonMetre | global::System.Single | mass=1,length=2,time=-2 | kind=torque
+temperature | Kelvin      | global::System.Single | temperature=1           | affine
+```
+
+The analyzer takes the options from the alias, from `[Quantity("id")]`, and from `[ElementQuantity("id")]`. Generated
+conversion methods use `[Quantity("id")]`, so `FromCelsius` returns an absolute temperature without extra work.
+
+### Kinds
+
+`kind=name` labels a quantity. Name is an identifier, and a line can have it once. Two quantities are compatible when
+their dimensions are equal and their kinds do not conflict. Kinds conflict only when both quantities have a kind and
+the names differ.
+
+```csharp
+Joule e = someTorque;                // QNT002: (torque) does not match (energy)
+NewtonMetre t = force * distance;    // passes
+```
+
+A value with no kind is compatible with every kind, so `force * distance` can be a torque or an energy. Most values
+have no kind, because a product or a quotient drops it. These operations keep it:
+
+- Unary `+` and `-`, casts, and parentheses.
+- `Abs`, `Min`, `Max`, `Clamp`, and the other helpers that return one of their arguments.
+- `+` and `-` of two values with the same kind.
+- A product or quotient with a literal or a dimensionless value that has no kind, so `2f * torque` is a torque.
+- A conditional or switch expression whose branches have the same kind.
+
+A sum of values with different kinds, such as `torque + energy`, is [QNT001](diagnostics.md#qnt001).
+
+### Absolute quantities
+
+`affine` marks a quantity as an absolute value, a point on a scale. A temperature of 20 degrees Celsius is a point.
+A rise of 20 degrees is a difference. The two have the same dimension, but you can add a difference to a point and
+you cannot add two points. The option has no effect on assignment, arguments, and return values. It changes only `+`
+and `-`.
+
+| Expression | Result |
+| --- | --- |
+| absolute + absolute | [QNT001](diagnostics.md#qnt001) |
+| absolute - absolute | A difference: the same dimension, not absolute, no kind |
+| absolute + difference, absolute - difference, difference + absolute | Absolute, with the kind of the absolute side |
+| difference - absolute | [QNT001](diagnostics.md#qnt001) |
+| `==`, `<`, and the other comparisons | Allowed |
+
+A literal takes the other side, so `t + 1f` and `t - 1f` are absolute. Every other operation drops the flag, including
+products, quotients, and math functions. `Kelvin t = p * v / (n * r);` passes.
+
+A difference needs a declared type to be useful. Add a second line with the same dimension and no `affine` option, such
+as `temperatureDelta | KelvinDelta | ... | temperature=1`. Both aliases are compatible, because the flag does not affect
+assignment.
+
+The mean of two absolute temperatures is a sum of two points, so `(a + b) / 2f` is QNT001. Write the midpoint as an
+offset from one of them:
+
+```csharp
+Kelvin mean = a + (b - a) / 2f;
+```
+
+The message marks the quantities. A kind appears after the exponents, as in `length^2 mass^1 time^-2 (torque)`. An
+absolute quantity appears as `temperature (absolute)`, or `temperature (absolute, thermal)` with a kind.
+
 ## Conversion lines
 
-A conversion relates an external unit to the canonical quantity. Use conversions at the edge of a program: sensor
+A conversion relates an external unit to the canonical quantity. A conversion can name an `affine` quantity. Use conversions at the edge of a program: sensor
 input, user input, and printed output. Work in canonical units everywhere else.
 
 ```text
@@ -145,11 +215,17 @@ loads. The analyzer reads the same catalog but stays silent, so each error appea
 
 | Line | Message |
 | --- | --- |
-| `pressure \| Pascal \| global::System.Single` | `Expected 'id \| alias \| storage type \| dimensions'.` |
+| `pressure \| Pascal \| global::System.Single` | `Expected 'id \| alias \| storage type \| dimensions [\| options]'.` |
 | `pressure \| 9Pascal \| global::System.Single \| mass=1` | `Quantity IDs and aliases must be identifiers and a storage type is required.` |
 | `pressure \| Pascal \| global::System.Single \| mass:1` | `Invalid dimension entry 'mass:1'.` |
 | `pressure \| Pascal \| global::System.Single \| length=-1.5` | `Invalid dimension entry 'length=-1.5'.` |
 | `pressure \| Pascal \| global::System.Single \| mass=1,mass=2` | `Dimension 'mass' is listed more than once.` |
+| `pressure \| Pascal \| float \| mass=1 \| colour=red` | `Unknown option 'colour=red'. Use 'kind=<name>' or 'affine'.` |
+| `... \| kind=a,kind=b` | `Option 'kind' is listed more than once.` |
+| `... \| kind=` | `Option 'kind' needs a name, as in 'kind=torque'.` |
+| `... \| kind=9a` | `Kind name '9a' must be an identifier.` |
+| `... \| affine,affine` | `Option 'affine' is listed more than once.` |
+| `... \| ` (empty options) | `The options field is empty. Use 'kind=<name>' or 'affine'.` |
 | A second line with alias `Pascal` | `Alias 'Pascal' is declared more than once.` |
 | A second line with ID `pressure` | `Quantity ID 'pressure' is declared more than once.` |
 | `pressure \| Pascal \| nint \| mass=1` | `Storage type 'nint' is not supported. Use 'int' or 'long'.` |

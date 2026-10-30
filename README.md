@@ -28,7 +28,8 @@ static float Total(Pascal pressure, Kelvin temperature) => pressure + temperatur
 ## Weaknesses
 
 - The C# compiler cannot tell `Kelvin` from `Pascal`, so checks cover only annotated code
-- Quantities with the same exponents are interchangeable, so torque and energy look identical
+- Quantities with the same exponents are interchangeable unless the catalog adds a `kind`, so torque and energy look
+  identical by default
 - Functions without a rule, `Math.Sqrt` of an odd exponent, and `Math.Pow` with a constant exponent that is not a
   simple fraction return an unknown quantity
 - Tuples, `foreach` variables, and whole-collection assignments are not checked

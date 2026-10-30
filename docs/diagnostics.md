@@ -42,7 +42,7 @@ Units.magnitudo(4,1): error QNT000: Invalid units catalog: Invalid dimension ent
 
 Exponents are integers. Expect follow-on C# errors wherever the skipped alias appears.
 
-Other causes are a native integer storage type, an alias that is a C# keyword, a conversion on a non-floating storage
+Other causes are an unknown, repeated, or empty `kind` or `affine` option, a native integer storage type, an alias that is a C# keyword, a conversion on a non-floating storage
 type, and a conversion scale or offset that is zero or out of range for its storage type.
 
 ## QNT001
@@ -50,7 +50,10 @@ type, and a conversion scale or offset that is zero or out of range for its stor
 `Operator '{0}' cannot combine '{1}' and '{2}'`
 
 The analyzer reports this on `+`, `-`, `==`, `!=`, `<`, `<=`, `>`, or `>=` when both operands are known and their
-dimensions differ.
+dimensions differ. It also reports operands with equal dimensions and conflicting kinds, such as `torque + energy`.
+Two absolute quantities (`affine`) added together, or an absolute quantity subtracted from a relative one, are also
+QNT001. The message marks absolute quantities as in `temperature (absolute)`. See
+[Kinds and absolute quantities](catalog.md#kinds-and-absolute-quantities).
 
 ```csharp
 internal static float Total(Pascal pressure, Kelvin temperature) => pressure + temperature;
