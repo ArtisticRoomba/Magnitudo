@@ -1,8 +1,17 @@
 # Diagnostics
 
 Magnitudo reports eight diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 are errors and are on by
-default. [QNT007](#qnt007) is a warning and is off by default. Messages print quantities as exponent vectors, as described in
-[Gotchas](gotchas.md#messages-show-exponents-not-alias-names).
+default. [QNT007](#qnt007) is a warning and is off by default.
+
+Each message prints a quantity as its exponent vector. The analyzer compares exponents, so the vector is what it
+computed. A known quantity is followed by the catalog aliases that match it, such as `'temperature' (Kelvin, Kelvin64)`.
+A message lists at most three aliases and then `...`. A literal, an unknown value, and a quantity that no alias matches
+have no list.
+
+QNT001 to QNT004 add a second sentence when both quantities are known and their dimensions differ. The sentence gives
+the factor between them, so a reader sees which dimension is missing or extra. Equal dimensions with different kinds
+get no sentence. See
+[Messages show both exponents and alias names](gotchas.md#messages-show-both-exponents-and-alias-names).
 
 | ID | Title | Reported when |
 | --- | --- | --- |
@@ -47,7 +56,7 @@ type, and a conversion scale or offset that is zero or out of range for its stor
 
 ## QNT001
 
-`Operator '{0}' cannot combine '{1}' and '{2}'`
+`Operator '{0}' cannot combine {1} and {2}`
 
 The analyzer reports this on `+`, `-`, `==`, `!=`, `<`, `<=`, `>`, or `>=` when both operands are known and their
 dimensions differ. It also reports operands with equal dimensions and conflicting kinds, such as `torque + energy`.
@@ -60,7 +69,7 @@ internal static float Total(Pascal pressure, Kelvin temperature) => pressure + t
 ```
 
 ```text
-error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' and 'temperature'
+error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' (Pascal) and 'temperature' (Kelvin). The right operand differs by a factor of 'length^1 mass^-1 temperature^1 time^2'.
 ```
 
 No mechanical fix exists, because the expression is wrong. A sum of pressure and temperature usually means a missing
@@ -74,28 +83,28 @@ Metre m = flag ? length : time;
 ```
 
 ```text
-error QNT001: Operator '?:' cannot combine 'length' and 'time'
+error QNT001: Operator '?:' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'.
 ```
 
 The result of a mismatched expression is unknown, so the assignment adds no second diagnostic. A literal or unknown
 branch does not trigger the check. An arm that throws has no value and is skipped.
 
-A dimensionless `Ratio` is a quantity, so `d + r` fails with `cannot combine 'length' and 'dimensionless'`. Use
+A dimensionless `Ratio` is a quantity, so `d + r` fails with `cannot combine 'length' (Metre) and 'dimensionless' (Ratio)`. Use
 `d * r`. A literal takes the other side's quantity, so `distance > 0f` passes.
 
 ## QNT002
 
-`Cannot assign '{0}' to '{1}'`
+`Cannot assign {0} to {1}`
 
 The analyzer reports this on an assignment, an initializer, a compound assignment, or a vector store. The message
 names the value first and the target second.
 
 ```csharp
 Kelvin temperature = pressure;
-// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' to 'temperature'
+// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'.
 
 Metre v = d / t;
-// error QNT002: Cannot assign 'length^1 time^-1' to 'length'
+// error QNT002: Cannot assign 'length^1 time^-1' (MetrePerSecond) to 'length' (Metre). The value has an extra factor of 'time^-1'.
 ```
 
 The second case is a formula that produced a velocity. Change the target to `MetrePerSecond`.
@@ -103,7 +112,7 @@ The second case is a formula that produced a velocity. Change the target to `Met
 `*=` and `/=` need a dimensionless right side, because anything else changes the target's dimension:
 
 ```csharp
-distance *= time;    // Cannot assign 'length^1 time^1' to 'length'
+distance *= time;    // Cannot assign 'length^1 time^1' to 'length' (Metre). The value has an extra factor of 'time'.
 distance *= 2f;      // fine
 ```
 
@@ -112,7 +121,7 @@ A known quantity cannot go into an unannotated target:
 ```csharp
 float raw = pressure;
 var inferred = pressure;
-// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'
+// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'
 ```
 
 Declare the alias type: `Pascal inferred = pressure;`. Dimensionless values and discards are exempt.
@@ -122,10 +131,10 @@ A vector store is an assignment of each lane, and so is each `out` argument of `
 ```csharp
 Vector<Pascal> p = new Vector<float>(pressures);
 p.CopyTo(temperatures);
-// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' to 'temperature'
+// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'.
 
 Vector.Widen(p, out Vector<double> low, out Vector<double> high);
-// error QNT002 on each out argument: Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'
+// error QNT002 on each out argument: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'
 ```
 
 Here `pressures` is a `Pascal[]` and `temperatures` is a `Kelvin[]`. Declare the halves as `Vector<Pascal64>`.
@@ -134,14 +143,15 @@ A whole array or collection carries the quantity of its elements. The message sa
 
 ```csharp
 Metre[] heights = pressures;
-// error QNT002: Cannot assign 'elements of length^-1 mass^1 time^-2' to 'elements of length'
+// error QNT002: Cannot assign 'elements of length^-1 mass^1 time^-2' (Pascal) to 'elements of length' (Metre).
+// The value has an extra factor of 'length^-2 mass^1 time^-2'.
 ```
 
 The analyzer reports this only when both element quantities are known. A plain `float[]` on either side is silent.
 
 ## QNT003
 
-`Argument has quantity '{0}', but parameter '{1}' requires '{2}'`
+`Argument has quantity {0}, but parameter '{1}' requires {2}`
 
 The analyzer reports this when a parameter has a quantity and the argument does not satisfy it.
 
@@ -149,10 +159,11 @@ The analyzer reports this when a parameter has a quantity and the argument does 
 internal static void SetTarget(Kelvin value) { }
 
 SetTarget(pressure);
-// error QNT003: Argument has quantity 'length^-1 mass^1 time^-2', but parameter 'value' requires 'temperature'
+// error QNT003: Argument has quantity 'length^-1 mass^1 time^-2' (Pascal), but parameter 'value' requires 'temperature' (Kelvin).
+// The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'.
 
 SetTarget(raw);
-// error QNT003: Argument has quantity 'unannotated scalar', but parameter 'value' requires 'temperature'
+// error QNT003: Argument has quantity 'unannotated scalar', but parameter 'value' requires 'temperature' (Kelvin)
 ```
 
 An unannotated argument fails here even though assignment accepts it.
@@ -160,8 +171,8 @@ An unannotated argument fails here even though assignment accepts it.
 write `Kelvin t = raw;` before the call. Literals such as `SetTarget(0f)` pass.
 
 A collection argument compares element quantities. Passing a `Pascal[]` to a `Metre[]` or `ReadOnlySpan<Metre>`
-parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires
-'elements of length'`. A `float[]` argument is silent.
+parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values'
+requires 'elements of length' (Metre)`, followed by the factor sentence. A `float[]` argument is silent.
 
 For `out`, the caller's variable must accept the parameter's quantity. `Read(out p)` with `Pascal p` and an
 `out Kelvin` parameter fails. The message still names the argument first.
@@ -171,7 +182,8 @@ first known argument sets the expected quantity:
 
 ```csharp
 Math.Max(pressure, temperature);
-// error QNT003: Argument has quantity 'temperature', but parameter 'val2' requires 'length^-1 mass^1 time^-2'
+// error QNT003: Argument has quantity 'temperature' (Kelvin), but parameter 'val2' requires
+// 'length^-1 mass^1 time^-2' (Pascal). The value has an extra factor of 'length^1 mass^-1 temperature^1 time^2'.
 ```
 
 Generated conversions carry quantities too, so `UnitConversions.ToCelsius(pressure)` fails the same way.
@@ -182,7 +194,7 @@ match the product $[a][b]$.
 
 ## QNT004
 
-`Returned expression has quantity '{0}', but the method returns '{1}'`
+`Returned expression has quantity {0}, but the method returns {1}`
 
 The analyzer reports this on a `return` statement or an expression body. Property getters are checked against the
 property. Async methods are checked against the `T` of `Task<T>`. Local functions and lambdas with a declared return
@@ -195,16 +207,16 @@ internal static Newton Force(Kilogram mass, Metre distance, Second time) => mass
 ```
 
 ```text
-error QNT004: Returned expression has quantity 'length^1 mass^1 time^-1', but the method returns 'length^1 mass^1 time^-2'
+error QNT004: Returned expression has quantity 'length^1 mass^1 time^-1', but the method returns 'length^1 mass^1 time^-2' (Newton). The value has an extra factor of 'time'.
 ```
 
-Divide by `time * time` to fix it.
+The sentence names the missing divisor. Divide by `time * time` to fix it.
 
 A method that returns a plain `float` cannot return a quantity, for the same reason as `float x = pressure;`:
 
 ```csharp
 internal static float Raw(Pascal pressure) => pressure;
-// error QNT004: Returned expression has quantity 'length^-1 mass^1 time^-2', but the method returns 'unannotated scalar'
+// error QNT004: Returned expression has quantity 'length^-1 mass^1 time^-2' (Pascal), but the method returns 'unannotated scalar'
 ```
 
 A method declared to return `Kelvin` can return a raw `float`.
@@ -233,7 +245,7 @@ A generic class needs its type parameters removed. A nested class needs to move 
 
 ## QNT006
 
-`Argument of '{0}' has quantity '{1}', but it must be dimensionless`
+`Argument of '{0}' has quantity {1}, but it must be dimensionless`
 
 The analyzer reports this on an argument of an exponential, logarithmic, trigonometric, or hyperbolic function. The
 functions are `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Sinh`, `Cosh`, `Tanh`, `Asinh`, `Acosh`,
@@ -273,7 +285,7 @@ The result of these functions is dimensionless, so `Metre m = MathF.Exp(raw);` i
 
 ## QNT007
 
-`Operator '{0}' combines '{1}' with an unannotated value, so the result is not checked`
+`Operator '{0}' combines {1} with an unannotated value, so the result is not checked`
 
 This rule is off by default. An unannotated value is unknown, and an unknown value never causes an error inside an
 expression. The result of `length + raw` is unknown, so every check downstream of it is also skipped. QNT007 lists
@@ -284,7 +296,7 @@ does not count as unknown, because it adopts the other operand's quantity. Two u
 
 ```csharp
 Metre Shift(Metre length, float raw) => length + raw;
-// warning QNT007: Operator '+' combines 'length' with an unannotated value, so the result is not checked
+// warning QNT007: Operator '+' combines 'length' (Metre) with an unannotated value, so the result is not checked
 ```
 
 The rule covers these constructs:

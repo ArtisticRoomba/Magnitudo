@@ -137,6 +137,11 @@ Kelvin mean = a + (b - a) / 2f;
 The message marks the quantities. A kind appears after the exponents, as in `length^2 mass^1 time^-2 (torque)`. An
 absolute quantity appears as `temperature (absolute)`, or `temperature (absolute, thermal)` with a kind.
 
+The alias list after a quantity names the aliases with the same dimension and kind. A value without a kind matches the
+aliases without a kind. If the dimension has none, it lists the aliases of every kind. The list follows catalog order.
+So `'length^2 mass^1 time^-2 (torque)' (NewtonMetre)` is a torque, and a kindless product of the same dimension prints
+`(Joule, NewtonMetre)`.
+
 ## Conversion lines
 
 A conversion relates an external unit to the canonical quantity. A conversion can name an `affine` quantity. Use conversions at the edge of a program: sensor

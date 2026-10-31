@@ -11,14 +11,21 @@ are both $T^{-1}$. Without help, `Joule e = someTorque;` has no diagnostic.
 Add `kind=` to the catalog lines to separate them. Two quantities with different kinds are incompatible. See
 [Kinds and absolute quantities](catalog.md#kinds-and-absolute-quantities).
 
-## Messages show exponents, not alias names
+## Messages show both exponents and alias names
 
-The analyzer compares dimensions, so messages print the dimension it computed. `Pascal` appears as
-`length^-1 mass^1 time^-2`. Base names are sorted alphabetically. The `^1` is omitted only for a single base dimension,
-so `temperature` has none but `length^1 time^-1` does.
+The analyzer compares dimensions, so a message prints the exponent vector it computed. It then lists the catalog aliases
+with that dimension and kind. `Pascal` appears as `'length^-1 mass^1 time^-2' (Pascal)`. Base names are sorted
+alphabetically. The `^1` is omitted only for a single base dimension, so `temperature` has none but `length^1 time^-1`
+does.
 
-If a printed vector looks wrong, work it out by hand. $[\text{Pascal}] = M\,L^{-1}\,T^{-2}$ prints as
-`length^-1 mass^1 time^-2`.
+A computed quantity can match no alias, such as `length^1 time^1`. The message then shows the vector alone. Aliases
+that share a dimension are all listed, up to three, so `Kelvin` appears as `(Kelvin, Kelvin64)`. A kind decides the
+match, so a torque lists `NewtonMetre` and not `Joule`.
+
+For two known quantities of different dimensions, a second sentence names the factor between them. In
+`Kelvin t = pressure;` it says `The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'`. A negative
+exponent is a factor the value lacks. If a printed vector looks wrong, work it out by hand.
+$[\text{Pascal}] = M\,L^{-1}\,T^{-2}$ prints as `length^-1 mass^1 time^-2`.
 
 ## A wrong formula fails at the declaration
 

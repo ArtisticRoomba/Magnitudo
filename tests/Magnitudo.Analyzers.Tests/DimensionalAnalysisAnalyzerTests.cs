@@ -58,7 +58,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         var diagnostic = diagnostics.Single(item => item.Id == "QNT002");
         Assert.That(
             diagnostic.GetMessage(),
-            Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' to 'temperature'"));
+            Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."));
     }
 
     [Test]
@@ -203,7 +203,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Single().GetMessage(),
             Is.EqualTo(
-                "Returned expression has quantity 'length^-1 mass^1 time^-2', but the method returns 'temperature'"));
+                "Returned expression has quantity 'length^-1 mass^1 time^-2' (Pascal), but the method returns 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."));
     }
 
     [Test]
@@ -226,7 +226,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Single().GetMessage(),
             Is.EqualTo(
-                "Returned expression has quantity 'length^-1 mass^1 time^-2', but the method returns 'temperature'"));
+                "Returned expression has quantity 'length^-1 mass^1 time^-2' (Pascal), but the method returns 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."));
     }
 
     [Test]
@@ -259,7 +259,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Returned expression has quantity 'time', but the method returns 'length'"));
+            Is.EqualTo("Returned expression has quantity 'time' (Second), but the method returns 'length' (Metre). The value has an extra factor of 'length^-1 time^1'."));
     }
 
     [Test]
@@ -291,7 +291,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
             Is.EqualTo(
                 Enumerable.Repeat(
-                    "Argument has quantity 'dimensionless', but parameter 'value' requires 'temperature'",
+                    "Argument has quantity 'dimensionless' (Ratio), but parameter 'value' requires 'temperature' (Kelvin). The value has an extra factor of 'temperature^-1'.",
                     2)));
     }
 
@@ -332,7 +332,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Single().GetMessage(),
             Is.EqualTo(
-                "Argument has quantity 'length^-1 mass^1 time^-2', but parameter 'value' requires 'temperature'"));
+                "Argument has quantity 'length^-1 mass^1 time^-2' (Pascal), but parameter 'value' requires 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."));
     }
 
     [Test]
@@ -360,8 +360,8 @@ public sealed class DimensionalAnalysisAnalyzerTests
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
             Is.EqualTo(new[]
             {
-                "Argument has quantity 'time', but parameter 'value' requires 'length'",
-                "Argument has quantity 'unannotated scalar', but parameter 'value' requires 'length'"
+                "Argument has quantity 'time' (Second), but parameter 'value' requires 'length' (Metre). The value has an extra factor of 'length^-1 time^1'.",
+                "Argument has quantity 'unannotated scalar', but parameter 'value' requires 'length' (Metre)"
             }));
     }
 
@@ -418,7 +418,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
-            Is.EqualTo(Enumerable.Repeat("Operator '+' cannot combine 'length' and 'time'", 3)));
+            Is.EqualTo(Enumerable.Repeat("Operator '+' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'.", 3)));
     }
 
     [Test]
@@ -489,7 +489,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Operator '+' cannot combine 'length' and 'time'"));
+            Is.EqualTo("Operator '+' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'."));
     }
 
     [Test]
@@ -512,7 +512,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Returned expression has quantity 'length', but the method returns 'time'"));
+            Is.EqualTo("Returned expression has quantity 'length' (Metre), but the method returns 'time' (Second). The value has an extra factor of 'length^1 time^-1'."));
     }
 
     [Test]
@@ -761,7 +761,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Cannot assign 'length' to 'time'"));
+            Is.EqualTo("Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'."));
     }
 
     [TestCase("count % bytes")]
@@ -1011,7 +1011,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics.Single().GetMessage(), Is.EqualTo("Cannot assign 'length' to 'time'"));
+        Assert.That(diagnostics.Single().GetMessage(), Is.EqualTo("Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'."));
     }
 
     [TestCase("Math", "Min")]
@@ -1042,8 +1042,8 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.Multiple(() =>
         {
             Assert.That(diagnostic.Id, Is.EqualTo("QNT003"));
-            Assert.That(diagnostic.GetMessage(), Does.StartWith("Argument has quantity 'time', but parameter '"));
-            Assert.That(diagnostic.GetMessage(), Does.EndWith("' requires 'length'"));
+            Assert.That(diagnostic.GetMessage(), Does.StartWith("Argument has quantity 'time' (Second), but parameter '"));
+            Assert.That(diagnostic.GetMessage(), Does.EndWith("' requires 'length' (Metre). The value has an extra factor of 'length^-1 time^1'."));
             Assert.That(SpanText(diagnostic), Is.EqualTo("time"));
         });
     }
@@ -1137,7 +1137,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.Multiple(() =>
         {
             Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
-            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Cannot assign 'length' to 'time'"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'."));
         });
     }
 
@@ -1160,7 +1160,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.Multiple(() =>
         {
             Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
-            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator '?:' cannot combine 'length' and 'time'"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator '?:' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'."));
             Assert.That(SpanText(diagnostic), Is.EqualTo("flag ? length : time"));
         });
     }
@@ -1185,7 +1185,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.Multiple(() =>
         {
             Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
-            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator '??' cannot combine 'length' and 'time'"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator '??' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'."));
             Assert.That(SpanText(diagnostic), Is.EqualTo("length ?? time"));
         });
     }
@@ -1228,7 +1228,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.Multiple(() =>
         {
             Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
-            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator 'switch' cannot combine 'length' and 'time'"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator 'switch' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'."));
         });
     }
 
@@ -1311,7 +1311,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.Multiple(() =>
         {
             Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
-            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator '+' cannot combine 'length' and 'time'"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Operator '+' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'."));
             Assert.That(SpanText(diagnostic), Is.EqualTo("distance + time"));
         });
     }
@@ -1333,7 +1333,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Operator '-' cannot combine 'length' and 'time'"));
+            Is.EqualTo("Operator '-' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'."));
     }
 
     [Test]
@@ -1379,7 +1379,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
             Assert.That(
                 diagnostic.GetMessage(),
-                Is.EqualTo($"Operator '{op}' cannot combine 'length' and 'time'"));
+                Is.EqualTo($"Operator '{op}' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'."));
         });
     }
 
@@ -1426,8 +1426,8 @@ public sealed class DimensionalAnalysisAnalyzerTests
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
             Is.EquivalentTo(new[]
             {
-                "Operator '+' cannot combine 'length' and 'dimensionless'",
-                "Operator '>' cannot combine 'length' and 'dimensionless'"
+                "Operator '+' cannot combine 'length' (Metre) and 'dimensionless' (Ratio). The right operand differs by a factor of 'length^-1'.",
+                "Operator '>' cannot combine 'length' (Metre) and 'dimensionless' (Ratio). The right operand differs by a factor of 'length^-1'."
             }));
     }
 
@@ -1472,7 +1472,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
             Assert.That(
                 diagnostic.GetMessage(),
-                Is.EqualTo("Cannot assign 'amount^1 temperature^1' to 'length^-1 mass^1 time^-2'"));
+                Is.EqualTo("Cannot assign 'amount^1 temperature^1' to 'length^-1 mass^1 time^-2' (Pascal). The value has an extra factor of 'amount^1 length^1 mass^-1 temperature^1 time^2'."));
         });
     }
 
@@ -1493,7 +1493,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Cannot assign 'length^1 time^-1' to 'length'"));
+            Is.EqualTo("Cannot assign 'length^1 time^-1' to 'length' (Metre). The value has an extra factor of 'time^-1'."));
     }
 
     [Test]
@@ -1514,7 +1514,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Cannot assign 'time^-1' to 'time'"));
+            Is.EqualTo("Cannot assign 'time^-1' (Hertz) to 'time' (Second). The value has an extra factor of 'time^-2'."));
     }
 
     [Test]
@@ -1537,7 +1537,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
-            Is.EqualTo(Enumerable.Repeat("Cannot assign 'length' to 'time'", 2)));
+            Is.EqualTo(Enumerable.Repeat("Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'.", 2)));
     }
 
     [Test]
@@ -1581,7 +1581,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Cannot assign 'length' to 'time'"));
+            Is.EqualTo("Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'."));
     }
 
     [Test]
@@ -1624,7 +1624,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.Multiple(() =>
         {
             Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
-            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Cannot assign 'time' to 'length'"));
+            Assert.That(diagnostic.GetMessage(), Is.EqualTo("Cannot assign 'time' (Second) to 'length' (Metre). The value has an extra factor of 'length^-1 time^1'."));
         });
     }
 
@@ -1670,8 +1670,8 @@ public sealed class DimensionalAnalysisAnalyzerTests
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
             Is.EquivalentTo(new[]
             {
-                "Cannot assign 'length^1 time^1' to 'length'",
-                "Cannot assign 'length^1 time^-1' to 'length'"
+                "Cannot assign 'length^1 time^1' to 'length' (Metre). The value has an extra factor of 'time'.",
+                "Cannot assign 'length^1 time^-1' to 'length' (Metre). The value has an extra factor of 'time^-1'."
             }));
     }
 
@@ -1717,7 +1717,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
             Assert.That(
                 diagnostic.GetMessage(),
-                Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' to 'temperature'"));
+                Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."));
         });
     }
 
@@ -1744,7 +1744,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
             Assert.That(
                 diagnostic.GetMessage(),
-                Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' to 'temperature'"));
+                Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."));
         });
     }
 
@@ -1810,7 +1810,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' to 'temperature'"));
+            Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."));
     }
 
     [Test]
@@ -2040,7 +2040,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Cannot assign 'time' to 'length'"));
+            Is.EqualTo("Cannot assign 'time' (Second) to 'length' (Metre). The value has an extra factor of 'length^-1 time^1'."));
     }
 
     [Test]
@@ -2102,7 +2102,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Cannot assign 'temperature' to 'length^-1 mass^1 time^-2'"));
+            Is.EqualTo("Cannot assign 'temperature' (Kelvin) to 'length^-1 mass^1 time^-2' (Pascal). The value has an extra factor of 'length^1 mass^-1 temperature^1 time^2'."));
     }
 
     [Test]
@@ -2126,7 +2126,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'"));
+            Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'"));
     }
 
     [Test]
@@ -2151,7 +2151,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(
                 diagnostic.GetMessage(),
                 Is.EqualTo(
-                    "Returned expression has quantity 'length^-1 mass^1 time^-2', but the method returns 'temperature'"));
+                    "Returned expression has quantity 'length^-1 mass^1 time^-2' (Pascal), but the method returns 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."));
             Assert.That(SpanText(diagnostic), Is.EqualTo("pressure"));
         });
     }
@@ -2211,7 +2211,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Single().GetMessage(),
             Is.EqualTo(
-                "Returned expression has quantity 'length^-1 mass^1 time^-2', but the method returns 'unannotated scalar'"));
+                "Returned expression has quantity 'length^-1 mass^1 time^-2' (Pascal), but the method returns 'unannotated scalar'"));
     }
 
     [Test]
@@ -2253,8 +2253,8 @@ public sealed class DimensionalAnalysisAnalyzerTests
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
             Is.EquivalentTo(new[]
             {
-                "Argument has quantity 'temperature', but parameter 'second' requires 'length^-1 mass^1 time^-2'",
-                "Argument has quantity 'length^-1 mass^1 time^-2', but parameter 'first' requires 'temperature'"
+                "Argument has quantity 'temperature' (Kelvin), but parameter 'second' requires 'length^-1 mass^1 time^-2' (Pascal). The value has an extra factor of 'length^1 mass^-1 temperature^1 time^2'.",
+                "Argument has quantity 'length^-1 mass^1 time^-2' (Pascal), but parameter 'first' requires 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."
             }));
     }
 
@@ -2348,7 +2348,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
             Assert.That(
                 diagnostic.GetMessage(),
-                Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'"));
+                Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'"));
         });
     }
 
@@ -2398,7 +2398,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostic.Id, Is.EqualTo("QNT003"));
             Assert.That(
                 diagnostic.GetMessage(),
-                Is.EqualTo("Argument has quantity 'unannotated scalar', but parameter 'value' requires 'temperature'"));
+                Is.EqualTo("Argument has quantity 'unannotated scalar', but parameter 'value' requires 'temperature' (Kelvin)"));
         });
     }
 
@@ -2471,8 +2471,8 @@ public sealed class DimensionalAnalysisAnalyzerTests
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
             Is.EquivalentTo(new[]
             {
-                "Cannot assign 'time' to 'length'",
-                "Cannot assign 'length' to 'time'"
+                "Cannot assign 'time' (Second) to 'length' (Metre). The value has an extra factor of 'length^-1 time^1'.",
+                "Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'."
             }));
     }
 
@@ -2504,7 +2504,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
             Is.EqualTo(Enumerable.Repeat(
-                "Cannot assign 'elements of length^-1 mass^1 time^-2' to 'elements of length'",
+                "Cannot assign 'elements of length^-1 mass^1 time^-2' (Pascal) to 'elements of length' (Metre). The value has an extra factor of 'length^-2 mass^1 time^-2'.",
                 5)));
     }
 
@@ -2540,10 +2540,10 @@ public sealed class DimensionalAnalysisAnalyzerTests
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
             Is.EqualTo(new[]
             {
-                "Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires 'elements of length'",
-                "Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires 'elements of length'",
-                "Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires 'elements of length'",
-                "Argument has quantity 'elements of length^-1 mass^1 time^-2', but parameter 'values' requires 'elements of length'"
+                "Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values' requires 'elements of length' (Metre). The value has an extra factor of 'length^-2 mass^1 time^-2'.",
+                "Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values' requires 'elements of length' (Metre). The value has an extra factor of 'length^-2 mass^1 time^-2'.",
+                "Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values' requires 'elements of length' (Metre). The value has an extra factor of 'length^-2 mass^1 time^-2'.",
+                "Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values' requires 'elements of length' (Metre). The value has an extra factor of 'length^-2 mass^1 time^-2'."
             }));
     }
 
@@ -2693,7 +2693,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, catalog);
 
-        Assert.That(diagnostics.Single().GetMessage(), Is.EqualTo("Cannot assign 'length' to 'time'"));
+        Assert.That(diagnostics.Single().GetMessage(), Is.EqualTo("Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'."));
     }
 
     [Test]
@@ -2716,7 +2716,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, catalog);
 
-        Assert.That(diagnostics.Single().GetMessage(), Is.EqualTo("Cannot assign 'length' to 'time'"));
+        Assert.That(diagnostics.Single().GetMessage(), Is.EqualTo("Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'."));
     }
 
     [TestCase("1")]
@@ -2785,7 +2785,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Returned expression has quantity 'currency^1 tick^1', but the method returns 'currency'"));
+            Is.EqualTo("Returned expression has quantity 'currency^1 tick^1', but the method returns 'currency' (Money). The value has an extra factor of 'tick'."));
     }
 
     [Test]
@@ -2809,14 +2809,14 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(diagnostics, Is.Empty);
     }
 
-    [TestCase("mass", "mass")]
-    [TestCase("distance * distance", "length^2")]
-    [TestCase("1f / time", "time^-1")]
-    [TestCase("mass * distance", "length^1 mass^1")]
-    [TestCase("distance / time", "length^1 time^-1")]
-    [TestCase("mass * distance / (time * time)", "length^1 mass^1 time^-2")]
-    [TestCase("mass * distance * distance / (time * time)", "length^2 mass^1 time^-2")]
-    [TestCase("distance / distance", "dimensionless")]
+    [TestCase("mass", "'mass' (Kilogram)")]
+    [TestCase("distance * distance", "'length^2'")]
+    [TestCase("1f / time", "'time^-1' (Hertz)")]
+    [TestCase("mass * distance", "'length^1 mass^1'")]
+    [TestCase("distance / time", "'length^1 time^-1' (MetrePerSecond)")]
+    [TestCase("mass * distance / (time * time)", "'length^1 mass^1 time^-2' (Newton)")]
+    [TestCase("mass * distance * distance / (time * time)", "'length^2 mass^1 time^-2' (Joule, NewtonMetre)")]
+    [TestCase("distance / distance", "'dimensionless'")]
     public async Task MessagesPrintSortedExponentVectors(string expression, string printed)
     {
         string source = $$"""
@@ -2834,7 +2834,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
-            Does.Contain($"Cannot assign '{printed}' to 'time'"));
+            Has.Some.StartsWith($"Cannot assign {printed} to 'time' (Second)"));
     }
 
     [Test]
@@ -2913,7 +2913,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
-            Is.EqualTo(Enumerable.Repeat("Cannot assign 'length' to 'time'", 2)));
+            Is.EqualTo(Enumerable.Repeat("Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'.", 2)));
     }
 
     [Test]
@@ -2975,7 +2975,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Single().GetMessage(),
-            Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'"));
+            Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'"));
     }
 
     [TestCase("pressure | Pascal")]
@@ -3264,7 +3264,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Has.None.StartWith("AD"));
             Assert.That(
                 diagnostics.Select(diagnostic => diagnostic.GetMessage()),
-                Is.EqualTo(new[] { "Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'" }));
+                Is.EqualTo(new[] { "Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'" }));
         });
     }
 
@@ -3320,7 +3320,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
-            Is.EqualTo(new[] { "Cannot assign 'length' to 'time'" }));
+            Is.EqualTo(new[] { "Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'." }));
     }
 
     [Test]
@@ -3346,9 +3346,9 @@ public sealed class DimensionalAnalysisAnalyzerTests
             diagnostics.Select(diagnostic => diagnostic.GetMessage()),
             Is.EqualTo(new[]
             {
-                "Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'",
-                "Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'",
-                "Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'",
+                "Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'",
+                "Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'",
+                "Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'",
                 "Cannot assign 'length^1 mass^-1 time^2' to 'unannotated scalar'"
             }));
     }
@@ -3399,7 +3399,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
             Assert.That(
                 diagnostics.Single().GetMessage(),
-                Is.EqualTo("Returned expression has quantity 'length^-1 mass^1 time^-2', but the method returns 'temperature'"));
+                Is.EqualTo("Returned expression has quantity 'length^-1 mass^1 time^-2' (Pascal), but the method returns 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."));
         }
         finally
         {
@@ -3779,7 +3779,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                 Is.EquivalentTo(new[] { "QNT001", "QNT001" }));
             Assert.That(
                 diagnostics.Select(diagnostic => diagnostic.GetMessage()),
-                Does.Contain("Operator '+' cannot combine 'length^-1 mass^1 time^-2' and 'temperature'"));
+                Does.Contain("Operator '+' cannot combine 'length^-1 mass^1 time^-2' (Pascal) and 'temperature' (Kelvin). The right operand differs by a factor of 'length^1 mass^-1 temperature^1 time^2'."));
         });
     }
 
@@ -3808,7 +3808,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
         var diagnostic = diagnostics.Single();
         Assert.That(
             diagnostic.GetMessage(),
-            Is.EqualTo("Cannot assign 'amount^1 temperature^1' to 'length^-1 mass^1 time^-2'"));
+            Is.EqualTo("Cannot assign 'amount^1 temperature^1' to 'length^-1 mass^1 time^-2' (Pascal). The value has an extra factor of 'amount^1 length^1 mass^-1 temperature^1 time^2'."));
     }
 
     [Test]
@@ -3953,7 +3953,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(
                 diagnostics.Select(diagnostic => diagnostic.GetMessage()),
                 Does.Contain(
-                    "Argument has quantity 'temperature', but parameter 'right' requires 'length^-1 mass^1 time^-2'"));
+                    "Argument has quantity 'temperature' (Kelvin), but parameter 'right' requires 'length^-1 mass^1 time^-2' (Pascal). The value has an extra factor of 'length^1 mass^-1 temperature^1 time^2'."));
         });
     }
 
@@ -4044,7 +4044,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                 }));
             Assert.That(
                 diagnostics.Single(diagnostic => SpanText(diagnostic) == "p.CopyTo(raw)").GetMessage(),
-                Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'"));
+                Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'"));
         });
     }
 
@@ -4201,8 +4201,9 @@ public sealed class DimensionalAnalysisAnalyzerTests
                 diagnostics.Select(diagnostic => diagnostic.GetMessage()),
                 Is.EquivalentTo(new[]
                 {
-                    "Cannot assign 'length^-1 mass^1 time^-2' to 'temperature'",
-                    "Cannot assign 'length^-1 mass^1 time^-2' to 'unannotated scalar'"
+                    "Cannot assign 'length^-1 mass^1 time^-2' (Pascal, Pascal64) to 'temperature' (Kelvin, Kelvin64). " +
+                    "The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'.",
+                    "Cannot assign 'length^-1 mass^1 time^-2' (Pascal, Pascal64) to 'unannotated scalar'"
                 }));
         });
     }
@@ -4350,8 +4351,8 @@ public sealed class DimensionalAnalysisAnalyzerTests
                 diagnostics.Select(diagnostic => diagnostic.GetMessage()),
                 Is.EquivalentTo(new[]
                 {
-                    "Cannot assign 'length' to 'time'",
-                    "Cannot assign 'length' to 'unannotated scalar'"
+                    "Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'.",
+                    "Cannot assign 'length' (Metre) to 'unannotated scalar'"
                 }));
         });
     }
@@ -4475,7 +4476,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(SpanText(diagnostics[0]), Is.EqualTo("d"));
             Assert.That(
                 diagnostics[0].GetMessage(),
-                Is.EqualTo("Argument of 'MathF.Exp' has quantity 'length', but it must be dimensionless"));
+                Is.EqualTo("Argument of 'MathF.Exp' has quantity 'length' (Metre), but it must be dimensionless"));
         });
     }
 
@@ -4579,7 +4580,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                 }));
             Assert.That(
                 diagnostics.Single(diagnostic => SpanText(diagnostic) == "MathF.Sin(raw)").GetMessage(),
-                Is.EqualTo("Cannot assign 'dimensionless' to 'length'"));
+                Is.EqualTo("Cannot assign 'dimensionless' (Ratio) to 'length' (Metre). The value has an extra factor of 'length^-1'."));
         });
     }
 
@@ -4609,7 +4610,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.All.EqualTo("QNT006"));
             Assert.That(diagnostics.Select(SpanText), Is.EquivalentTo(new[] { "d", "d", "d" }));
             Assert.That(diagnostics.Select(diagnostic => diagnostic.GetMessage()), Does.Contain(
-                "Argument of 'Single.Exp' has quantity 'length', but it must be dimensionless"));
+                "Argument of 'Single.Exp' has quantity 'length' (Metre), but it must be dimensionless"));
         });
     }
 
@@ -4700,7 +4701,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT006 d", "QNT006 t" }));
             Assert.That(
                 diagnostics[0].GetMessage(),
-                Is.EqualTo("Argument of 'MathF.Pow' has quantity 'length', but it must be dimensionless"));
+                Is.EqualTo("Argument of 'MathF.Pow' has quantity 'length' (Metre), but it must be dimensionless"));
         });
     }
 
@@ -4759,7 +4760,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Is.EquivalentTo(new[] { "QNT006 d", "QNT006 d" }));
         Assert.That(
             diagnostics.First().GetMessage(),
-            Is.EqualTo("Argument of 'MathF.Pow' has quantity 'length', but it must be dimensionless"));
+            Is.EqualTo("Argument of 'MathF.Pow' has quantity 'length' (Metre), but it must be dimensionless"));
     }
 
     [Test]
@@ -4928,7 +4929,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT003 t", "QNT003 d" }));
             Assert.That(
                 diagnostics[0].GetMessage(),
-                Is.EqualTo("Argument has quantity 'time', but parameter 'x' requires 'length'"));
+                Is.EqualTo("Argument has quantity 'time' (Second), but parameter 'x' requires 'length' (Metre). The value has an extra factor of 'length^-1 time^1'."));
         });
     }
 
@@ -5126,7 +5127,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(
                 diagnostics[0].GetMessage(),
                 Is.EqualTo(
-                    $"Operator '{op}' combines 'length' with an unannotated value, so the result is not checked"));
+                    $"Operator '{op}' combines 'length' (Metre) with an unannotated value, so the result is not checked"));
         });
     }
 
@@ -5387,8 +5388,178 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
             Assert.That(
                 diagnostic.GetMessage(),
-                Is.EqualTo("Cannot assign 'length^2 mass^1 time^-2 (torque)' to 'length^2 mass^1 time^-2 (energy)'"));
+                Is.EqualTo(
+                    "Cannot assign 'length^2 mass^1 time^-2 (torque)' (NewtonMetre) " +
+                    "to 'length^2 mass^1 time^-2 (energy)' (Joule)"));
         });
+    }
+
+    private const string AliasCatalog = """
+                                       length | Metre | float | length=1
+                                       time | Second | float | time=1
+                                       temperature | Kelvin | float | temperature=1
+                                       temperature64 | Kelvin64 | double | temperature=1
+                                       massA | MassA | float | mass=1
+                                       massB | MassB | float | mass=1
+                                       massC | MassC | float | mass=1
+                                       massD | MassD | float | mass=1
+                                       energy | Joule | float | mass=1,length=2,time=-2 | kind=energy
+                                       torque | NewtonMetre | float | mass=1,length=2,time=-2 | kind=torque
+                                       """;
+
+    private static async Task<string[]> Messages(string members, string catalog = AliasCatalog)
+    {
+        string source = $$"""
+                          internal static class Physics
+                          {
+                              {{members}}
+                          }
+                          """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, catalog);
+        return diagnostics.Select(diagnostic => diagnostic.GetMessage()).ToArray();
+    }
+
+    [Test]
+    public async Task MessageNamesTheOnlyMatchingAlias()
+    {
+        string[] messages = await Messages("internal static void Run(Metre d) { Second t = d; }");
+
+        Assert.That(
+            messages,
+            Is.EqualTo(new[]
+            {
+                "Cannot assign 'length' (Metre) to 'time' (Second). The value has an extra factor of 'length^1 time^-1'."
+            }));
+    }
+
+    [Test]
+    public async Task MessageNamesTwoMatchingAliases()
+    {
+        string[] messages = await Messages("internal static void Run(Kelvin k) { Metre d = k; }");
+
+        Assert.That(messages.Single(), Does.StartWith("Cannot assign 'temperature' (Kelvin, Kelvin64) to 'length' (Metre)."));
+    }
+
+    [Test]
+    public async Task MessageListsThreeAliasesThenAnEllipsis()
+    {
+        string[] messages = await Messages("internal static void Run(MassA m) { Metre d = m; }");
+
+        Assert.That(messages.Single(), Does.StartWith("Cannot assign 'mass' (MassA, MassB, MassC, ...) to 'length' (Metre)."));
+    }
+
+    [Test]
+    public async Task MessageOmitsTheAliasListWhenNoAliasMatches()
+    {
+        string[] messages = await Messages("internal static void Run(Metre d, Second t) { Metre x = d * t; }");
+
+        Assert.That(
+            messages,
+            Is.EqualTo(new[] { "Cannot assign 'length^1 time^1' to 'length' (Metre). The value has an extra factor of 'time'." }));
+    }
+
+    [Test]
+    public async Task MessageMatchesAliasesByKind()
+    {
+        string[] messages = await Messages("internal static void Run(NewtonMetre n) { Metre d = n; }");
+
+        Assert.That(
+            messages.Single(),
+            Does.StartWith("Cannot assign 'length^2 mass^1 time^-2 (torque)' (NewtonMetre) to 'length' (Metre)."));
+    }
+
+    [Test]
+    public async Task KindlessDimensionWithOnlyKindedAliasesListsThemAll()
+    {
+        // MassA * Metre * Metre / (Second * Second) has the dimension of Joule and NewtonMetre, but no kind.
+        string[] messages = await Messages(
+            "internal static void Run(MassA m, Metre d, Second t) { Metre x = m * d * d / (t * t); }");
+
+        Assert.That(
+            messages.Single(),
+            Does.StartWith("Cannot assign 'length^2 mass^1 time^-2' (Joule, NewtonMetre) to 'length' (Metre)."));
+    }
+
+    [Test]
+    public async Task ArgumentMessageNamesAliasesAndTheDifference()
+    {
+        string[] messages = await Messages(
+            "internal static void Take(Second t) { }\ninternal static void Run(Metre d) { Take(d); }");
+
+        Assert.That(
+            messages,
+            Is.EqualTo(new[]
+            {
+                "Argument has quantity 'length' (Metre), but parameter 't' requires 'time' (Second). " +
+                "The value has an extra factor of 'length^1 time^-1'."
+            }));
+    }
+
+    [Test]
+    public async Task ReturnMessageNamesAliasesAndTheDifference()
+    {
+        string[] messages = await Messages("internal static Second Run(Metre d) => d;");
+
+        Assert.That(
+            messages,
+            Is.EqualTo(new[]
+            {
+                "Returned expression has quantity 'length' (Metre), but the method returns 'time' (Second). " +
+                "The value has an extra factor of 'length^1 time^-1'."
+            }));
+    }
+
+    [Test]
+    public async Task OperatorMessageNamesTheRightOperandFactor()
+    {
+        string[] messages = await Messages("internal static void Run(Metre d, Second t) { _ = d + t; }");
+
+        Assert.That(
+            messages,
+            Is.EqualTo(new[]
+            {
+                "Operator '+' cannot combine 'length' (Metre) and 'time' (Second). " +
+                "The right operand differs by a factor of 'length^-1 time^1'."
+            }));
+    }
+
+    [Test]
+    public async Task NoDifferenceSentenceWhenAnOperandIsUnannotated()
+    {
+        string[] messages = await Messages(
+            "internal static void Take(Metre d) { }\ninternal static void Run(float raw) { Take(raw); }");
+
+        Assert.That(
+            messages,
+            Is.EqualTo(new[]
+            {
+                "Argument has quantity 'unannotated scalar', but parameter 'd' requires 'length' (Metre)"
+            }));
+    }
+
+    [Test]
+    public async Task NoDifferenceSentenceWhenOnlyKindsDiffer()
+    {
+        string[] messages = await Messages("internal static void Run(NewtonMetre n) { Joule e = n; }");
+
+        Assert.That(
+            messages,
+            Is.EqualTo(new[]
+            {
+                "Cannot assign 'length^2 mass^1 time^-2 (torque)' (NewtonMetre) " +
+                "to 'length^2 mass^1 time^-2 (energy)' (Joule)"
+            }));
+    }
+
+    [Test]
+    public async Task AliasesOfDimensionlessAreListed()
+    {
+        string[] messages = await Messages(
+            "internal static void Run(Metre d, Ratio r) { _ = d + r; }",
+            AliasCatalog + Environment.NewLine + "ratio | Ratio | float | 1");
+
+        Assert.That(messages.Single(), Does.Contain("'dimensionless' (Ratio)"));
     }
 
     [Test]
@@ -5488,7 +5659,9 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
             Assert.That(
                 diagnostic.GetMessage(),
-                Is.EqualTo("Operator '+' cannot combine 'temperature (absolute)' and 'temperature (absolute)'"));
+                Is.EqualTo(
+                    "Operator '+' cannot combine 'temperature (absolute)' (Kelvin, KelvinDelta) " +
+                    "and 'temperature (absolute)' (Kelvin, KelvinDelta)"));
         });
     }
 

@@ -85,7 +85,96 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         {
             _compilation = compilation;
             _catalog = catalog;
+
+            // Built once per compilation. A diagnostic only reads these tables.
+            var byKind = new Dictionary<(DimensionVector, string?), List<string>>();
+            var byDimension = new Dictionary<DimensionVector, List<string>>();
+            foreach (var definition in catalog.Definitions)
+            {
+                if (!byKind.TryGetValue((definition.Dimensions, definition.Kind), out var kindAliases))
+                    byKind[(definition.Dimensions, definition.Kind)] = kindAliases = new List<string>();
+
+                kindAliases.Add(definition.Alias);
+                if (!byDimension.TryGetValue(definition.Dimensions, out var aliases))
+                    byDimension[definition.Dimensions] = aliases = new List<string>();
+
+                aliases.Add(definition.Alias);
+            }
+
+            _aliasesByKind = byKind.ToDictionary(pair => pair.Key, pair => FormatAliases(pair.Value));
+            _aliasesByDimension = byDimension.ToDictionary(pair => pair.Key, pair => FormatAliases(pair.Value));
         }
+
+        // Each value is the alias list as it appears in a message, such as "Kelvin, Kelvin64".
+        private readonly Dictionary<(DimensionVector, string?), string> _aliasesByKind;
+        private readonly Dictionary<DimensionVector, string> _aliasesByDimension;
+
+        private static string FormatAliases(List<string> aliases)
+        {
+            return aliases.Count <= MaxListedAliases
+                ? string.Join(", ", aliases)
+                : string.Join(", ", aliases.Take(MaxListedAliases)) + ", ...";
+        }
+
+        /// <summary>
+        ///     Writes a quantity for a message: the quoted quantity, then the catalog aliases that match it.
+        /// </summary>
+        /// <remarks>
+        ///     An alias matches when it has the same dimension and kind. A kindless value falls back to the aliases of
+        ///     any kind when no kindless alias exists. A literal, an unknown value, and a quantity without a matching
+        ///     alias have no alias list.
+        /// </remarks>
+        private string Text(QuantityValue quantity)
+        {
+            return Quote(quantity.ToString(), quantity);
+        }
+
+        /// <summary>
+        ///     Writes a quantity as the quantity of the elements of a collection, for use in a message.
+        /// </summary>
+        private string ElementsText(QuantityValue quantity)
+        {
+            return Quote("elements of " + quantity, quantity);
+        }
+
+        private string Quote(string text, QuantityValue quantity)
+        {
+            var quoted = "'" + text + "'";
+            if (!quantity.IsKnown)
+                return quoted;
+
+            if (!_aliasesByKind.TryGetValue((quantity.Dimensions!, quantity.Kind), out var aliases) &&
+                (quantity.Kind is not null || !_aliasesByDimension.TryGetValue(quantity.Dimensions!, out aliases)))
+                return quoted;
+
+            return quoted + " (" + aliases + ")";
+        }
+
+        /// <summary>
+        ///     Returns the sentence that names the dimension factor between two quantities, or an empty string.
+        /// </summary>
+        /// <param name="left">The quantity the factor divides by.</param>
+        /// <param name="right">The quantity the factor multiplies.</param>
+        /// <param name="template">The sentence, with <c>{0}</c> for the factor.</param>
+        /// <remarks>
+        ///     The result is empty unless both quantities are known and their dimensions differ. A kind conflict
+        ///     between equal dimensions has no factor. A sentence starts with a period, so it follows a message
+        ///     without a final period.
+        /// </remarks>
+        private static string Difference(QuantityValue left, QuantityValue right, string template)
+        {
+            if (!left.IsKnown || !right.IsKnown || left.Dimensions!.Equals(right.Dimensions))
+                return string.Empty;
+
+            return ". " + string.Format(
+                CultureInfo.InvariantCulture,
+                template,
+                right.Dimensions!.Divide(left.Dimensions!));
+        }
+
+        private const string ValueFactor = "The value has an extra factor of '{0}'.";
+        private const string OperandFactor = "The right operand differs by a factor of '{0}'.";
+        private const int MaxListedAliases = 3;
 
         internal void AnalyzeBinary(OperationAnalysisContext context)
         {
@@ -114,8 +203,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         Diagnostics.IncompatibleOperands,
                         operation.Syntax.GetLocation(),
                         GetOperatorText(operation),
-                        left,
-                        right));
+                        Text(left),
+                        Text(right),
+                        Difference(left, right, OperandFactor)));
             }
         }
 
@@ -166,7 +256,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        private static void ReportBranchMismatch(
+        private void ReportBranchMismatch(
             OperationAnalysisContext context,
             SyntaxNode syntax,
             string operatorText,
@@ -181,8 +271,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Diagnostics.IncompatibleOperands,
                     syntax.GetLocation(),
                     operatorText,
-                    first,
-                    second));
+                    Text(first),
+                    Text(second),
+                    Difference(first, second, OperandFactor)));
         }
 
         private static bool IsThrow(IOperation? operation)
@@ -237,8 +328,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         operation.Syntax is AssignmentExpressionSyntax compound
                             ? compound.OperatorToken.Text
                             : operation.OperatorKind.ToString(),
-                        target,
-                        value));
+                        Text(target),
+                        Text(value),
+                        Difference(target, value, OperandFactor)));
             }
 
             // A literal or unannotated value takes the target's quantity, like a plain assignment.
@@ -266,8 +358,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Diagnostic.Create(
                         Diagnostics.IncompatibleAssignment,
                         operation.Syntax.GetLocation(),
-                        result,
-                        target));
+                        Text(result),
+                        Text(target),
+                        Difference(target, result, ValueFactor)));
             }
         }
 
@@ -281,7 +374,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         ///     A literal or a compile-time constant is not unknown, because it adopts the other operand's quantity.
         ///     The rule is silent when no operand is known.
         /// </remarks>
-        private static void ReportUnchecked(
+        private void ReportUnchecked(
             OperationAnalysisContext context, string operatorText, IReadOnlyList<VectorOperand> operands)
         {
             var known = QuantityValue.Unknown;
@@ -308,7 +401,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         Diagnostics.UncheckedQuantity,
                         operand.Value.Syntax.GetLocation(),
                         operatorText,
-                        known));
+                        Text(known)));
             }
         }
 
@@ -372,8 +465,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Diagnostic.Create(
                         Diagnostics.IncompatibleAssignment,
                         initializer.Syntax.GetLocation(),
-                        value,
-                        target));
+                        Text(value),
+                        Text(target),
+                        Difference(target, value, ValueFactor)));
             }
         }
 
@@ -407,9 +501,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             Diagnostic.Create(
                                 Diagnostics.IncompatibleArgument,
                                 operation.Value.Syntax.GetLocation(),
-                                target,
+                                Text(target),
                                 operation.Parameter.Name,
-                                declared));
+                                Text(declared),
+                                Difference(declared, target, ValueFactor)));
                     }
 
                     return;
@@ -425,9 +520,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             Diagnostic.Create(
                                 Diagnostics.IncompatibleArgument,
                                 operation.Value.Syntax.GetLocation(),
-                                target,
+                                Text(target),
                                 operation.Parameter.Name,
-                                declared));
+                                Text(declared),
+                                Difference(declared, target, ValueFactor)));
                     }
 
                     return;
@@ -441,9 +537,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             Diagnostic.Create(
                                 Diagnostics.IncompatibleArgument,
                                 operation.Value.Syntax.GetLocation(),
-                                actual,
+                                Text(actual),
                                 operation.Parameter.Name,
-                                declared));
+                                Text(declared),
+                                Difference(declared, actual, ValueFactor)));
                     }
 
                     return;
@@ -508,27 +605,24 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>
-        ///     Writes a quantity as the quantity of the elements of a collection, for use in a message.
-        /// </summary>
-        private static string ElementsOf(QuantityValue quantity)
-        {
-            return "elements of " + quantity;
-        }
-
-        /// <summary>
         ///     Reports QNT002 when two collections hold different known element quantities.
         /// </summary>
         /// <remarks>
         ///     A collection without a known element quantity, such as a plain <c>float[]</c>, stays silent.
         /// </remarks>
-        private static void ReportElementAssignment(
+        private void ReportElementAssignment(
             OperationAnalysisContext context, Location location, QuantityValue target, QuantityValue value)
         {
             if (!AreIncompatible(target, value))
                 return;
 
             context.ReportDiagnostic(
-                Diagnostic.Create(Diagnostics.IncompatibleAssignment, location, ElementsOf(value), ElementsOf(target)));
+                Diagnostic.Create(
+                    Diagnostics.IncompatibleAssignment,
+                    location,
+                    ElementsText(value),
+                    ElementsText(target),
+                    Difference(target, value, ValueFactor)));
         }
 
         private void AnalyzeCollectionArgument(OperationAnalysisContext context, IArgumentOperation operation)
@@ -547,9 +641,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 Diagnostic.Create(
                     Diagnostics.IncompatibleArgument,
                     operation.Value.Syntax.GetLocation(),
-                    ElementsOf(actual),
+                    ElementsText(actual),
                     parameter.Name,
-                    ElementsOf(declared)));
+                    ElementsText(declared),
+                    Difference(declared, actual, ValueFactor)));
         }
 
         internal void AnalyzeReturn(OperationAnalysisContext context)
@@ -582,8 +677,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         Diagnostic.Create(
                             Diagnostics.IncompatibleReturn,
                             operation.ReturnedValue.Syntax.GetLocation(),
-                            ElementsOf(actualElements),
-                            ElementsOf(expectedElements)));
+                            ElementsText(actualElements),
+                            ElementsText(expectedElements),
+                            Difference(expectedElements, actualElements, ValueFactor)));
                 }
 
                 return;
@@ -603,8 +699,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Diagnostic.Create(
                         Diagnostics.IncompatibleReturn,
                         operation.ReturnedValue.Syntax.GetLocation(),
-                        actual,
-                        expected));
+                        Text(actual),
+                        Text(expected),
+                        Difference(expected, actual, ValueFactor)));
             }
         }
 
@@ -659,9 +756,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         Diagnostic.Create(
                             Diagnostics.IncompatibleArgument,
                             argument.Value.Syntax.GetLocation(),
-                            actual,
+                            Text(actual),
                             argument.Parameter?.Name ?? "value",
-                            expected));
+                            Text(expected),
+                            Difference(expected, actual, ValueFactor)));
                 }
             }
         }
@@ -717,9 +815,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             Diagnostic.Create(
                                 Diagnostics.IncompatibleArgument,
                                 arguments[2].Value.Syntax.GetLocation(),
-                                addend,
+                                Text(addend),
                                 arguments[2].Parameter?.Name ?? "value",
-                                product));
+                                Text(product),
+                                Difference(product, addend, ValueFactor)));
                     }
 
                     return true;
@@ -744,7 +843,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         Diagnostics.NonDimensionlessArgument,
                         argument.Value.Syntax.GetLocation(),
                         $"{operation.TargetMethod.ContainingType.Name}.{operation.TargetMethod.Name}",
-                        actual));
+                        Text(actual)));
             }
         }
 
@@ -771,8 +870,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Diagnostic.Create(
                         Diagnostics.IncompatibleAssignment,
                         location,
-                        value,
-                        target));
+                        Text(value),
+                        Text(target),
+                        Difference(target, value, ValueFactor)));
             }
         }
 
@@ -1059,9 +1159,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             Diagnostic.Create(
                                 Diagnostics.IncompatibleArgument,
                                 addend.Value.Syntax.GetLocation(),
-                                addend.Quantity,
+                                Text(addend.Quantity),
                                 addend.Name,
-                                product));
+                                Text(product),
+                                Difference(product, addend.Quantity, ValueFactor)));
                     }
 
                     return;
@@ -1077,8 +1178,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             Diagnostic.Create(
                                 Diagnostics.IncompatibleAssignment,
                                 operation.Syntax.GetLocation(),
-                                source,
-                                destination));
+                                Text(source),
+                                Text(destination),
+                                Difference(destination, source, ValueFactor)));
                     }
 
                     return;
@@ -1098,8 +1200,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             Diagnostic.Create(
                                 Diagnostics.IncompatibleAssignment,
                                 destination.Value.Syntax.GetLocation(),
-                                source,
-                                destination.Quantity));
+                                Text(source),
+                                Text(destination.Quantity),
+                                Difference(destination.Quantity, source, ValueFactor)));
                     }
 
                     return;
@@ -1107,7 +1210,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        private static void ReportOperandMismatches(OperationAnalysisContext context, List<VectorOperand> operands)
+        private void ReportOperandMismatches(OperationAnalysisContext context, List<VectorOperand> operands)
         {
             var expected = QuantityValue.Unknown;
             foreach (var operand in operands)
@@ -1127,9 +1230,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         Diagnostic.Create(
                             Diagnostics.IncompatibleArgument,
                             operand.Value.Syntax.GetLocation(),
-                            operand.Quantity,
+                            Text(operand.Quantity),
                             operand.Name,
-                            expected));
+                            Text(expected),
+                            Difference(expected, operand.Quantity, ValueFactor)));
                 }
             }
         }

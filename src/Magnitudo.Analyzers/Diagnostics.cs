@@ -6,6 +6,10 @@ namespace Magnitudo.Analyzers;
 ///     The descriptors for QNT000 to QNT007. Each new descriptor needs an entry in
 ///     <c>AnalyzerReleases.Unshipped.md</c>.
 /// </summary>
+/// <remarks>
+///     A quantity argument arrives already quoted, with its catalog aliases. The last argument of QNT001 to QNT004 is
+///     empty, or it is a period followed by a sentence that names the dimension factor.
+/// </remarks>
 internal static class Diagnostics
 {
     private const string Category = "DimensionalAnalysis";
@@ -21,7 +25,7 @@ internal static class Diagnostics
     internal readonly static DiagnosticDescriptor IncompatibleOperands = new(
         "QNT001",
         "Incompatible quantities",
-        "Operator '{0}' cannot combine '{1}' and '{2}'",
+        "Operator '{0}' cannot combine {1} and {2}{3}",
         Category,
         DiagnosticSeverity.Error,
         true);
@@ -29,7 +33,7 @@ internal static class Diagnostics
     internal readonly static DiagnosticDescriptor IncompatibleAssignment = new(
         "QNT002",
         "Incompatible quantity assignment",
-        "Cannot assign '{0}' to '{1}'",
+        "Cannot assign {0} to {1}{2}",
         Category,
         DiagnosticSeverity.Error,
         true);
@@ -37,7 +41,7 @@ internal static class Diagnostics
     internal readonly static DiagnosticDescriptor IncompatibleArgument = new(
         "QNT003",
         "Incompatible argument quantity",
-        "Argument has quantity '{0}', but parameter '{1}' requires '{2}'",
+        "Argument has quantity {0}, but parameter '{1}' requires {2}{3}",
         Category,
         DiagnosticSeverity.Error,
         true);
@@ -45,7 +49,7 @@ internal static class Diagnostics
     internal readonly static DiagnosticDescriptor IncompatibleReturn = new(
         "QNT004",
         "Incompatible return quantity",
-        "Returned expression has quantity '{0}', but the method returns '{1}'",
+        "Returned expression has quantity {0}, but the method returns {1}{2}",
         Category,
         DiagnosticSeverity.Error,
         true);
@@ -61,7 +65,7 @@ internal static class Diagnostics
     internal readonly static DiagnosticDescriptor NonDimensionlessArgument = new(
         "QNT006",
         "Argument must be dimensionless",
-        "Argument of '{0}' has quantity '{1}', but it must be dimensionless",
+        "Argument of '{0}' has quantity {1}, but it must be dimensionless",
         Category,
         DiagnosticSeverity.Error,
         true);
@@ -69,7 +73,7 @@ internal static class Diagnostics
     internal readonly static DiagnosticDescriptor UncheckedQuantity = new(
         "QNT007",
         "Unchecked quantity",
-        "Operator '{0}' combines '{1}' with an unannotated value, so the result is not checked",
+        "Operator '{0}' combines {1} with an unannotated value, so the result is not checked",
         Category,
         DiagnosticSeverity.Warning,
         false);

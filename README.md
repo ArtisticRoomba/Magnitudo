@@ -10,7 +10,8 @@ Magnitudo itself is simple:
 
 ```csharp
 static float Total(Pascal pressure, Kelvin temperature) => pressure + temperature;
-// error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' and 'temperature'
+// error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' (Pascal) and 'temperature' (Kelvin).
+// The right operand differs by a factor of 'length^1 mass^-1 temperature^1 time^2'.
 ```
 
 ## Strengths

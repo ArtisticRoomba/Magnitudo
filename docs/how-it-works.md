@@ -45,7 +45,7 @@ The analyzer gives every expression one of three states:
 
 | State | Source | Shown in messages as |
 | --- | --- | --- |
-| Known | A declared quantity, or one derived from known operands | The exponents, e.g. `length^1 time^-1`, or `dimensionless` |
+| Known | A declared quantity, or one derived from known operands | The exponents, e.g. `length^1 time^-1`, or `dimensionless`, then the matching aliases in parentheses |
 | Literal | A numeric literal, `default`, or a discard | `numeric literal` |
 | Unknown | Plain `float`, `var`, and anything the analyzer cannot follow | `unannotated scalar` |
 
@@ -129,7 +129,7 @@ A product is never an error. A wrong formula shows up where its result meets a d
 ```csharp
 internal static Newton Force(Kilogram m, Metre d, Second t) => m * d / t;
 // QNT004: Returned expression has quantity 'length^1 mass^1 time^-1',
-//         but the method returns 'length^1 mass^1 time^-2'
+//         but the method returns 'length^1 mass^1 time^-2' (Newton). The value has an extra factor of 'time'.
 ```
 
 A dimensionless alias such as `Ratio` is a known quantity, not a literal. Multiplying by it keeps the other operand's
@@ -212,7 +212,8 @@ rules above apply to it unchanged.
 
 ```csharp
 static Vector<Pascal> Sum(Vector<Pascal> p, Vector<Kelvin> t) => p + t;
-// error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' and 'temperature'
+// error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' (Pascal) and 'temperature' (Kelvin).
+// The right operand differs by a factor of 'length^1 mass^-1 temperature^1 time^2'.
 ```
 
 This page calls it the lane quantity. Write the alias as the type argument of `System.Numerics.Vector<T>`, or of
