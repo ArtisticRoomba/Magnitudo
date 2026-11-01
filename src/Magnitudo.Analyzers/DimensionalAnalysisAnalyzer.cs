@@ -1293,7 +1293,126 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         private QuantityValue GetSymbolQuantity(ISymbol symbol)
         {
             var attributed = GetAttributeQuantity(symbol, QuantityAttributeName);
-            return attributed.IsKnown ? attributed : GetSyntaxQuantity(symbol, false);
+            if (attributed.IsKnown)
+                return attributed;
+
+            var declared = GetSyntaxQuantity(symbol, false);
+            if (declared.IsKnown || symbol is not ILocalSymbol local)
+                return declared;
+
+            return GetInferredLocalQuantity(local);
+        }
+
+        // Holds the locals being inferred on the current thread. Inference can recurse through other `var`
+        // locals, and the analyzer runs on several threads, so the guard cannot be shared.
+        [ThreadStatic] private static HashSet<ILocalSymbol>? t_inferring;
+
+        // Caches finished inferences. Two threads can compute the same entry, and both get the same answer.
+        private readonly ConcurrentDictionary<ILocalSymbol, QuantityValue> _inferredLocals =
+            new(SymbolEqualityComparer.Default);
+
+        /// <summary>
+        ///     Reads the quantity of a <c>var</c> local from its initializer, or from the parameter for
+        ///     <c>out var</c>.
+        /// </summary>
+        /// <param name="local">The local symbol.</param>
+        /// <returns>
+        ///     A known quantity when the initializer has one. A literal, an unknown value, or a local that is not
+        ///     declared with <c>var</c> gives <see cref="QuantityValue.Unknown" />.
+        /// </returns>
+        /// <remarks>
+        ///     The first initializer fixes the quantity. A cycle, which only invalid code can form, gives unknown.
+        ///     A result computed inside a cycle is cached too, which is harmless because the code does not compile.
+        /// </remarks>
+        private QuantityValue GetInferredLocalQuantity(ILocalSymbol local)
+        {
+            if (_inferredLocals.TryGetValue(local, out var cached))
+                return cached;
+
+            var inferring = t_inferring ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+            if (!inferring.Add(local))
+                return QuantityValue.Unknown;
+
+            try
+            {
+                var result = QuantityValue.Unknown;
+                foreach (var syntaxReference in local.DeclaringSyntaxReferences)
+                {
+                    if (!_compilation.ContainsSyntaxTree(syntaxReference.SyntaxTree))
+                        continue;
+
+                    var semanticModel = _semanticModels.GetOrAdd(
+                        syntaxReference.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+
+                    var inferred = InferVarDeclaration(syntaxReference.GetSyntax(), semanticModel);
+                    if (!inferred.IsKnown)
+                        continue;
+
+                    result = inferred;
+                    break;
+                }
+
+                _inferredLocals[local] = result;
+                return result;
+            }
+            finally
+            {
+                inferring.Remove(local);
+            }
+        }
+
+        private QuantityValue InferVarDeclaration(SyntaxNode syntax, SemanticModel semanticModel)
+        {
+            switch (syntax)
+            {
+                case VariableDeclaratorSyntax
+                {
+                    Parent: VariableDeclarationSyntax declaration, Initializer: { } initializer
+                } when IsVarType(declaration.Type):
+                {
+                    // `ref var r = ref x;` has the quantity of `x`.
+                    var expression = initializer.Value is RefExpressionSyntax reference
+                        ? reference.Expression
+                        : initializer.Value;
+
+                    var value = Infer(semanticModel.GetOperation(expression));
+                    return value.IsKnown ? value : QuantityValue.Unknown;
+                }
+                case SingleVariableDesignationSyntax
+                {
+                    Parent: DeclarationExpressionSyntax
+                    {
+                        Parent: ArgumentSyntax { Parent: ArgumentListSyntax { Parent: { } call } }
+                    } expression
+                } when IsVarType(expression.Type):
+                {
+                    var arguments = semanticModel.GetOperation(call) switch
+                    {
+                        IInvocationOperation invocation => invocation.Arguments,
+                        IObjectCreationOperation creation => creation.Arguments,
+                        _ => default
+                    };
+
+                    if (arguments.IsDefault)
+                        return QuantityValue.Unknown;
+
+                    foreach (var argument in arguments)
+                    {
+                        if (argument.Parameter is { RefKind: RefKind.Out } parameter &&
+                            argument.Value.Syntax == expression)
+                            return GetSymbolQuantity(parameter);
+                    }
+
+                    return QuantityValue.Unknown;
+                }
+                default:
+                    return QuantityValue.Unknown;
+            }
+        }
+
+        private static bool IsVarType(TypeSyntax? type)
+        {
+            return StripNullableAndRef(type) is IdentifierNameSyntax { IsVar: true };
         }
 
         private QuantityValue GetMethodReturnQuantity(IMethodSymbol method)

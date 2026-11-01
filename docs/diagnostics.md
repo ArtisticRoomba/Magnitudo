@@ -120,11 +120,11 @@ A known quantity cannot go into an unannotated target:
 
 ```csharp
 float raw = pressure;
-var inferred = pressure;
 // error QNT002: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'
 ```
 
-Declare the alias type: `Pascal inferred = pressure;`. Dimensionless values and discards are exempt.
+Declare the alias type: `Pascal raw = pressure;`. A `var` local is not an unannotated target, because it takes the
+quantity of its initializer. Dimensionless values and discards are exempt.
 
 A vector store is an assignment of each lane, and so is each `out` argument of `Vector.Widen`:
 

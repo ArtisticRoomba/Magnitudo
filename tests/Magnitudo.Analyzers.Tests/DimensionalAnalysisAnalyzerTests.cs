@@ -2328,14 +2328,16 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task VarCannotHoldAQuantity()
+    public async Task VarTakesTheQuantityOfItsInitializer()
     {
         const string source = """
                               internal static class Physics
                               {
                                   internal static void Run(Pascal pressure)
                                   {
-                                      var inferred = pressure;
+                                      var x = pressure;
+                                      Pascal ok = x;
+                                      Kelvin k = x;
                                   }
                               }
                               """;
@@ -2346,10 +2348,230 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.Multiple(() =>
         {
             Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
-            Assert.That(
-                diagnostic.GetMessage(),
-                Is.EqualTo("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'"));
+            Assert.That(diagnostic.Location.GetLineSpan().StartLinePosition.Line, Is.EqualTo(6));
+            Assert.That(diagnostic.GetMessage(), Does.StartWith("Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin)"));
         });
+    }
+
+    [Test]
+    public async Task VarChainsThroughOtherVarLocals()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Pascal p)
+                                  {
+                                      var a = p;
+                                      var b = a * 2f;
+                                      var c = b + a;
+                                      Pascal ok = c;
+                                      Kelvin k = b;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task VarLocalIsCheckedOnLaterWrites()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Pascal pressure, Second time)
+                                  {
+                                      var x = pressure;
+                                      x = pressure;
+                                      x *= 2f;
+                                      x += pressure;
+                                      x = time;
+                                      x += time;
+                                      x *= time;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(d => d.Location.GetLineSpan().StartLinePosition.Line + 1),
+            Is.EqualTo(new[] { 9, 10, 11 }));
+        Assert.That(diagnostics.Select(d => d.Id), Is.All.EqualTo("QNT002"));
+    }
+
+    [Test]
+    public async Task VarInitializedFromALiteralStaysUnknown()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Pascal pressure, float raw)
+                                  {
+                                      var y = 2f;
+                                      Kelvin k = y;
+                                      var z = raw;
+                                      Kelvin j = z;
+                                      y = pressure;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        // An unannotated target rejects a dimensioned value, as for `float y`.
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
+            Assert.That(diagnostic.Location.GetLineSpan().StartLinePosition.Line, Is.EqualTo(8));
+        });
+    }
+
+    [Test]
+    public async Task ExplicitFloatStillReportsAKnownInitializer()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Pascal pressure)
+                                  {
+                                      float x = pressure;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task VarInUsingAndForInitializersTakesTheQuantity()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Pascal pressure)
+                                  {
+                                      for (var i = pressure; ; )
+                                      {
+                                          Kelvin k = i;
+                                          break;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task OutVarTakesTheParameterQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void Read(out Pascal p) => p = default;
+                                  private static void ReadRaw(out float p) => p = default;
+
+                                  internal static void Run()
+                                  {
+                                      Read(out var p);
+                                      Pascal ok = p;
+                                      Kelvin bad = p;
+                                      ReadRaw(out var raw);
+                                      Kelvin fine = raw;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
+            Assert.That(diagnostic.Location.GetLineSpan().StartLinePosition.Line, Is.EqualTo(9));
+        });
+    }
+
+    [Test]
+    public async Task OutVarTakesTheQuantityOfAnAttributedParameter()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void Read([Magnitudo.Quantity("pressure")] out float p) => p = default;
+
+                                  internal static void Run()
+                                  {
+                                      Read(out var p);
+                                      Kelvin bad = p;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task VarCarriesKindAndAffineFlag()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(NewtonMetre torque, Kelvin t1, Kelvin t2)
+                                  {
+                                      var tau = torque;
+                                      Joule e = tau;
+                                      var absolute = t1;
+                                      var sum = absolute + t2;
+                                      var delta = t1 - t2;
+                                      KelvinDelta ok = delta;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { "QNT002", "QNT001" }).Or.EqualTo(new[] { "QNT001", "QNT002" }));
+    }
+
+    [Test]
+    public async Task VarChainsAndLambdasTerminate()
+    {
+        var chain = string.Join(
+            "\n", Enumerable.Range(1, 40).Select(i => $"        var v{i} = v{i - 1} + v{i - 1};"));
+        var source = $$"""
+                       using System;
+
+                       internal static class Physics
+                       {
+                           internal static void Run(Pascal p)
+                           {
+                               var v0 = p;
+                       {{chain}}
+                               Func<Pascal> f = () => v40;
+                               var g = f;
+                               var h = g() * 2f;
+                               Pascal ok = h;
+                               Kelvin bad = v40;
+                           }
+                       }
+                       """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { "QNT002" }));
     }
 
     [Test]
@@ -3917,7 +4139,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Select(SpanText),
-            Is.EquivalentTo(new[] { "new Vector<float>(pressure)", "new Vector<float>(pressure)" }));
+            Is.EquivalentTo(new[] { "new Vector<float>(pressure)" }));
     }
 
     [Test]

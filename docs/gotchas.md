@@ -33,11 +33,6 @@ Multiplication and division never fail on their own. `d * d` is a valid `length^
 meets a typed target, which can be some distance from the real mistake. Read the computed exponents in the message
 and compare them term by term with the formula.
 
-## `var` cannot hold a quantity
-
-`var x = pressure;` is [QNT002](diagnostics.md#qnt002). The analyzer reads the declared type syntax, and `var` is not
-an alias, so the local would be unknown and the unit would be lost. Write `Pascal x = pressure;`.
-
 ## Raw values assign freely but do not pass
 
 `Kelvin t = raw;` is accepted. `SetTarget(raw)` with a `Kelvin` parameter is [QNT003](diagnostics.md#qnt003). The

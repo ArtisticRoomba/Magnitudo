@@ -47,7 +47,7 @@ The analyzer gives every expression one of three states:
 | --- | --- | --- |
 | Known | A declared quantity, or one derived from known operands | The exponents, e.g. `length^1 time^-1`, or `dimensionless`, then the matching aliases in parentheses |
 | Literal | A numeric literal, `default`, or a discard | `numeric literal` |
-| Unknown | Plain `float`, `var`, and anything the analyzer cannot follow | `unannotated scalar` |
+| Unknown | Plain `float`, a `var` local with an unknown initializer, and anything the analyzer cannot follow | `unannotated scalar` |
 
 A literal adopts the quantity of whatever it meets, so `distance * 2f + 1f` is a length. An unknown value never causes
 an error inside an expression: `length + someFloat` passes. Errors come from two known quantities that disagree, or from
@@ -65,6 +65,12 @@ static Kelvin Mean(Kelvin a, Kelvin b) => (a + b) / 2f;
 [Quantity("pressure")] public float Pressure { get; }
 [return: Quantity("temperature")] public static float Read();
 ```
+
+A `var` local takes the quantity of its initializer, so `var x = pressure;` is a pressure. The first initializer fixes
+the quantity, and later writes are checked against it like writes to a `Pascal` local. `x = time;` is
+[QNT002](diagnostics.md#qnt002) and `x *= 2f;` is fine. An initializer that is a literal or unknown leaves the local
+unknown, so `var y = 2f;` is not a claim. `out var p` takes the quantity of the `out` parameter. `foreach` variables and
+deconstruction stay unknown.
 
 `Metre?` carries the same quantity as `Metre`. A method declared as `Task<Metre>` returns a length. Its `return`
 statements are checked against `length`, and `await` on a call to it is a length.
@@ -185,8 +191,8 @@ An unknown value can be assigned to a quantity, but not passed as one. `Kelvin t
 so the analyzer reads it as a claim by the author. At a call site, a raw `float` is more often a missing annotation, so
 `Accept(raw)` is [QNT003](diagnostics.md#qnt003).
 
-A known quantity cannot become unknown. `float x = pressure;` and `var x = pressure;` would drop the unit, so both are
-[QNT002](diagnostics.md#qnt002). Casts are transparent, so `float x = (float)pressure;` is also reported. Discards are
+A known quantity cannot become unknown. `float x = pressure;` would drop the unit, so it is
+[QNT002](diagnostics.md#qnt002). `var x = pressure;` keeps the unit. Casts are transparent, so `float x = (float)pressure;` is also reported. Discards are
 exempt.
 
 `*=` and `/=` compute the new dimension and compare it with the target. Only a dimensionless factor or a literal keeps

@@ -8,6 +8,8 @@ Do not edit released sections by hand pretty please.
 
 ### Breaking changes
 
+- A `var` local initialized from a dimensionless expression, such as `var r = a / b;`, is now dimensionless instead
+  of unknown. Passing it to a parameter with a dimension reports QNT003.
 - The result of `Exp`, `Log`, `Sin`, `Cos`, and the other transcendental functions is now dimensionless. Assigning it
   to a non-dimensionless quantity, such as `Kelvin t = MathF.Exp(raw);`, reports QNT002.
 - `Pow` with a non-constant exponent now reports QNT006 for a base or exponent with a dimension.
@@ -22,6 +24,9 @@ Do not edit released sections by hand pretty please.
 
 ### New features
 
+- A `var` local takes the quantity of its initializer, so `var x = pressure;` no longer reports QNT002. Later writes to
+  `x` are checked against that quantity. A literal or unknown initializer leaves the local unknown. `out var` takes the
+  quantity of the parameter.
 - Messages name the catalog aliases of a quantity, as in `'temperature' (Kelvin, Kelvin64)`. A message lists up to three
   aliases that match the dimension and kind. A quantity with no matching alias prints as before.
 - QNT001 to QNT004 add a second sentence when both quantities are known and their dimensions differ, such as
