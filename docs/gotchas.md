@@ -58,8 +58,11 @@ A skipped catalog line removes its alias. Every use of that alias then fails as 
 
 A `Pascal` parameter in a library is a plain `float` to its callers. The calling project's analyzer sees an
 unannotated parameter, which accepts anything. An alias-typed field fails the other way. Assigning a `Pascal` to a
-library's `Kelvin` field reports [QNT002](diagnostics.md#qnt002) against `unannotated scalar`. Put `[Quantity]` or
-`[ElementQuantity]` on public API.
+library's `Kelvin` field reports [QNT002](diagnostics.md#qnt002) against `unannotated scalar`.
+
+Public API therefore needs `[Quantity]` or `[ElementQuantity]`. The analyzer reports public and protected
+declarations that use an alias without one. That warning is [QNT009](diagnostics.md#qnt009), and its message names the
+attribute to add. An application that no other assembly references can turn the rule off.
 
 ## A hoisted vector constant is not a literal
 

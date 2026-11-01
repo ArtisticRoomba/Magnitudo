@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace Magnitudo.Analyzers;
 
 /// <summary>
-///     The descriptors for QNT000 to QNT008. Each new descriptor needs an entry in
+///     The descriptors for QNT000 to QNT009. Each new descriptor needs an entry in
 ///     <c>AnalyzerReleases.Unshipped.md</c>.
 /// </summary>
 /// <remarks>
@@ -84,5 +84,13 @@ internal static class Diagnostics
         "Cannot cast {0} to {1}{2}",
         Category,
         DiagnosticSeverity.Error,
+        true);
+
+    internal readonly static DiagnosticDescriptor PublicQuantityNeedsAttribute = new(
+        "QNT009",
+        "Public quantity needs an attribute",
+        "'{0}' has quantity {1} from an alias, which other assemblies cannot see. Add [{2}(\"{3}\")].",
+        Category,
+        DiagnosticSeverity.Warning,
         true);
 }

@@ -22,9 +22,15 @@ Do not edit released sections by hand pretty please.
 - Whole arrays and collections are now checked by element quantity. `Metre[] xs = pascals;` compiled before and now
   reports QNT002.
 - A cast to a catalog alias is now checked. `(Kelvin)pressure` compiled before and now reports QNT008.
+- The new warning QNT009 reports public API that uses an alias without `[Quantity]` or `[ElementQuantity]`. A project
+  that builds with `-warnaserror` and exposes alias-typed public API fails until it adds the attributes.
 
 ### New features
 
+- QNT009 warns about public and protected fields, properties, indexers, method returns, and parameters that name an
+  alias or a lane vector without an attribute. Other assemblies see only the erased primitive type. The message names
+  the attribute and the catalog ID to add. Turn the rule off with `.editorconfig` for an application.
+  A `Task<Alias>` or `ValueTask<Alias>` return needs `[return: Quantity]`, which describes the awaited value.
 - A cast to a catalog alias claims that quantity. `(Kelvin)raw` and `(Kelvin)293f` are known, so `SetTarget((Kelvin)raw)`
   no longer reports QNT003. A cast can attach a kind, as in `(NewtonMetre)(force * distance)`. Casting a known value of
   another quantity or kind reports the new error QNT008. Casts to `float`, `double`, and non-alias types stay

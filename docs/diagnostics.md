@@ -1,7 +1,8 @@
 # Diagnostics
 
-Magnitudo reports nine diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 and QNT008 are errors and
-are on by default. [QNT007](#qnt007) is a warning and is off by default.
+Magnitudo reports ten diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 and QNT008 are errors and
+are on by default. [QNT009](#qnt009) is a warning and is on by default. [QNT007](#qnt007) is a warning and is off by
+default.
 
 Each message prints a quantity as its exponent vector. The analyzer compares exponents, so the vector is what it
 computed. A known quantity is followed by the catalog aliases that match it, such as `'temperature' (Kelvin, Kelvin64)`.
@@ -24,6 +25,7 @@ get no sentence. See
 | [QNT006](#qnt006) | Argument must be dimensionless | A transcendental function such as `Math.Exp`, a `Pow` with a non-constant exponent or a non-fraction constant exponent, or a `Lerp` weight has a dimension. |
 | [QNT007](#qnt007) | Unchecked quantity | A known operand meets an unannotated one. Off by default. |
 | [QNT008](#qnt008) | Incompatible quantity cast | A cast to an alias changes the quantity of a known value. |
+| [QNT009](#qnt009) | Public quantity needs an attribute | Public API takes its quantity from an alias, which other assemblies cannot see. |
 
 The examples use this catalog:
 
@@ -341,6 +343,43 @@ Only a cast to an alias counts. A cast to `float` or `double` is transparent, so
 [QNT002](#qnt002). The `as` operator and pattern casts are not checked.
 
 The fix is to correct the value, or to convert it with a catalog conversion. Do not cast to change the unit.
+
+## QNT009
+
+`'{0}' has quantity {1} from an alias, which other assemblies cannot see. Add [{2}("{3}")].`
+
+An alias erases to its primitive type in the compiled assembly. Code that references the library sees `float`, so the
+analyzer cannot check calls into it. The attribute carries the quantity in metadata. The rule reports a declaration that
+other assemblies can see and that has no attribute. That means a public or protected member, a protected internal
+member, or a member of a public type. A `private protected` member does not count.
+
+```csharp
+public static void Set(Pascal pressure) { }
+// warning QNT009: 'pressure' has quantity 'length^-1 mass^1 time^-2' (Pascal) from an alias, which other assemblies
+// cannot see. Add [Quantity("pressure")].
+```
+
+A method that returns `Task<Alias>` or `ValueTask<Alias>` needs `[return: Quantity("id")]` too. The attribute
+describes the awaited value, which is the same quantity the analyzer reads for `await` inside the library.
+
+The rule covers fields, properties, indexers, method return types, and the parameters of methods, constructors,
+indexers, and delegates. It reports at the type in the declaration. A scalar alias, `Alias?`, and a lane vector such as
+`Vector<Pascal>` need `[Quantity]`. A collection of aliases, such as `Metre[]` or `List<Metre>`, needs
+`[ElementQuantity]`. A method return takes `[return: Quantity("pressure")]`. A generic type that holds no elements,
+such as `Func<Metre>` or `Lazy<Metre>`, is not reported, because the analyzer reads no quantity from it.
+
+The fix is to add the attribute that the message names.
+
+```csharp
+public static void Set([Quantity("pressure")] Pascal pressure) { }
+```
+
+The rule skips overrides and explicit interface implementations, because the base declaration holds the contract. It
+skips generated code. Events are not checked. The diagnostic
+carries the properties `Attribute`, `QuantityId`, and `Target` (`return`, `parameter`, or `member`) for a code fix.
+
+An application that no other assembly references has no consumers. Turn the rule off for it with
+`dotnet_diagnostic.QNT009.severity = none` in `.editorconfig`.
 
 ## Severity and suppression
 

@@ -10,7 +10,8 @@ namespace Magnitudo.Analyzers;
 
 /// <summary>
 ///     Reports QNT001 to QNT004 and QNT006 where two known quantities disagree or a known quantity loses its dimension.
-///     Reports the opt-in QNT007 where a known operand meets an unannotated one.
+///     Reports the opt-in QNT007 where a known operand meets an unannotated one. Reports QNT009 where public API
+///     takes its quantity from an alias alone.
 /// </summary>
 /// <remarks>
 ///     The analyzer does nothing when the compilation has no catalog quantities. It reads quantities from
@@ -30,7 +31,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             Diagnostics.IncompatibleReturn,
             Diagnostics.NonDimensionlessArgument,
             Diagnostics.UncheckedQuantity,
-            Diagnostics.IncompatibleCast);
+            Diagnostics.IncompatibleCast,
+            Diagnostics.PublicQuantityNeedsAttribute);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -66,6 +68,12 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeConditional, OperationKind.Conditional);
             startContext.RegisterOperationAction(analysis.AnalyzeCoalesce, OperationKind.Coalesce);
             startContext.RegisterOperationAction(analysis.AnalyzeSwitchExpression, OperationKind.SwitchExpression);
+            startContext.RegisterSymbolAction(
+                analysis.AnalyzeExposedSymbol,
+                SymbolKind.Field,
+                SymbolKind.Property,
+                SymbolKind.Method,
+                SymbolKind.NamedType);
         });
     }
 
@@ -636,6 +644,25 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                    named.AllInterfaces.Any(
                        @interface => @interface.OriginalDefinition.SpecialType ==
                                      SpecialType.System_Collections_Generic_IEnumerable_T);
+        }
+
+        /// <summary>
+        ///     Decides whether <c>[ElementQuantity]</c> means something on a declaration of this type: a collection, or
+        ///     an iterator interface such as <c>IEnumerator&lt;T&gt;</c> or <c>IAsyncEnumerable&lt;T&gt;</c>.
+        /// </summary>
+        /// <remarks>
+        ///     <c>Func&lt;Metre&gt;</c>, <c>Lazy&lt;Metre&gt;</c>, and <c>Task&lt;Metre&gt;</c> have a type argument but
+        ///     no elements, so the analyzer never reads an element quantity from them.
+        /// </remarks>
+        private static bool HoldsElements(ITypeSymbol? type)
+        {
+            if (IsCollectionType(type))
+                return true;
+
+            return UnwrapNullable(type) is INamedTypeSymbol { IsGenericType: true } named &&
+                   (named.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerator_T ||
+                    named.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.IAsyncEnumerable<T>"
+                        or "System.Collections.Generic.IAsyncEnumerator<T>");
         }
 
         private static ITypeSymbol? GetSymbolType(ISymbol symbol)
@@ -1464,6 +1491,150 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        /// <summary>
+        ///     Reports QNT009 for a field, property, method, constructor, indexer, or delegate whose declared type
+        ///     names an alias and whose API other assemblies can see.
+        /// </summary>
+        internal void AnalyzeExposedSymbol(SymbolAnalysisContext context)
+        {
+            switch (context.Symbol)
+            {
+                case IFieldSymbol field:
+                    if (IsExposed(field))
+                        ReportExposed(context, field, field.Name, "member", field.GetAttributes());
+
+                    break;
+                case IPropertySymbol property:
+                    if (!IsExposed(property) || property.IsOverride || !property.ExplicitInterfaceImplementations.IsEmpty)
+                        break;
+
+                    // A record's primary constructor parameter also declares a property. The parameter reports.
+                    if (!property.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is ParameterSyntax))
+                    {
+                        ReportExposed(
+                            context,
+                            property,
+                            property.IsIndexer ? "this[]" : property.Name,
+                            "member",
+                            property.GetAttributes());
+                    }
+
+                    if (property.IsIndexer)
+                        ReportParameters(context, property.Parameters);
+
+                    break;
+                case IMethodSymbol method:
+                    if (!IsExposed(method) || method.IsOverride || !method.ExplicitInterfaceImplementations.IsEmpty)
+                        break;
+
+                    if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.Constructor
+                        or MethodKind.UserDefinedOperator))
+                        break;
+
+                    if (method.MethodKind != MethodKind.Constructor)
+                    {
+                        ReportExposed(
+                            context,
+                            method,
+                            method.Name,
+                            "return",
+                            method.GetReturnTypeAttributes());
+                    }
+
+                    ReportParameters(context, method.Parameters);
+                    break;
+                case INamedTypeSymbol { TypeKind: TypeKind.Delegate, DelegateInvokeMethod: { } invoke } delegateType:
+                    if (IsExposed(delegateType))
+                        ReportParameters(context, invoke.Parameters);
+
+                    break;
+            }
+        }
+
+        private void ReportParameters(SymbolAnalysisContext context, ImmutableArray<IParameterSymbol> parameters)
+        {
+            foreach (var parameter in parameters)
+                ReportExposed(context, parameter, parameter.Name, "parameter", parameter.GetAttributes());
+        }
+
+        /// <summary>
+        ///     Returns <see langword="true" /> when code in another assembly can see the symbol, which needs the
+        ///     symbol and every containing type to be public or protected.
+        /// </summary>
+        /// <remarks>
+        ///     <c>private protected</c> is visible only to derived types of the same assembly, so it does not count.
+        /// </remarks>
+        private static bool IsExposed(ISymbol symbol)
+        {
+            for (var current = symbol; current is not null; current = current.ContainingType)
+            {
+                if (current.DeclaredAccessibility is not
+                    (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsTaskType(ITypeSymbol type)
+        {
+            return type is INamedTypeSymbol { Name: "Task" or "ValueTask", ContainingNamespace: { } ns } &&
+                   ns.ToDisplayString() == "System.Threading.Tasks";
+        }
+
+        private void ReportExposed(
+            SymbolAnalysisContext context, ISymbol symbol, string name, string target,
+            ImmutableArray<AttributeData> attributes)
+        {
+            TypeSyntax? typeSyntax = null;
+            foreach (var reference in symbol.DeclaringSyntaxReferences)
+            {
+                if (!_compilation.ContainsSyntaxTree(reference.SyntaxTree))
+                    continue;
+
+                typeSyntax = GetDeclaredType(reference.GetSyntax(context.CancellationToken));
+                if (typeSyntax is not null)
+                    break;
+            }
+
+            if (typeSyntax is null)
+                return;
+
+            // A scalar alias or a lane vector needs [Quantity]. A collection of aliases needs [ElementQuantity].
+            // `Task<Metre>` reads the alias in the type argument. Its `[return: Quantity]` describes the awaited value.
+            var awaits = symbol is IMethodSymbol { ReturnType: { } returnType } && IsTaskType(returnType);
+            var quantity = GetSyntaxQuantity(symbol, awaits);
+            var attributeName = "Quantity";
+            if (!quantity.IsKnown &&
+                HoldsElements(symbol is IMethodSymbol method ? method.ReturnType : GetSymbolType(symbol)))
+            {
+                quantity = GetSyntaxQuantity(symbol, true);
+                attributeName = "ElementQuantity";
+            }
+
+            if (!quantity.IsKnown || quantity.Id is not { } id)
+                return;
+
+            var attributeType = "Magnitudo." + attributeName + "Attribute";
+            if (attributes.Any(attribute => attribute.AttributeClass?.ToDisplayString() == attributeType))
+                return;
+
+            var properties = ImmutableDictionary<string, string?>.Empty
+                .Add("Attribute", attributeName)
+                .Add("QuantityId", id)
+                .Add("Target", target);
+
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.PublicQuantityNeedsAttribute,
+                    typeSyntax.GetLocation(),
+                    properties,
+                    name,
+                    Text(quantity),
+                    attributeName,
+                    id));
+        }
+
         private static bool IsVarType(TypeSyntax? type)
         {
             return StripNullableAndRef(type) is IdentifierNameSyntax { IsVar: true };
@@ -2037,8 +2208,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
     private readonly struct QuantityValue
     {
         private QuantityValue(
-            DimensionVector? dimensions, bool isLiteralScalar = false, string? kind = null, bool isAffine = false)
+            DimensionVector? dimensions, bool isLiteralScalar = false, string? kind = null, bool isAffine = false,
+            string? id = null)
         {
+            Id = dimensions is null ? null : id;
             Dimensions = dimensions;
             IsLiteralScalar = dimensions is null && isLiteralScalar;
             Kind = dimensions is null ? null : kind;
@@ -2062,9 +2235,15 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         /// </summary>
         internal bool IsAffine { get; }
 
+        /// <summary>
+        ///     The catalog ID of the quantity line this value came from, or <see langword="null" /> for a computed
+        ///     value.
+        /// </summary>
+        internal string? Id { get; }
+
         internal static QuantityValue From(QuantityDefinition definition)
         {
-            return new QuantityValue(definition.Dimensions, false, definition.Kind, definition.IsAffine);
+            return new QuantityValue(definition.Dimensions, false, definition.Kind, definition.IsAffine, definition.Id);
         }
 
         /// <summary>

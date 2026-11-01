@@ -5468,6 +5468,258 @@ public sealed class DimensionalAnalysisAnalyzerTests
                 new[] { "QNT007 raw", "QNT007 raw", "QNT007 raw", "QNT007 v", "QNT007 v" }));
     }
 
+    [Test]
+    public async Task PublicParameterWithAliasNeedsQuantity()
+    {
+        const string source = """
+                              public static class Physics
+                              {
+                                  public static void Set(Pascal pressure) { }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single(item => item.Id == "QNT009");
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                diagnostic.GetMessage(),
+                Is.EqualTo(
+                    "'pressure' has quantity 'length^-1 mass^1 time^-2' (Pascal) from an alias, which other assemblies cannot see. Add [Quantity(\"pressure\")]."));
+
+            Assert.That(diagnostic.Severity, Is.EqualTo(DiagnosticSeverity.Warning));
+            Assert.That(SpanText(diagnostic), Is.EqualTo("Pascal"));
+        });
+    }
+
+    [Test]
+    public async Task PublicReturnWithAliasNeedsQuantityAndAttributeSilencesIt()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class Physics
+                              {
+                                  public static Pascal Reported() => 0f;
+
+                                  [return: Quantity("pressure")]
+                                  public static Pascal Annotated() => 0f;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single(item => item.Id == "QNT009");
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.GetMessage(), Does.StartWith("'Reported' has quantity"));
+            Assert.That(diagnostic.Properties["Target"], Is.EqualTo("return"));
+        });
+    }
+
+    [Test]
+    public async Task PublicPropertyAndFieldWithAliasNeedQuantity()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public sealed class Gauge
+                              {
+                                  public Pascal Reading { get; set; }
+                                  public Kelvin? Ambient;
+                                  [Quantity("pressure")] public Pascal Annotated { get; set; }
+                                  [Quantity("temperature")] public Kelvin AnnotatedField;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Where(item => item.Id == "QNT009").Select(item => SpanText(item)),
+            Is.EquivalentTo(new[] { "Pascal", "Kelvin?" }));
+    }
+
+    [Test]
+    public async Task PublicCollectionOfAliasesNeedsElementQuantity()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+                              using Magnitudo;
+
+                              public sealed class Path
+                              {
+                                  public Metre[] Points { get; set; } = [];
+                                  public List<Metre> List { get; set; } = new();
+                                  [ElementQuantity("length")] public Metre[] Annotated { get; set; } = [];
+                                  [Quantity("length")] public Metre[] WrongAttribute { get; set; } = [];
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var reported = diagnostics.Where(item => item.Id == "QNT009").ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(reported.Select(item => item.GetMessage().Split('\'')[1]), Is.EquivalentTo(new[] { "Points", "List", "WrongAttribute" }));
+            Assert.That(reported.Select(item => item.Properties["Attribute"]), Is.All.EqualTo("ElementQuantity"));
+        });
+    }
+
+    [Test]
+    public async Task PublicGenericWithoutElementsNeedsNoElementQuantity()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              public static class Physics
+                              {
+                                  public static void Take(Func<Metre> f, Lazy<Metre> lazy) { }
+                                  public static IEnumerator<Metre> Walk() { yield break; }
+                                  public static async IAsyncEnumerable<Metre> Stream() { await System.Threading.Tasks.Task.Yield(); yield break; }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var reported = diagnostics.Where(item => item.Id == "QNT009").ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(reported.Select(item => item.GetMessage().Split('\'')[1]), Is.EquivalentTo(new[] { "Walk", "Stream" }));
+            Assert.That(reported.Select(item => item.Properties["Attribute"]), Is.All.EqualTo("ElementQuantity"));
+        });
+    }
+
+    [Test]
+    public async Task PublicLaneVectorParameterNeedsQuantity()
+    {
+        const string source = """
+                              using System.Numerics;
+
+                              public static class Physics
+                              {
+                                  public static void Set(Vector<Pascal> pressures) { }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single(item => item.Id == "QNT009");
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Properties["Attribute"], Is.EqualTo("Quantity"));
+            Assert.That(diagnostic.Properties["QuantityId"], Is.EqualTo("pressure"));
+            Assert.That(diagnostic.Properties["Target"], Is.EqualTo("parameter"));
+        });
+    }
+
+    [Test]
+    public async Task ConstructorIndexerAndDelegateParametersAreReported()
+    {
+        const string source = """
+                              public sealed class Gauge
+                              {
+                                  public Gauge(Kelvin start) { }
+                                  public float this[Metre index] => 0f;
+                                  public Metre this[int index, int other] => 0f;
+                              }
+
+                              public delegate void Handler(Second elapsed);
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Where(item => item.Id == "QNT009").Select(item => SpanText(item)),
+            Is.EquivalentTo(new[] { "Kelvin", "Metre", "Metre", "Second" }));
+    }
+
+    [Test]
+    public async Task InternalTypesAndPrivateMembersAreNotReportedForPublicAlias()
+    {
+        const string source = """
+                              internal sealed class Hidden
+                              {
+                                  public Pascal Reading { get; set; }
+                                  public void Set(Pascal pressure) { }
+                              }
+
+                              public sealed class Visible
+                              {
+                                  private Pascal _reading;
+                                  internal Pascal Reading { get; set; }
+                                  private protected Pascal Shared;
+                                  private void Set(Pascal pressure) { }
+                                  internal void Reset(Kelvin t) { }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task ProtectedMembersAreReportedAndMembersOfInternalNestedTypesAreNot()
+    {
+        const string source = """
+                              public class Outer
+                              {
+                                  protected Pascal Reading;
+                                  protected internal Pascal Other;
+
+                                  internal class Nested
+                                  {
+                                      public Pascal Hidden;
+                                  }
+
+                                  public class Open
+                                  {
+                                      public Pascal Visible;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => item.GetMessage().Split('\'')[1]),
+            Is.EquivalentTo(new[] { "Reading", "Other", "Visible" }));
+    }
+
+    [Test]
+    public async Task OverridesAndExplicitInterfaceImplementationsAreNotReported()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public interface IGauge
+                              {
+                                  [return: Quantity("pressure")]
+                                  float Read([Quantity("temperature")] float t);
+                              }
+
+                              public abstract class Base
+                              {
+                                  [Quantity("pressure")] public abstract float Value { get; }
+                                  [return: Quantity("pressure")]
+                                  public abstract float Read([Quantity("temperature")] float t);
+                              }
+
+                              public sealed class Derived : Base, IGauge
+                              {
+                                  public override Pascal Value => 0f;
+                                  public override Pascal Read(Kelvin t) => 0f;
+                                  Pascal IGauge.Read(Kelvin t) => 0f;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Where(item => item.Id == "QNT009"), Is.Empty);
+    }
+
     private static Task<ImmutableArray<Diagnostic>> Analyze(
         string source, string catalog,
         params MetadataReference[] references)
@@ -5985,6 +6237,35 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(diagnostic => diagnostic.Id),
             Is.EquivalentTo(new[] { "QNT004", "QNT001", "QNT001", "QNT003" }));
+    }
+
+    [Test]
+    public async Task PublicAsyncMethodReturningAnAliasNeedsReturnQuantity()
+    {
+        const string source = """
+                              using System.Threading.Tasks;
+                              using Magnitudo;
+
+                              public static class Physics
+                              {
+                                  public static Task<Pascal> Task1() => Task.FromResult<Pascal>(1f);
+                                  public static ValueTask<Pascal> Task2() => new(1f);
+                                  [return: Quantity("pressure")]
+                                  public static Task<Pascal> Task3() => Task.FromResult<Pascal>(1f);
+                                  public static Task Plain() => Task.CompletedTask;
+                                  public static Task<float> Raw() => Task.FromResult(1f);
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var reported = diagnostics.Where(item => item.Id == "QNT009").ToArray();
+        Assert.That(reported.Select(item => SpanText(item)), Is.EquivalentTo(new[] { "Task<Pascal>", "ValueTask<Pascal>" }));
+        Assert.That(
+            reported.Single(item => SpanText(item) == "Task<Pascal>").GetMessage(),
+            Is.EqualTo(
+                "'Task1' has quantity 'length^-1 mass^1 time^-2' (Pascal) from an alias, which other assemblies cannot see. Add [Quantity(\"pressure\")]."));
+        Assert.That(reported[0].Properties["Target"], Is.EqualTo("return"));
     }
 
     [Test]
