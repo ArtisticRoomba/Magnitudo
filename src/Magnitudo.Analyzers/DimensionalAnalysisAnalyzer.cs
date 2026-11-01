@@ -29,7 +29,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             Diagnostics.IncompatibleArgument,
             Diagnostics.IncompatibleReturn,
             Diagnostics.NonDimensionlessArgument,
-            Diagnostics.UncheckedQuantity);
+            Diagnostics.UncheckedQuantity,
+            Diagnostics.IncompatibleCast);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -61,6 +62,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeArgument, OperationKind.Argument);
             startContext.RegisterOperationAction(analysis.AnalyzeReturn, OperationKind.Return);
             startContext.RegisterOperationAction(analysis.AnalyzeInvocation, OperationKind.Invocation);
+            startContext.RegisterOperationAction(analysis.AnalyzeCast, OperationKind.Conversion);
             startContext.RegisterOperationAction(analysis.AnalyzeConditional, OperationKind.Conditional);
             startContext.RegisterOperationAction(analysis.AnalyzeCoalesce, OperationKind.Coalesce);
             startContext.RegisterOperationAction(analysis.AnalyzeSwitchExpression, OperationKind.SwitchExpression);
@@ -274,6 +276,56 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Text(first),
                     Text(second),
                     Difference(first, second, OperandFactor)));
+        }
+
+        /// <summary>
+        ///     Reports QNT008 when a cast to a catalog alias changes the quantity of a known operand.
+        /// </summary>
+        /// <remarks>
+        ///     An unknown or literal operand is not an error. The cast claims the alias quantity for it.
+        /// </remarks>
+        internal void AnalyzeCast(OperationAnalysisContext context)
+        {
+            var operation = (IConversionOperation)context.Operation;
+            var target = GetCastTarget(operation);
+            if (!target.IsKnown)
+                return;
+
+            var value = Infer(operation.Operand);
+            if (!AreIncompatible(target, value))
+                return;
+
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.IncompatibleCast,
+                    operation.Syntax.GetLocation(),
+                    Text(value),
+                    Text(target),
+                    Difference(target, value, ValueFactor)));
+        }
+
+        /// <summary>
+        ///     Returns the quantity of the alias that an explicit cast names, or <see cref="QuantityValue.Unknown" />.
+        /// </summary>
+        /// <remarks>
+        ///     The alias is erased in the symbol model, so this reads the written type of the cast. An implicit
+        ///     conversion shares the syntax node of its operand and must not count, so only an explicit one does.
+        ///     <c>Kelvin?</c> has the quantity of <c>Kelvin</c>.
+        /// </remarks>
+        private QuantityValue GetCastTarget(IConversionOperation operation)
+        {
+            if (operation.IsImplicit || operation.Syntax is not CastExpressionSyntax cast)
+                return QuantityValue.Unknown;
+
+            var type = StripNullableAndRef(cast.Type);
+            if (type is null || !_compilation.ContainsSyntaxTree(type.SyntaxTree))
+                return QuantityValue.Unknown;
+
+            var semanticModel = _semanticModels.GetOrAdd(type.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+            var alias = semanticModel.GetAliasInfo(type);
+            return alias is not null && _catalog.TryGetAlias(alias.Name, out var definition)
+                ? QuantityValue.From(definition)
+                : QuantityValue.Unknown;
         }
 
         private static bool IsThrow(IOperation? operation)
@@ -891,7 +943,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             switch (operation)
             {
                 case IConversionOperation conversion:
-                    return Infer(conversion.Operand);
+                    return GetCastTarget(conversion) is { IsKnown: true } claimed
+                        ? claimed
+                        : Infer(conversion.Operand);
                 case IParenthesizedOperation parenthesized:
                     return Infer(parenthesized.Operand);
                 case IUnaryOperation unary when unary.OperatorKind is UnaryOperatorKind.Plus or UnaryOperatorKind.Minus:

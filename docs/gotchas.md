@@ -36,8 +36,9 @@ and compare them term by term with the formula.
 ## Raw values assign freely but do not pass
 
 `Kelvin t = raw;` is accepted. `SetTarget(raw)` with a `Kelvin` parameter is [QNT003](diagnostics.md#qnt003). The
-assignment states the unit on purpose. The call site more likely forgot an annotation. To pass a raw value, give it a
-unit in a typed local first.
+assignment states the unit on purpose. The call site more likely forgot an annotation. To pass a raw value, cast it to
+the alias: `SetTarget((Kelvin)raw)`. The cast is the claim. Casting a value that already has a quantity, such as
+`(Kelvin)pressure`, is [QNT008](diagnostics.md#qnt008).
 
 ## Conversions are affine
 

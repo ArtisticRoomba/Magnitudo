@@ -21,9 +21,14 @@ Do not edit released sections by hand pretty please.
   `Metre m = flag ? length : time;` compiled before.
 - Whole arrays and collections are now checked by element quantity. `Metre[] xs = pascals;` compiled before and now
   reports QNT002.
+- A cast to a catalog alias is now checked. `(Kelvin)pressure` compiled before and now reports QNT008.
 
 ### New features
 
+- A cast to a catalog alias claims that quantity. `(Kelvin)raw` and `(Kelvin)293f` are known, so `SetTarget((Kelvin)raw)`
+  no longer reports QNT003. A cast can attach a kind, as in `(NewtonMetre)(force * distance)`. Casting a known value of
+  another quantity or kind reports the new error QNT008. Casts to `float`, `double`, and non-alias types stay
+  transparent.
 - A `var` local takes the quantity of its initializer, so `var x = pressure;` no longer reports QNT002. Later writes to
   `x` are checked against that quantity. A literal or unknown initializer leaves the local unknown. `out var` takes the
   quantity of the parameter.

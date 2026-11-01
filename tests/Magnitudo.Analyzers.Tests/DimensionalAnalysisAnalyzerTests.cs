@@ -5642,6 +5642,133 @@ public sealed class DimensionalAnalysisAnalyzerTests
         return diagnostics.Select(diagnostic => diagnostic.GetMessage()).ToArray();
     }
 
+    private static async Task<string[]> Ids(string members, string catalog = Catalog)
+    {
+        string source = $$"""
+                          internal static class Physics
+                          {
+                              {{members}}
+                          }
+                          """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, catalog);
+        return diagnostics.Select(diagnostic => diagnostic.Id).ToArray();
+    }
+
+    [Test]
+    public async Task CastToAliasLetsRawValuePassAsArgument()
+    {
+        string[] ids = await Ids("""
+                                 internal static void Accept(Kelvin t) { }
+                                 internal static void Run(float raw) { Accept((Kelvin)raw); Accept(raw); }
+                                 """);
+
+        Assert.That(ids, Is.EqualTo(new[] { "QNT003" }));
+    }
+
+    [Test]
+    public async Task CastOfLiteralIsKnown()
+    {
+        string[] ids = await Ids("""
+                                 internal static void Run()
+                                 {
+                                     Metre m = (Kelvin)293f;
+                                     Ratio r = (Ratio)0.5f;
+                                     Kelvin t = (Kelvin)293f;
+                                 }
+                                 """);
+
+        Assert.That(ids, Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task CastOfKnownValueWithOtherDimensionIsQnt008()
+    {
+        string[] messages = await Messages(
+            "internal static void Run(Pascal pressure) { Kelvin t = (Kelvin)pressure; }",
+            Catalog);
+
+        Assert.That(
+            messages,
+            Is.EqualTo(new[]
+            {
+                "Cannot cast 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin). " +
+                "The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'."
+            }));
+    }
+
+    [Test]
+    public async Task CastOfSameQuantityPasses()
+    {
+        string[] ids = await Ids("internal static void Run(Kelvin temperature) { Kelvin t = (Kelvin)temperature; }");
+
+        Assert.That(ids, Is.Empty);
+    }
+
+    [Test]
+    public async Task CastToFloatStaysTransparent()
+    {
+        string[] ids = await Ids("internal static void Run(Pascal pressure) { float x = (float)pressure; }");
+
+        Assert.That(ids, Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task CastToNullableAliasClaimsTheQuantity()
+    {
+        string[] ids = await Ids("""
+                                 internal static void Accept(Kelvin? t) { }
+                                 internal static void Run(float raw, Pascal pressure)
+                                 {
+                                     Accept((Kelvin?)raw);
+                                     Kelvin? bad = (Kelvin?)pressure;
+                                 }
+                                 """);
+
+        Assert.That(ids, Is.EqualTo(new[] { "QNT008" }));
+    }
+
+    [Test]
+    public async Task CastCanAttachAKind()
+    {
+        string[] ids = await Ids(
+            """
+            internal static void Run(Newton force, Metre distance)
+            {
+                var t = (NewtonMetre)(force * distance);
+                Joule bad = t;
+                Joule e = force * distance;
+            }
+            """,
+            KindCatalog);
+
+        Assert.That(ids, Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task CastToAnotherKindIsQnt008()
+    {
+        string[] messages = await Messages(
+            "internal static void Run(Joule energy) { _ = (NewtonMetre)energy; }",
+            KindCatalog);
+
+        Assert.That(messages.Single(), Does.StartWith("Cannot cast "));
+        Assert.That(messages.Single(), Does.Not.Contain("extra factor"));
+    }
+
+    [Test]
+    public async Task CastInsideExpressionHasTheAliasQuantity()
+    {
+        string[] ids = await Ids("""
+                                 internal static void Run(Metre length, float raw)
+                                 {
+                                     Metre bad = length / (Second)raw;
+                                 }
+                                 """);
+
+        Assert.That(ids, Is.EqualTo(new[] { "QNT002" }));
+    }
+
     [Test]
     public async Task MessageNamesTheOnlyMatchingAlias()
     {

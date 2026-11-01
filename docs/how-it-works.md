@@ -111,7 +111,8 @@ $$
 | `a * b`, `a / b` | Exponents added or subtracted | None |
 | `a + b`, `a - b` | The common dimension | [QNT001](diagnostics.md#qnt001) if they differ |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Not a quantity | QNT001 if they differ |
-| `-a`, `+a`, `(a)`, casts | The operand's quantity | None |
+| `-a`, `+a`, `(a)`, casts to `float`, `double`, or a non-alias type | The operand's quantity | None |
+| `(Kelvin)a`, a cast to a catalog alias | The alias's quantity | [QNT008](diagnostics.md#qnt008) if `a` is known and differs |
 | `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown | QNT001 if both branches are known and differ |
 | `x switch { ... }` | The common dimension of the arms, otherwise unknown | QNT001 if two known arms differ. Arms that throw are skipped. |
 | `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double` | The common dimension | [QNT003](diagnostics.md#qnt003) if arguments differ |
@@ -189,10 +190,15 @@ Unknown values matter at declarations. The rules differ by position on purpose.
 
 An unknown value can be assigned to a quantity, but not passed as one. `Kelvin t = raw;` is how raw data gets its unit,
 so the analyzer reads it as a claim by the author. At a call site, a raw `float` is more often a missing annotation, so
-`Accept(raw)` is [QNT003](diagnostics.md#qnt003).
+`Accept(raw)` is [QNT003](diagnostics.md#qnt003). A cast states the claim at the call site, so `Accept((Kelvin)raw)` passes.
+
+A cast to an alias is a claim. It gives an unknown value or a literal the alias's quantity. A known value must already have
+the same dimension and a compatible kind, or the cast is [QNT008](diagnostics.md#qnt008). The cast can add a kind to a
+kindless value, as in `(NewtonMetre)(force * distance)`. Because the alias is erased, the analyzer reads the type as written in the
+cast.
 
 A known quantity cannot become unknown. `float x = pressure;` would drop the unit, so it is
-[QNT002](diagnostics.md#qnt002). `var x = pressure;` keeps the unit. Casts are transparent, so `float x = (float)pressure;` is also reported. Discards are
+[QNT002](diagnostics.md#qnt002). `var x = pressure;` keeps the unit. A cast to `float` or `double` is transparent, so `float x = (float)pressure;` is also reported. Discards are
 exempt.
 
 `*=` and `/=` compute the new dimension and compare it with the target. Only a dimensionless factor or a literal keeps
@@ -245,7 +251,7 @@ A load takes the element quantity of its source. These forms keep it:
   The analyzer follows `MemoryMarshal.GetArrayDataReference`, `MemoryMarshal.GetReference`, and `Unsafe.Add`.
 - `MemoryMarshal.Cast<Pascal, Vector<Pascal>>(values)[i]`.
 
-The alias in `new Vector<Pascal>(values)` has no effect, like the alias in a cast. The quantity comes from `values`.
+The alias in `new Vector<Pascal>(values)` has no effect. The quantity comes from `values`.
 
 A store assigns each lane to an element. `p.CopyTo(destination)`, `Vector.StoreUnsafe(p, ref destination[i])`, and the
 other stores follow the assignment rules. A `Kelvin[]` destination for a pressure vector is QNT002. So is a plain

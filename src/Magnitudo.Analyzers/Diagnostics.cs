@@ -3,11 +3,11 @@ using Microsoft.CodeAnalysis;
 namespace Magnitudo.Analyzers;
 
 /// <summary>
-///     The descriptors for QNT000 to QNT007. Each new descriptor needs an entry in
+///     The descriptors for QNT000 to QNT008. Each new descriptor needs an entry in
 ///     <c>AnalyzerReleases.Unshipped.md</c>.
 /// </summary>
 /// <remarks>
-///     A quantity argument arrives already quoted, with its catalog aliases. The last argument of QNT001 to QNT004 is
+///     A quantity argument arrives already quoted, with its catalog aliases. The last argument of QNT001 to QNT004 and of QNT008 is
 ///     empty, or it is a period followed by a sentence that names the dimension factor.
 /// </remarks>
 internal static class Diagnostics
@@ -77,4 +77,12 @@ internal static class Diagnostics
         Category,
         DiagnosticSeverity.Warning,
         false);
+
+    internal readonly static DiagnosticDescriptor IncompatibleCast = new(
+        "QNT008",
+        "Incompatible quantity cast",
+        "Cannot cast {0} to {1}{2}",
+        Category,
+        DiagnosticSeverity.Error,
+        true);
 }

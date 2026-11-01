@@ -1,14 +1,14 @@
 # Diagnostics
 
-Magnitudo reports eight diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 are errors and are on by
-default. [QNT007](#qnt007) is a warning and is off by default.
+Magnitudo reports nine diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 and QNT008 are errors and
+are on by default. [QNT007](#qnt007) is a warning and is off by default.
 
 Each message prints a quantity as its exponent vector. The analyzer compares exponents, so the vector is what it
 computed. A known quantity is followed by the catalog aliases that match it, such as `'temperature' (Kelvin, Kelvin64)`.
 A message lists at most three aliases and then `...`. A literal, an unknown value, and a quantity that no alias matches
 have no list.
 
-QNT001 to QNT004 add a second sentence when both quantities are known and their dimensions differ. The sentence gives
+QNT001 to QNT004 and QNT008 add a second sentence when both quantities are known and their dimensions differ. The sentence gives
 the factor between them, so a reader sees which dimension is missing or extra. Equal dimensions with different kinds
 get no sentence. See
 [Messages show both exponents and alias names](gotchas.md#messages-show-both-exponents-and-alias-names).
@@ -23,6 +23,7 @@ get no sentence. See
 | [QNT005](#qnt005) | Invalid conversion class | A `[UnitConversions]` class is not static partial, or is generic or nested. |
 | [QNT006](#qnt006) | Argument must be dimensionless | A transcendental function such as `Math.Exp`, a `Pow` with a non-constant exponent or a non-fraction constant exponent, or a `Lerp` weight has a dimension. |
 | [QNT007](#qnt007) | Unchecked quantity | A known operand meets an unannotated one. Off by default. |
+| [QNT008](#qnt008) | Incompatible quantity cast | A cast to an alias changes the quantity of a known value. |
 
 The examples use this catalog:
 
@@ -168,7 +169,7 @@ SetTarget(raw);
 
 An unannotated argument fails here even though assignment accepts it.
 [How Magnitudo works](how-it-works.md#what-each-position-accepts) gives the reason. Annotate `raw` at its source, or
-write `Kelvin t = raw;` before the call. Literals such as `SetTarget(0f)` pass.
+cast it at the call, as in `SetTarget((Kelvin)raw)`. Literals such as `SetTarget(0f)` pass.
 
 A collection argument compares element quantities. Passing a `Pascal[]` to a `Metre[]` or `ReadOnlySpan<Metre>`
 parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values'
@@ -316,6 +317,30 @@ project that adopts quantities step by step reports many warnings. Turn the rule
 [*.cs]
 dotnet_diagnostic.QNT007.severity = warning
 ```
+
+## QNT008
+
+`Cannot cast {0} to {1}`
+
+A cast to a catalog alias claims that quantity for the value. The claim is accepted for an unknown value, a literal, or
+a known value with the same dimension and a compatible kind. The analyzer reports a known value that differs. The
+message ends with the same factor sentence as QNT002.
+
+```csharp
+Kelvin t = (Kelvin)pressure;
+// error QNT008: Cannot cast 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin).
+// The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'.
+```
+
+The cast gives the alias's quantity to the expression even after the error, so one mistake reports once. These forms
+pass: `(Kelvin)raw`, `(Kelvin)293f`, `(Kelvin?)raw`, and `(Kelvin)temperature`. A cast can also attach a kind to a
+kindless value, as in `(NewtonMetre)(force * distance)`. A cast to a kinded alias of another kind, such as
+`(NewtonMetre)energy`, is QNT008.
+
+Only a cast to an alias counts. A cast to `float` or `double` is transparent, so `float x = (float)pressure;` is still
+[QNT002](#qnt002). The `as` operator and pattern casts are not checked.
+
+The fix is to correct the value, or to convert it with a catalog conversion. Do not cast to change the unit.
 
 ## Severity and suppression
 

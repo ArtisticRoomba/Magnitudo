@@ -97,7 +97,8 @@ NewtonMetre t = force * distance;    // passes
 A value with no kind is compatible with every kind, so `force * distance` can be a torque or an energy. Most values
 have no kind, because a product or a quotient drops it. These operations keep it:
 
-- Unary `+` and `-`, casts, and parentheses.
+- Unary `+` and `-`, casts to `float`, `double`, or a non-alias type, and parentheses. A cast to an alias takes the
+  alias's kind.
 - `Abs`, `Min`, `Max`, `Clamp`, and the other helpers that return one of their arguments.
 - `+` and `-` of two values with the same kind.
 - A product or quotient with a literal or a dimensionless value that has no kind, so `2f * torque` is a torque.
