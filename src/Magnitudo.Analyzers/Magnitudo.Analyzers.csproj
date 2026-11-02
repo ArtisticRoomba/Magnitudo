@@ -30,7 +30,16 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- The code fixes live in their own assembly, because an analyzer assembly must not reference Workspaces (RS1038). -->
+        <ProjectReference Include="..\Magnitudo.CodeFixes\Magnitudo.CodeFixes.csproj" ReferenceOutputAssembly="false"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <None Include="$(OutputPath)$(AssemblyName).dll"
+              Pack="true"
+              PackagePath="analyzers/dotnet/cs"
+              Visible="false"/>
+        <None Include="..\Magnitudo.CodeFixes\bin\$(Configuration)\$(TargetFramework)\Magnitudo.CodeFixes.dll"
               Pack="true"
               PackagePath="analyzers/dotnet/cs"
               Visible="false"/>

@@ -111,13 +111,13 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 aliases.Add(definition.Alias);
             }
 
-            _aliasesByKind = byKind.ToDictionary(pair => pair.Key, pair => FormatAliases(pair.Value));
-            _aliasesByDimension = byDimension.ToDictionary(pair => pair.Key, pair => FormatAliases(pair.Value));
+            _aliasesByKind = byKind;
+            _aliasesByDimension = byDimension;
         }
 
-        // Each value is the alias list as it appears in a message, such as "Kelvin, Kelvin64".
-        private readonly Dictionary<(DimensionVector, string?), string> _aliasesByKind;
-        private readonly Dictionary<DimensionVector, string> _aliasesByDimension;
+        // Each value lists the catalog aliases in catalog order. A message shortens the list, a code fix does not.
+        private readonly Dictionary<(DimensionVector, string?), List<string>> _aliasesByKind;
+        private readonly Dictionary<DimensionVector, List<string>> _aliasesByDimension;
 
         private static string FormatAliases(List<string> aliases)
         {
@@ -153,11 +153,41 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (!quantity.IsKnown)
                 return quoted;
 
+            var aliases = GetAliases(quantity);
+            return aliases is null ? quoted : quoted + " (" + FormatAliases(aliases) + ")";
+        }
+
+        /// <summary>
+        ///     Returns the catalog aliases that match a quantity, or <see langword="null" /> when none match.
+        /// </summary>
+        /// <remarks>
+        ///     The matching rule is the one in <see cref="Text" />: same dimension and kind, with a kindless value
+        ///     falling back to the aliases of any kind.
+        /// </remarks>
+        private List<string>? GetAliases(QuantityValue quantity)
+        {
+            if (!quantity.IsKnown)
+                return null;
+
             if (!_aliasesByKind.TryGetValue((quantity.Dimensions!, quantity.Kind), out var aliases) &&
                 (quantity.Kind is not null || !_aliasesByDimension.TryGetValue(quantity.Dimensions!, out aliases)))
-                return quoted;
+                return null;
 
-            return quoted + " (" + aliases + ")";
+            return aliases;
+        }
+
+        /// <summary>
+        ///     Builds the diagnostic properties that carry the matching aliases of a quantity to a code fix.
+        /// </summary>
+        /// <param name="key">The property name, such as <c>ValueAliases</c>.</param>
+        /// <param name="quantity">The quantity whose aliases to list.</param>
+        /// <returns>The properties, or <see langword="null" /> when no alias matches.</returns>
+        private ImmutableDictionary<string, string?>? AliasProperties(string key, QuantityValue quantity)
+        {
+            var aliases = GetAliases(quantity);
+            return aliases is null
+                ? null
+                : ImmutableDictionary<string, string?>.Empty.Add(key, string.Join(",", aliases));
         }
 
         /// <summary>
@@ -181,6 +211,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 template,
                 right.Dimensions!.Divide(left.Dimensions!));
         }
+
+        // A code fix reads this property and offers nothing, because it cannot retype a collection from one alias.
+        private readonly static ImmutableDictionary<string, string?> CollectionProperties =
+            ImmutableDictionary<string, string?>.Empty.Add("Collection", "true");
 
         private const string ValueFactor = "The value has an extra factor of '{0}'.";
         private const string OperandFactor = "The right operand differs by a factor of '{0}'.";
@@ -525,6 +559,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Diagnostic.Create(
                         Diagnostics.IncompatibleAssignment,
                         initializer.Syntax.GetLocation(),
+                        AliasProperties("ValueAliases", value),
                         Text(value),
                         Text(target),
                         Difference(target, value, ValueFactor)));
@@ -597,6 +632,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             Diagnostic.Create(
                                 Diagnostics.IncompatibleArgument,
                                 operation.Value.Syntax.GetLocation(),
+                                actual.IsKnown ? null : AliasProperties("ParameterAliases", declared),
                                 Text(actual),
                                 operation.Parameter.Name,
                                 Text(declared),
@@ -699,6 +735,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 Diagnostic.Create(
                     Diagnostics.IncompatibleAssignment,
                     location,
+                    CollectionProperties,
                     ElementsText(value),
                     ElementsText(target),
                     Difference(target, value, ValueFactor)));
@@ -756,6 +793,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         Diagnostic.Create(
                             Diagnostics.IncompatibleReturn,
                             operation.ReturnedValue.Syntax.GetLocation(),
+                            CollectionProperties,
                             ElementsText(actualElements),
                             ElementsText(expectedElements),
                             Difference(expectedElements, actualElements, ValueFactor)));
@@ -778,6 +816,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Diagnostic.Create(
                         Diagnostics.IncompatibleReturn,
                         operation.ReturnedValue.Syntax.GetLocation(),
+                        AliasProperties("ValueAliases", actual),
                         Text(actual),
                         Text(expected),
                         Difference(expected, actual, ValueFactor)));
@@ -949,6 +988,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Diagnostic.Create(
                         Diagnostics.IncompatibleAssignment,
                         location,
+                        AliasProperties("ValueAliases", value),
                         Text(value),
                         Text(target),
                         Difference(target, value, ValueFactor)));

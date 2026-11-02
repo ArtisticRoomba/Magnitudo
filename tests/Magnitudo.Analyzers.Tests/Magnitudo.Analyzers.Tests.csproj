@@ -13,6 +13,7 @@
 
     <ItemGroup>
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0"/>
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.0.0"/>
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1"/>
         <PackageReference Include="NUnit" Version="4.2.2"/>
         <PackageReference Include="NUnit3TestAdapter" Version="4.6.0">
@@ -24,6 +25,7 @@
     <ItemGroup>
         <ProjectReference Include="..\..\src\Magnitudo\Magnitudo.csproj"/>
         <ProjectReference Include="..\..\src\Magnitudo.Analyzers\Magnitudo.Analyzers.csproj"/>
+        <ProjectReference Include="..\..\src\Magnitudo.CodeFixes\Magnitudo.CodeFixes.csproj"/>
     </ItemGroup>
 
     <ItemGroup>

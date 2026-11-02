@@ -5,4 +5,5 @@
 
     <Project Path="src\Magnitudo\Magnitudo.csproj"/>
     <Project Path="src\Magnitudo.Analyzers\Magnitudo.Analyzers.csproj"/>
+    <Project Path="src\Magnitudo.CodeFixes\Magnitudo.CodeFixes.csproj"/>
 </Solution>
