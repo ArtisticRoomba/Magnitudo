@@ -27,6 +27,8 @@ Do not edit released sections by hand pretty please.
 
 ### New features
 
+- `Magnitudo.Analyzers` ships code fixes. QNT002 and QNT004 change the declared type to a matching alias. The fix offers
+  only aliases with the same storage type as the code it changes, and has a Fix All action.
 - QNT009 warns about public and protected fields, properties, indexers, method returns, and parameters that name an
   alias or a lane vector without an attribute. Other assemblies see only the erased primitive type. The message names
   the attribute and the catalog ID to add. Turn the rule off with `.editorconfig` for an application.

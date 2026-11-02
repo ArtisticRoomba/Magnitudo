@@ -27,6 +27,8 @@ get no sentence. See
 | [QNT008](#qnt008) | Incompatible quantity cast | A cast to an alias changes the quantity of a known value. |
 | [QNT009](#qnt009) | Public quantity needs an attribute | Public API takes its quantity from an alias, which other assemblies cannot see. |
 
+[Code fixes](#code-fixes) covers the diagnostics that have an editor fix.
+
 The examples use this catalog:
 
 ```text
@@ -111,6 +113,8 @@ Metre v = d / t;
 ```
 
 The second case is a formula that produced a velocity. Change the target to `MetrePerSecond`.
+
+The code fix changes the declared type to a matching alias.
 
 `*=` and `/=` need a dimensionless right side, because anything else changes the target's dimension:
 
@@ -222,7 +226,7 @@ internal static float Raw(Pascal pressure) => pressure;
 // error QNT004: Returned expression has quantity 'length^-1 mass^1 time^-2' (Pascal), but the method returns 'unannotated scalar'
 ```
 
-A method declared to return `Kelvin` can return a raw `float`.
+A method declared to return `Kelvin` can return a raw `float`. The code fix changes the return type to a matching alias.
 
 ## QNT005
 
@@ -380,6 +384,32 @@ carries the properties `Attribute`, `QuantityId`, and `Target` (`return`, `param
 
 An application that no other assembly references has no consumers. Turn the rule off for it with
 `dotnet_diagnostic.QNT009.severity = none` in `.editorconfig`.
+
+## Code fixes
+
+`Magnitudo.Analyzers` ships a code fix assembly next to the analyzer. It lives in a separate assembly because an
+analyzer assembly must not reference the Roslyn workspace libraries. Each fix has a Fix All action for a document, a
+project, or a solution.
+
+| Diagnostic | Fix |
+| --- | --- |
+| [QNT002](#qnt002) | Changes the declared type of a local, field, or property to an alias that matches the value. |
+| [QNT004](#qnt004) | Changes the return type of the method, local function, property, or indexer to an alias that matches the value. |
+
+A fix offers one action per matching alias that has the same storage type as the code it changes. A `float` value gets
+`Kelvin` and a `double` value gets `Kelvin64`, because the other alias would change the value type. The QNT002 fix
+keeps a `?` on a nullable type and the trivia around the type. For an assignment `x = value;` it changes the
+declaration of `x` when `x` is a local in the same document.
+
+A fix offers nothing in these cases, because the change would be a guess:
+
+- No alias matches the value.
+- The mismatch is between collections.
+- The declaration is `var`, shares one type with other variables, or has a generic, array, or `ref` type.
+- The method is `async`, or the return is inside a lambda.
+
+The analyzer passes the aliases to the fix as diagnostic properties. QNT002 and QNT004 carry `ValueAliases`, and
+`Collection` for a collection mismatch.
 
 ## Severity and suppression
 

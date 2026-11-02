@@ -1,0 +1,498 @@
+using Magnitudo.CodeFixes;
+using Microsoft.CodeAnalysis.CodeFixes;
+
+namespace Magnitudo.Analyzers.Tests;
+
+[TestFixture]
+public sealed class CodeFixTests
+{
+    private readonly static DeclaredTypeCodeFixProvider DeclaredType = new();
+
+    [Test]
+    public async Task LocalTypeChangesToTheMatchingAlias()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Pascal pressure)
+                                  {
+                                      float x = pressure;
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT002");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float x", "Pascal x")));
+    }
+
+    [Test]
+    public async Task OnlyAliasesWithTheSameStorageAreOffered()
+    {
+        const string mismatch = """
+                                internal static class C
+                                {
+                                    internal static void M(Kelvin t)
+                                    {
+                                        Metre x = t;
+                                    }
+                                }
+                                """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, mismatch, "QNT002");
+
+        Assert.That(titles, Is.EqualTo(new[] { "Change type to 'Kelvin'" }));
+    }
+
+    [Test]
+    public async Task FieldTypeChangesToTheMatchingAlias()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  private static Pascal _source;
+                                  private static float _copy = _source;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT002");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float _copy", "Pascal _copy")));
+    }
+
+    [Test]
+    public async Task PropertyTypeChangesToTheMatchingAlias()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  private static Pascal _source;
+                                  internal static float Copy { get; } = _source;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT002");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float Copy", "Pascal Copy")));
+    }
+
+    [Test]
+    public async Task NullableTypeKeepsItsQuestionMark()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Pascal pressure)
+                                  {
+                                      float? x = pressure;
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT002");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float? x", "Pascal? x")));
+    }
+
+    [Test]
+    public async Task TriviaAroundTheTypeIsKept()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Pascal pressure)
+                                  {
+                                      /* a */ float /* b */ x = pressure;
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT002");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float /* b */", "Pascal /* b */")));
+    }
+
+    [Test]
+    public async Task AssignmentChangesTheDeclarationOfTheLocal()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Pascal pressure)
+                                  {
+                                      float x = 0f;
+                                      x = pressure;
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT002");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float x", "Pascal x")));
+    }
+
+    [Test]
+    public async Task AssignmentToAFieldHasNoFix()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  private static float _x;
+
+                                  internal static void M(Pascal pressure)
+                                  {
+                                      _x = pressure;
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT002");
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
+    public async Task ValueWithoutAMatchingAliasHasNoFix()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Metre length)
+                                  {
+                                      float x = length * length;
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT002");
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
+    public async Task CollectionMismatchHasNoFix()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Pascal[] pressures)
+                                  {
+                                      Metre[] x = pressures;
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT002");
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
+    public async Task SharedDeclarationHasNoFix()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Pascal pressure)
+                                  {
+                                      float x = pressure, y = 0f;
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT002");
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
+    public async Task ReturnTypeChangesToTheMatchingAlias()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static float Get(Pascal pressure)
+                                  {
+                                      return pressure;
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT004");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float Get", "Pascal Get")));
+    }
+
+    [Test]
+    public async Task ExpressionBodiedReturnTypeChanges()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static float? Get(Pascal pressure) => pressure;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT004");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float? Get", "Pascal? Get")));
+    }
+
+    [Test]
+    public async Task LocalFunctionReturnTypeChangesNotTheOuterMethod()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static float Outer(Pascal pressure)
+                                  {
+                                      float Inner() => pressure;
+                                      return 0f;
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT004");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float Inner", "Pascal Inner")));
+    }
+
+    [Test]
+    public async Task AsyncMethodHasNoReturnFix()
+    {
+        const string source = """
+                              using System.Threading.Tasks;
+
+                              internal static class C
+                              {
+                                  internal static async Task<float> Get(Pascal pressure)
+                                  {
+                                      await Task.Yield();
+                                      return pressure;
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT004");
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
+    public async Task DoubleDeclarationOffersOnlyTheDoubleAlias()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Kelvin64 t)
+                                  {
+                                      double x = t;
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT002");
+
+        Assert.That(titles, Is.EqualTo(new[] { "Change type to 'Kelvin64'" }));
+    }
+
+    [Test]
+    public async Task FloatDeclarationOffersOnlyTheFloatAlias()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Kelvin t)
+                                  {
+                                      float? x = t;
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT002");
+
+        Assert.That(titles, Is.EqualTo(new[] { "Change type to 'Kelvin'" }));
+    }
+
+    [Test]
+    public async Task ReturnTypeOffersOnlyAliasesWithTheSameStorage()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static double G(Kelvin64 t) => t;
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT004");
+
+        Assert.That(titles, Is.EqualTo(new[] { "Change type to 'Kelvin64'" }));
+    }
+
+    [Test]
+    public async Task ArrayDeclarationOffersNoFix()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Kelvin t)
+                                  {
+                                      float[] xs = t;
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT002");
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
+    public async Task NoFixIsOfferedWhenNoAliasHasTheSameStorage()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Kelvin t)
+                                  {
+                                      decimal x = t;
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(DeclaredType, source, "QNT002");
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
+    public async Task FixAllChangesEveryDeclaredTypeOfAnAlias()
+    {
+        const string source = """
+                              internal sealed class C
+                              {
+                                  private float _field = Get();
+
+                                  internal float Prop { get; } = Get();
+
+                                  private static Pascal Get() => default;
+
+                                  internal void M(Pascal pressure)
+                                  {
+                                      float a = pressure;
+                                      float b = pressure;
+                                      float d;
+                                      d = pressure;
+                                      d = Get();
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(DeclaredType, source, "QNT002", "QNT002.ChangeType.Pascal");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                source
+                    .Replace("float _field", "Pascal _field")
+                    .Replace("float Prop", "Pascal Prop")
+                    .Replace("float a", "Pascal a")
+                    .Replace("float b", "Pascal b")
+                    .Replace("float d", "Pascal d")));
+    }
+
+    [Test]
+    public async Task FixAllChangesEveryReturnType()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static float Choose(Pascal a, Pascal b, bool flag)
+                                  {
+                                      if (flag)
+                                          return a;
+
+                                      return b;
+                                  }
+
+                                  internal static float? Get(Pascal pressure) => pressure;
+
+                                  internal static float Outer(Pascal pressure)
+                                  {
+                                      float Local() => pressure;
+                                      return Local();
+                                  }
+
+                                  internal static float Value { get; }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(DeclaredType, source, "QNT004", "QNT004.ChangeType.Pascal");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                source
+                    .Replace("float Choose", "Pascal Choose")
+                    .Replace("float? Get", "Pascal? Get")
+                    .Replace("float Local", "Pascal Local")));
+    }
+
+    [Test]
+    public async Task OperatorReturnTypeChangesNotTheOuterMethod()
+    {
+        const string source = """
+                              internal struct S
+                              {
+                                  internal static float operator +(S a, Pascal pressure)
+                                  {
+                                      return pressure;
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT004");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float operator", "Pascal operator")));
+    }
+
+    [Test]
+    public async Task ConversionOperatorReturnTypeChanges()
+    {
+        const string source = """
+                              internal struct S
+                              {
+                                  internal Pascal Pressure;
+
+                                  public static implicit operator float(S value)
+                                  {
+                                      return value.Pressure;
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT004");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("operator float", "operator Pascal")));
+    }
+
+    [Test]
+    public async Task PropertyAccessorReturnChangesThePropertyType()
+    {
+        const string source = """
+                              internal class C
+                              {
+                                  internal Pascal Source;
+
+                                  internal float P
+                                  {
+                                      get { return Source; }
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT004");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float P", "Pascal P")));
+    }
+}
