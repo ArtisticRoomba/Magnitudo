@@ -7,6 +7,7 @@ namespace Magnitudo.Analyzers.Tests;
 public sealed class CodeFixTests
 {
     private readonly static DeclaredTypeCodeFixProvider DeclaredType = new();
+    private readonly static ArgumentCastCodeFixProvider ArgumentCast = new();
 
     [Test]
     public async Task LocalTypeChangesToTheMatchingAlias()
@@ -279,6 +280,106 @@ public sealed class CodeFixTests
     }
 
     [Test]
+    public async Task ArgumentIsCastToTheParameterAlias()
+    {
+        const string code = """
+                            internal static class C
+                            {
+                                internal static void Set(Pascal value) { }
+
+                                internal static void M(float raw)
+                                {
+                                    Set(raw);
+                                }
+                            }
+                            """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(ArgumentCast, code, "QNT003");
+
+        Assert.That(fixedSource, Is.EqualTo(code.Replace("Set(raw)", "Set((Pascal)raw)")));
+    }
+
+    [Test]
+    public async Task ArgumentExpressionGetsParentheses()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Set(Pascal value) { }
+
+                                  internal static void M(float a, float b)
+                                  {
+                                      Set(a + b);
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(ArgumentCast, source, "QNT003");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("Set(a + b)", "Set((Pascal)(a + b))")));
+    }
+
+    [Test]
+    public async Task NegatedArgumentGetsParentheses()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Set(Pascal value) { }
+
+                                  internal static void M(float a)
+                                  {
+                                      Set(-a);
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(ArgumentCast, source, "QNT003");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("Set(-a)", "Set((Pascal)(-a))")));
+    }
+
+    [Test]
+    public async Task ArgumentCastOffersOnlyAliasesWithTheParameterStorage()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Set(Kelvin value) { }
+
+                                  internal static void M(float raw)
+                                  {
+                                      Set(raw);
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(ArgumentCast, source, "QNT003");
+
+        Assert.That(titles, Is.EqualTo(new[] { "Cast to 'Kelvin'" }));
+    }
+
+    [Test]
+    public async Task ArgumentCastForADoubleParameterOffersOnlyTheDoubleAlias()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Set(Kelvin64 value) { }
+
+                                  internal static void M(float raw)
+                                  {
+                                      Set(raw);
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(ArgumentCast, source, "QNT003");
+
+        Assert.That(titles, Is.EqualTo(new[] { "Cast to 'Kelvin64'" }));
+    }
+
+    [Test]
     public async Task DoubleDeclarationOffersOnlyTheDoubleAlias()
     {
         const string source = """
@@ -366,6 +467,46 @@ public sealed class CodeFixTests
     }
 
     [Test]
+    public async Task InArgumentHasNoCastFix()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Set(in Kelvin value) { }
+
+                                  internal static void M(float raw)
+                                  {
+                                      Set(in raw);
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(ArgumentCast, source, "QNT003");
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
+    public async Task KnownArgumentMismatchHasNoCastFix()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Set(Kelvin value) { }
+
+                                  internal static void M(Pascal pressure)
+                                  {
+                                      Set(pressure);
+                                  }
+                              }
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(ArgumentCast, source, "QNT003");
+
+        Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
     public async Task FixAllChangesEveryDeclaredTypeOfAnAlias()
     {
         const string source = """
@@ -436,6 +577,55 @@ public sealed class CodeFixTests
                     .Replace("float Choose", "Pascal Choose")
                     .Replace("float? Get", "Pascal? Get")
                     .Replace("float Local", "Pascal Local")));
+    }
+
+    [Test]
+    public async Task FixAllCastsEveryUnannotatedArgument()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Set(Pascal value) { }
+
+                                  internal static void Both(Pascal first, Pascal second) { }
+
+                                  internal static float Id(float value) => value;
+
+                                  internal static void M(float raw, float other)
+                                  {
+                                      Set(raw);
+                                      Set(raw + other);
+                                      Both(raw, -other);
+                                      Set(Id(raw));
+                                      Set(Id(raw + other));
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(ArgumentCast, source, "QNT003", "QNT003.Cast.Pascal");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                internal static class C
+                {
+                    internal static void Set(Pascal value) { }
+
+                    internal static void Both(Pascal first, Pascal second) { }
+
+                    internal static float Id(float value) => value;
+
+                    internal static void M(float raw, float other)
+                    {
+                        Set((Pascal)raw);
+                        Set((Pascal)(raw + other));
+                        Both((Pascal)raw, (Pascal)(-other));
+                        Set((Pascal)Id(raw));
+                        Set((Pascal)Id(raw + other));
+                    }
+                }
+                """));
     }
 
     [Test]

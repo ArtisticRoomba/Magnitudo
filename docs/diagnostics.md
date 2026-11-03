@@ -175,7 +175,7 @@ SetTarget(raw);
 
 An unannotated argument fails here even though assignment accepts it.
 [How Magnitudo works](how-it-works.md#what-each-position-accepts) gives the reason. Annotate `raw` at its source, or
-cast it at the call, as in `SetTarget((Kelvin)raw)`. Literals such as `SetTarget(0f)` pass.
+cast it at the call, as in `SetTarget((Kelvin)raw)`. The code fix adds that cast. Literals such as `SetTarget(0f)` pass.
 
 A collection argument compares element quantities. Passing a `Pascal[]` to a `Metre[]` or `ReadOnlySpan<Metre>`
 parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values'
@@ -394,6 +394,7 @@ project, or a solution.
 | Diagnostic | Fix |
 | --- | --- |
 | [QNT002](#qnt002) | Changes the declared type of a local, field, or property to an alias that matches the value. |
+| [QNT003](#qnt003) | Casts an unannotated argument to an alias that matches the parameter. |
 | [QNT004](#qnt004) | Changes the return type of the method, local function, property, or indexer to an alias that matches the value. |
 
 A fix offers one action per matching alias that has the same storage type as the code it changes. A `float` value gets
@@ -404,12 +405,16 @@ declaration of `x` when `x` is a local in the same document.
 A fix offers nothing in these cases, because the change would be a guess:
 
 - No alias matches the value.
-- The mismatch is between collections.
+- The mismatch is between collections, or between two known quantities in an argument (QNT003).
 - The declaration is `var`, shares one type with other variables, or has a generic, array, or `ref` type.
 - The method is `async`, or the return is inside a lambda.
+- The QNT003 argument is written with `in` or `ref`, because a cast cannot be passed by reference.
 
-The analyzer passes the aliases to the fix as diagnostic properties. QNT002 and QNT004 carry `ValueAliases`, and
-`Collection` for a collection mismatch.
+The QNT003 cast adds parentheses when the argument is not a primary expression, as in `(Kelvin)(a + b)`.
+
+The analyzer passes the aliases to the fix as diagnostic properties. QNT002 and QNT004 carry `ValueAliases`. QNT003
+carries `ParameterAliases` when the argument is unannotated. QNT002 and QNT004 carry `Collection` for a collection
+mismatch.
 
 ## Severity and suppression
 
