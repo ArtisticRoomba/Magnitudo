@@ -31,6 +31,8 @@ Do not edit released sections by hand pretty please.
   only aliases with the same storage type as the code it changes, and has a Fix All action.
 - The QNT003 code fix casts an unannotated argument to the parameter alias, as in `SetTarget((Kelvin)raw)`. It offers
   only aliases with the same storage type as the argument, and nothing for an argument written with `in` or `ref`.
+- The QNT009 code fix adds the attribute that the message names: `[Quantity]`, `[ElementQuantity]`, or
+  `[return: Quantity]`. It writes the short name when the file has `using Magnitudo;`.
 - QNT009 warns about public and protected fields, properties, indexers, method returns, and parameters that name an
   alias or a lane vector without an attribute. Other assemblies see only the erased primitive type. The message names
   the attribute and the catalog ID to add. Turn the rule off with `.editorconfig` for an application.

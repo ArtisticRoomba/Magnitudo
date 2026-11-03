@@ -12,7 +12,7 @@ This page takes a project from no Magnitudo to its first build error.
 ```
 
 `Magnitudo` holds the `[Quantity]` and `[ElementQuantity]` attributes. Your compiled code references them, so it is a
-normal dependency. `Magnitudo.Analyzers` holds the generator and the analyzer. It runs only inside the compiler, so
+normal dependency. `Magnitudo.Analyzers` holds the generator, the analyzer, and the code fixes. It runs only inside the compiler, so
 `PrivateAssets="all"` keeps it out of your consumers' dependency graph.
 
 Both packages always ship with the same version. Do not mix versions.

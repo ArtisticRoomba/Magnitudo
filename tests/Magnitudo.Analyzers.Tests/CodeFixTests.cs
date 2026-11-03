@@ -8,6 +8,7 @@ public sealed class CodeFixTests
 {
     private readonly static DeclaredTypeCodeFixProvider DeclaredType = new();
     private readonly static ArgumentCastCodeFixProvider ArgumentCast = new();
+    private readonly static QuantityAttributeCodeFixProvider QuantityAttribute = new();
 
     [Test]
     public async Task LocalTypeChangesToTheMatchingAlias()
@@ -504,6 +505,171 @@ public sealed class CodeFixTests
         var titles = await CodeFixTestHelper.GetTitles(ArgumentCast, source, "QNT003");
 
         Assert.That(titles, Is.Empty);
+    }
+
+    [Test]
+    public async Task ParameterGetsAnInlineAttribute()
+    {
+        const string source = """
+                              public static class C
+                              {
+                                  public static void Set(Pascal pressure) { }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace("(Pascal pressure)", "([Magnitudo.Quantity(\"pressure\")] Pascal pressure)")));
+    }
+
+    [Test]
+    public async Task ShortNameIsUsedWhenTheFileImportsMagnitudo()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  public static void Set(Pascal pressure) { }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace("(Pascal pressure)", "([Quantity(\"pressure\")] Pascal pressure)")));
+    }
+
+    [Test]
+    public async Task FieldGetsAttributeOnItsOwnLine()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  /// <summary>Docs.</summary>
+                                  public static Pascal Value;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "    public static Pascal Value;",
+                "    [Quantity(\"pressure\")]\n    public static Pascal Value;")));
+    }
+
+    [Test]
+    public async Task PropertyGetsAnAttributeListBesideAnExistingOne()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  [System.Obsolete]
+                                  public static Pascal? Value { get; set; }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "    [System.Obsolete]\n",
+                "    [System.Obsolete]\n    [Quantity(\"pressure\")]\n")));
+    }
+
+    [Test]
+    public async Task ReturnGetsAReturnTargetedAttribute()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  public static Pascal Get() => default;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "    public static Pascal Get",
+                "    [return: Quantity(\"pressure\")]\n    public static Pascal Get")));
+    }
+
+    [Test]
+    public async Task TaskOfAliasGetsAReturnTargetedAttribute()
+    {
+        const string source = """
+                              using System.Threading.Tasks;
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  public static Task<Pascal> Get() => default;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "    public static Task<Pascal> Get",
+                "    [return: Quantity(\"pressure\")]\n    public static Task<Pascal> Get")));
+    }
+
+    [Test]
+    public async Task CollectionGetsAnElementQuantityAttribute()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  public static Metre[] Values;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "    public static Metre[] Values;",
+                "    [ElementQuantity(\"length\")]\n    public static Metre[] Values;")));
+    }
+
+    [Test]
+    public async Task IndexerGetsAnAttribute()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public sealed class C
+                              {
+                                  public Metre this[int index] => default;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "    public Metre this",
+                "    [Quantity(\"length\")]\n    public Metre this")));
     }
 
     [Test]

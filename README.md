@@ -25,6 +25,7 @@ static float Total(Pascal pressure, Kelvin temperature) => pressure + temperatur
 - Generated, checked conversions to and from external units such as Celsius
 - Quantities survive across assemblies through `[Quantity]` and `[ElementQuantity]`
 - Mismatches are ordinary Roslyn errors, controlled with `.editorconfig` like any other
+- Code fixes change a declared type, cast an argument, or add the missing attribute
 
 ## Weaknesses
 

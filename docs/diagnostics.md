@@ -372,7 +372,7 @@ indexers, and delegates. It reports at the type in the declaration. A scalar ali
 `[ElementQuantity]`. A method return takes `[return: Quantity("pressure")]`. A generic type that holds no elements,
 such as `Func<Metre>` or `Lazy<Metre>`, is not reported, because the analyzer reads no quantity from it.
 
-The fix is to add the attribute that the message names.
+The fix is to add the attribute that the message names. The code fix does this.
 
 ```csharp
 public static void Set([Quantity("pressure")] Pascal pressure) { }
@@ -380,7 +380,7 @@ public static void Set([Quantity("pressure")] Pascal pressure) { }
 
 The rule skips overrides and explicit interface implementations, because the base declaration holds the contract. It
 skips generated code. Events are not checked. The diagnostic
-carries the properties `Attribute`, `QuantityId`, and `Target` (`return`, `parameter`, or `member`) for a code fix.
+carries the properties `Attribute`, `QuantityId`, and `Target` (`return`, `parameter`, or `member`) for the code fix.
 
 An application that no other assembly references has no consumers. Turn the rule off for it with
 `dotnet_diagnostic.QNT009.severity = none` in `.editorconfig`.
@@ -396,6 +396,7 @@ project, or a solution.
 | [QNT002](#qnt002) | Changes the declared type of a local, field, or property to an alias that matches the value. |
 | [QNT003](#qnt003) | Casts an unannotated argument to an alias that matches the parameter. |
 | [QNT004](#qnt004) | Changes the return type of the method, local function, property, or indexer to an alias that matches the value. |
+| [QNT009](#qnt009) | Adds `[Quantity("id")]`, `[ElementQuantity("id")]`, or `[return: Quantity("id")]`. |
 
 A fix offers one action per matching alias that has the same storage type as the code it changes. A `float` value gets
 `Kelvin` and a `double` value gets `Kelvin64`, because the other alias would change the value type. The QNT002 fix
@@ -410,7 +411,9 @@ A fix offers nothing in these cases, because the change would be a guess:
 - The method is `async`, or the return is inside a lambda.
 - The QNT003 argument is written with `in` or `ref`, because a cast cannot be passed by reference.
 
-The QNT003 cast adds parentheses when the argument is not a primary expression, as in `(Kelvin)(a + b)`.
+The QNT003 cast adds parentheses when the argument is not a primary expression, as in `(Kelvin)(a + b)`. The QNT009 fix
+adds a new attribute list and never merges into an existing one. It writes `Quantity` when the file has
+`using Magnitudo;`, and `Magnitudo.Quantity` otherwise. It never adds a using directive.
 
 The analyzer passes the aliases to the fix as diagnostic properties. QNT002 and QNT004 carry `ValueAliases`. QNT003
 carries `ParameterAliases` when the argument is unannotated. QNT002 and QNT004 carry `Collection` for a collection
