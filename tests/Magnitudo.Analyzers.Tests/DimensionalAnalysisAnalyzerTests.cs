@@ -2279,9 +2279,9 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task ParamsArrayElementsAreNotChecked()
+    public async Task ParamsArrayElementsAreChecked()
     {
-        // The parameter type is an array, so the parameter itself has no quantity.
+        // The expanded form passes each value as an element of the array.
         const string source = """
                               internal static class Physics
                               {
@@ -2296,7 +2296,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics, Is.Empty);
+        Assert.That(diagnostics.Single().Id, Is.EqualTo("QNT003"));
     }
 
     [Test]
@@ -5718,6 +5718,41 @@ public sealed class DimensionalAnalysisAnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
         Assert.That(diagnostics.Where(item => item.Id == "QNT009"), Is.Empty);
+    }
+
+    [Test]
+    public async Task ParamsArgumentsAreCheckedAgainstTheElementQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static Metre Sum(params Metre[] values) => 0f;
+
+                                  internal static void Valid(Metre a, Metre b, Metre[] all)
+                                  {
+                                      Sum(a, b);
+                                      Sum();
+                                      Sum(all);
+                                      Sum(a, 1f);
+                                  }
+
+                                  internal static void Invalid(Metre a, Second t, float raw)
+                                  {
+                                      Sum(a, t);
+                                      Sum(raw);
+                                  }
+
+                                  internal static void Collections(Pascal[] pressures)
+                                  {
+                                      Sum(pressures);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT003"), Is.EqualTo(3));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT003" }));
     }
 
     private static Task<ImmutableArray<Diagnostic>> Analyze(

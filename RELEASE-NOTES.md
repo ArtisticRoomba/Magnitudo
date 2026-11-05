@@ -24,6 +24,8 @@ Do not edit released sections by hand pretty please.
 - A cast to a catalog alias is now checked. `(Kelvin)pressure` compiled before and now reports QNT008.
 - The new warning QNT009 reports public API that uses an alias without `[Quantity]` or `[ElementQuantity]`. A project
   that builds with `-warnaserror` and exposes alias-typed public API fails until it adds the attributes.
+- The values of a `params` argument list are now checked. `Sum(distance, time)` for `params Metre[]` compiled before and
+  now reports QNT003, as does an unannotated value such as `Sum(raw)`.
 
 ### New features
 
@@ -72,6 +74,8 @@ Do not edit released sections by hand pretty please.
   `double`, so `float.Sqrt(area)` is a length.
 - A whole array, span, or collection has the quantity of its elements. Assignment, initializers, arguments, and
   `return` compare element quantities when both sides are known. A plain `float[]` stays silent.
+- The expanded form of a `params Metre[]` call checks each value as an argument. Passing a whole array keeps the
+  collection rule.
 
 ### Bugfixes
 

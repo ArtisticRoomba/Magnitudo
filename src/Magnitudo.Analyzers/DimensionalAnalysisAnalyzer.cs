@@ -572,6 +572,15 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (operation.Parameter is null)
                 return;
 
+            // In the expanded form `Sum(a, b)` of a `params Metre[]` parameter, the compiler wraps the arguments in an
+            // implicit array. Each value is checked like a scalar argument.
+            if (operation.ArgumentKind == ArgumentKind.ParamArray &&
+                operation.Value is IArrayCreationOperation { Initializer: { } initializer })
+            {
+                AnalyzeParamsValues(context, operation.Parameter, initializer);
+                return;
+            }
+
             if (IsCollectionFlow(operation.Parameter.Type, operation.Value))
             {
                 AnalyzeCollectionArgument(context, operation);
@@ -641,6 +650,38 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
                     return;
                 }
+            }
+        }
+
+        /// <summary>
+        ///     Checks each value of the expanded form of a <c>params</c> parameter against its element quantity.
+        /// </summary>
+        /// <remarks>
+        ///     An unknown value is QNT003, as for a scalar parameter. Passing a whole array uses the collection rule
+        ///     instead, because the compiler then builds no implicit array.
+        /// </remarks>
+        private void AnalyzeParamsValues(
+            OperationAnalysisContext context, IParameterSymbol parameter, IArrayInitializerOperation initializer)
+        {
+            var declared = GetSymbolElementQuantity(parameter);
+            if (!declared.IsKnown)
+                return;
+
+            foreach (var value in initializer.ElementValues)
+            {
+                var actual = Infer(value);
+                if (!IsIncompatibleArgument(declared, actual))
+                    continue;
+
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        Diagnostics.IncompatibleArgument,
+                        value.Syntax.GetLocation(),
+                        actual.IsKnown ? null : AliasProperties("ParameterAliases", declared),
+                        Text(actual),
+                        parameter.Name,
+                        Text(declared),
+                        Difference(declared, actual, ValueFactor)));
             }
         }
 

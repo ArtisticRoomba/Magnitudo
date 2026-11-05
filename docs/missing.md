@@ -39,7 +39,6 @@ reasons a mistake gets through.
 
 - Tuples, deconstruction, and `foreach` variables, even when the written type is an alias.
 - Pattern variables from `is`. After `if (x is Metre m)`, `m` has no quantity.
-- `params` arguments. A `params Metre[]` parameter is an array, so the analyzer does not check the values passed to it.
 - Collections with a plain `float[]` on one side. `Metre[] xs = raw;` and `Plain(pascals)` pass, because only a known
   element quantity on both sides is compared.
 - `yield return` values. The analyzer does not compare them with the iterator's element type.

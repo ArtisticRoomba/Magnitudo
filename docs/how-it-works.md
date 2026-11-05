@@ -186,6 +186,7 @@ Unknown values matter at declarations. The rules differ by position on purpose.
 | Assignment, initializer, `+=`, `-=` | Same dimension, a literal, or unknown | Literal, unknown, or dimensionless |
 | `*=`, `/=` | The result must keep the target's dimension. A literal or unknown factor is accepted. | Literal, unknown, or dimensionless factor |
 | Argument | Same dimension or a literal. Unknown is an error. | Anything |
+| `params` argument | Each value is an argument checked against the element quantity | Anything |
 | `return` | Same dimension, a literal, or unknown | Literal, unknown, or dimensionless |
 
 An unknown value can be assigned to a quantity, but not passed as one. `Kelvin t = raw;` is how raw data gets its unit,
@@ -215,6 +216,10 @@ works on two `Metre` locals.
 A `return` is checked against the function that contains it. A local function is checked like a method. A lambda is
 checked only when it declares a return quantity, as in `Kelvin () => t`. Otherwise its return type comes from a delegate,
 where the alias is already erased.
+
+A `params Metre[]` parameter checks each value of the expanded call. `Sum(a, time)` reports QNT003 for `time`, and
+`Sum(raw)` reports it too, as for a scalar parameter. Passing a whole array, as in `Sum(heights)`, uses the collection
+rule.
 
 ## SIMD vectors carry the quantity of their lanes
 
