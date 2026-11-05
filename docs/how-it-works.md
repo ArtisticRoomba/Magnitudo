@@ -188,6 +188,7 @@ Unknown values matter at declarations. The rules differ by position on purpose.
 | Argument | Same dimension or a literal. Unknown is an error. | Anything |
 | `params` argument | Each value is an argument checked against the element quantity | Anything |
 | `return` | Same dimension, a literal, or unknown | Literal, unknown, or dimensionless |
+| `yield return` | Like `return`, against the element quantity of the iterator | Literal, unknown, or dimensionless |
 
 An unknown value can be assigned to a quantity, but not passed as one. `Kelvin t = raw;` is how raw data gets its unit,
 so the analyzer reads it as a claim by the author. At a call site, a raw `float` is more often a missing annotation, so
@@ -219,7 +220,9 @@ where the alias is already erased.
 
 A `params Metre[]` parameter checks each value of the expanded call. `Sum(a, time)` reports QNT003 for `time`, and
 `Sum(raw)` reports it too, as for a scalar parameter. Passing a whole array, as in `Sum(heights)`, uses the collection
-rule.
+rule. A `yield return` follows the `return` rule against the element quantity of the iterator. The element quantity
+comes from `IEnumerable<Metre>`, `IEnumerator<Metre>`, `IAsyncEnumerable<Metre>`, or `[return: ElementQuantity]`. An
+unknown value is a claim here, as in `return`, so `yield return raw;` passes.
 
 ## SIMD vectors carry the quantity of their lanes
 

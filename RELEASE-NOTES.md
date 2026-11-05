@@ -26,6 +26,7 @@ Do not edit released sections by hand pretty please.
   that builds with `-warnaserror` and exposes alias-typed public API fails until it adds the attributes.
 - The values of a `params` argument list are now checked. `Sum(distance, time)` for `params Metre[]` compiled before and
   now reports QNT003, as does an unannotated value such as `Sum(raw)`.
+- A `yield return` value is now checked against the element quantity of the iterator and reports QNT004.
 
 ### New features
 
@@ -76,6 +77,8 @@ Do not edit released sections by hand pretty please.
   `return` compare element quantities when both sides are known. A plain `float[]` stays silent.
 - The expanded form of a `params Metre[]` call checks each value as an argument. Passing a whole array keeps the
   collection rule.
+- A `yield return` in an iterator that returns `IEnumerable<Metre>`, `IEnumerator<Metre>`, or `IAsyncEnumerable<Metre>`
+  is checked with the `return` rules. `[return: ElementQuantity]` also sets the element quantity.
 
 ### Bugfixes
 

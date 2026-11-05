@@ -68,6 +68,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeConditional, OperationKind.Conditional);
             startContext.RegisterOperationAction(analysis.AnalyzeCoalesce, OperationKind.Coalesce);
             startContext.RegisterOperationAction(analysis.AnalyzeSwitchExpression, OperationKind.SwitchExpression);
+            startContext.RegisterOperationAction(analysis.AnalyzeYieldReturn, OperationKind.YieldReturn);
             startContext.RegisterSymbolAction(
                 analysis.AnalyzeExposedSymbol,
                 SymbolKind.Field,
@@ -1570,6 +1571,45 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 default:
                     return QuantityValue.Unknown;
             }
+        }
+
+        /// <summary>
+        ///     Reports QNT004 when a <c>yield return</c> value differs from the element quantity of the iterator.
+        /// </summary>
+        /// <remarks>
+        ///     The element quantity comes from the alias in <c>IEnumerable&lt;Metre&gt;</c>,
+        ///     <c>IEnumerator&lt;Metre&gt;</c>, or <c>IAsyncEnumerable&lt;Metre&gt;</c>, or from
+        ///     <c>[return: ElementQuantity]</c>. The report has no code fix, because changing the return type would
+        ///     not fix the value.
+        /// </remarks>
+        internal void AnalyzeYieldReturn(OperationAnalysisContext context)
+        {
+            var operation = (IReturnOperation)context.Operation;
+            var function = GetEnclosingFunction(operation, out _) ?? context.ContainingSymbol as IMethodSymbol;
+            if (function is null || operation.ReturnedValue is null)
+                return;
+
+            var expected = function.MethodKind == MethodKind.PropertyGet && function.AssociatedSymbol is { } property
+                ? GetSymbolElementQuantity(property)
+                : GetMethodElementQuantity(function);
+
+            var actual = Infer(operation.ReturnedValue);
+            if (!IsIncompatibleAssignment(expected, actual) || !expected.IsKnown)
+                return;
+
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.IncompatibleReturn,
+                    operation.ReturnedValue.Syntax.GetLocation(),
+                    Text(actual),
+                    Text(expected),
+                    Difference(expected, actual, ValueFactor)));
+        }
+
+        private QuantityValue GetMethodElementQuantity(IMethodSymbol method)
+        {
+            var attributed = GetAttributeQuantity(method.GetReturnTypeAttributes(), ElementQuantityAttributeName);
+            return attributed.IsKnown ? attributed : GetSyntaxQuantity(method, true);
         }
 
         /// <summary>

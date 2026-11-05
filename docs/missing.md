@@ -41,7 +41,6 @@ reasons a mistake gets through.
 - Pattern variables from `is`. After `if (x is Metre m)`, `m` has no quantity.
 - Collections with a plain `float[]` on one side. `Metre[] xs = raw;` and `Plain(pascals)` pass, because only a known
   element quantity on both sides is compared.
-- `yield return` values. The analyzer does not compare them with the iterator's element type.
 - Lambdas without a declared return quantity. `() => pressure` assigned to a `Func<Kelvin>` passes.
 - String concatenation. `"p=" + pressure + " T=" + temperature` is not a sum.
 

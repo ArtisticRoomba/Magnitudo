@@ -891,7 +891,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task YieldReturnIsNotChecked()
+    public async Task YieldReturnIsCheckedAgainstTheIteratorElement()
     {
         const string source = """
                               using System.Collections.Generic;
@@ -907,7 +907,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics, Is.Empty);
+        Assert.That(diagnostics.Single().Id, Is.EqualTo("QNT004"));
     }
 
     [Test]
@@ -5753,6 +5753,80 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(diagnostics.Count(item => item.Id == "QNT003"), Is.EqualTo(3));
         Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT003" }));
+    }
+
+    [Test]
+    public async Task YieldReturnIsCheckedAgainstTheElementQuantity()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  internal static IEnumerable<Metre> Valid(Metre a)
+                                  {
+                                      yield return a;
+                                      yield return 1f;
+                                  }
+
+                                  internal static IEnumerable<Metre> Invalid(Second t, float raw)
+                                  {
+                                      yield return t;
+                                      yield return raw;
+                                  }
+
+                                  internal static IEnumerator<Metre> Enumerator(Second t)
+                                  {
+                                      yield return t;
+                                  }
+
+                                  [return: Magnitudo.ElementQuantity("length")]
+                                  internal static IEnumerable<float> Attributed(Second t)
+                                  {
+                                      yield return t;
+                                  }
+
+                                  internal static IEnumerable<float> Plain(Second t)
+                                  {
+                                      yield return t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT004"), Is.EqualTo(3));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public async Task YieldReturnInAsyncEnumerableAndLocalFunctionIsChecked()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  internal static async IAsyncEnumerable<Metre> Stream(Second t)
+                                  {
+                                      yield return t;
+                                      await System.Threading.Tasks.Task.CompletedTask;
+                                  }
+
+                                  internal static void Local(Second t)
+                                  {
+                                      IEnumerable<Metre> Inner()
+                                      {
+                                          yield return t;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT004"), Is.EqualTo(2));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT004" }));
     }
 
     private static Task<ImmutableArray<Diagnostic>> Analyze(
