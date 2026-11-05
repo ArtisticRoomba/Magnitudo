@@ -1776,35 +1776,54 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 // `Metre?` and `ref Metre` have the same quantity as `Metre`.
                 type = StripNullableAndRef(type);
 
-                if (type is null)
-                    continue;
-
-                var semanticModel = _semanticModels.GetOrAdd(type.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
-
-                // A vector has the quantity of its lanes: `Vector<Pascal>` is a pressure, and so is an element of
-                // `Vector<Pascal>[]`.
-                type = GetLaneTypeArgument(type, semanticModel) ?? type;
-
-                var alias = semanticModel.GetAliasInfo(type);
-                if (alias is null || !_catalog.TryGetAlias(alias.Name, out var definition))
-                    continue;
-
-                if (expectedType is not null)
-                {
-                    // An element of `Vector<Pascal>[]` has type `Vector<float>` and resolves to the lane alias.
-                    var expected = UnwrapNullable(expectedType);
-                    bool matches = SymbolEqualityComparer.Default.Equals(alias.Target, expected) ||
-                                   (LaneVectors.TryGetLaneType(expected, out var lane) &&
-                                    SymbolEqualityComparer.Default.Equals(alias.Target, lane));
-
-                    if (!matches)
-                        continue;
-                }
-
-                return QuantityValue.From(definition);
+                var quantity = GetTypeSyntaxQuantity(type, expectedType);
+                if (quantity.IsKnown)
+                    return quantity;
             }
 
             return QuantityValue.Unknown;
+        }
+
+        /// <summary>
+        ///     Reads the quantity of the alias that a written type names.
+        /// </summary>
+        /// <param name="type">The type syntax, such as the <c>Metre</c> of <c>Metre h</c>.</param>
+        /// <param name="expectedType">
+        ///     When not <see langword="null" />, the alias must erase to this type, ignoring <c>Nullable&lt;T&gt;</c>.
+        /// </param>
+        /// <returns>The quantity, or <see cref="QuantityValue.Unknown" /> when the type is not a catalog alias.</returns>
+        /// <remarks>
+        ///     <c>Metre?</c> and <c>Vector&lt;Metre&gt;</c> have the quantity of <c>Metre</c>.
+        /// </remarks>
+        private QuantityValue GetTypeSyntaxQuantity(TypeSyntax? type, ITypeSymbol? expectedType = null)
+        {
+            type = StripNullableAndRef(type);
+            if (type is null || !_compilation.ContainsSyntaxTree(type.SyntaxTree))
+                return QuantityValue.Unknown;
+
+            var semanticModel = _semanticModels.GetOrAdd(type.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+
+            // A vector has the quantity of its lanes: `Vector<Pascal>` is a pressure, and so is an element of
+            // `Vector<Pascal>[]`.
+            type = GetLaneTypeArgument(type, semanticModel) ?? type;
+
+            var alias = semanticModel.GetAliasInfo(type);
+            if (alias is null || !_catalog.TryGetAlias(alias.Name, out var definition))
+                return QuantityValue.Unknown;
+
+            if (expectedType is not null)
+            {
+                // An element of `Vector<Pascal>[]` has type `Vector<float>` and resolves to the lane alias.
+                var expected = UnwrapNullable(expectedType);
+                bool matches = SymbolEqualityComparer.Default.Equals(alias.Target, expected) ||
+                               (LaneVectors.TryGetLaneType(expected, out var lane) &&
+                                SymbolEqualityComparer.Default.Equals(alias.Target, lane));
+
+                if (!matches)
+                    return QuantityValue.Unknown;
+            }
+
+            return QuantityValue.From(definition);
         }
 
         /// <summary>
