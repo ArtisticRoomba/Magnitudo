@@ -873,7 +873,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task ForeachVariableIsNotComparedWithTheElementType()
+    public async Task ForeachVariableIsComparedWithTheElementType()
     {
         const string source = """
                               internal static class Physics
@@ -887,7 +887,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics, Is.Empty);
+        Assert.That(diagnostics.Single().Id, Is.EqualTo("QNT002"));
     }
 
     [Test]
@@ -5718,6 +5718,170 @@ public sealed class DimensionalAnalysisAnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
         Assert.That(diagnostics.Where(item => item.Id == "QNT009"), Is.Empty);
+    }
+
+    [Test]
+    public async Task ForEachWithAliasTypeTakesTheAlias()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static Metre Total(Metre[] heights)
+                                  {
+                                      Metre sum = 0f;
+                                      foreach (Metre h in heights)
+                                          sum += h;
+
+                                      return sum;
+                                  }
+
+                                  internal static void Invalid(Metre[] heights)
+                                  {
+                                      foreach (Metre h in heights)
+                                      {
+                                          Second t = h;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(1));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task ForEachVarTakesTheElementQuantity()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(List<Metre> heights, Dictionary<int, Metre> byIndex)
+                                  {
+                                      foreach (var h in heights)
+                                      {
+                                          Metre m = h;
+                                      }
+
+                                      foreach (var pair in byIndex)
+                                      {
+                                          float key = pair.Key;
+                                      }
+                                  }
+
+                                  internal static void Invalid(Pascal[] pressures, List<Metre> heights)
+                                  {
+                                      foreach (var p in pressures)
+                                      {
+                                          Metre m = p;
+                                      }
+
+                                      foreach (var h in heights)
+                                      {
+                                          Second t = h;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(2));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task ForEachWithConflictingAliasIsAnError()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Pascal[] pressures)
+                                  {
+                                      foreach (Metre h in pressures)
+                                      {
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(1));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task ForEachWithPlainFloatDropsTheUnit()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Valid(float[] raw, Metre[] heights)
+                                  {
+                                      foreach (float r in raw)
+                                      {
+                                      }
+
+                                      foreach (Metre h in raw)
+                                      {
+                                      }
+
+                                      foreach (object o in raw)
+                                      {
+                                      }
+                                  }
+
+                                  internal static void Invalid(Metre[] heights)
+                                  {
+                                      foreach (float h in heights)
+                                      {
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(1));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task ForEachOverLaneVectorsFollowsLaneRules()
+    {
+        const string source = """
+                              using System.Numerics;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Vector<Pascal>[] vectors)
+                                  {
+                                      foreach (Vector<Pascal> v in vectors)
+                                      {
+                                      }
+                                  }
+
+                                  internal static void Invalid(Vector<Pascal>[] vectors)
+                                  {
+                                      foreach (Vector<Metre> v in vectors)
+                                      {
+                                      }
+
+                                      foreach (Vector<float> v in vectors)
+                                      {
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(2));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
     }
 
     [Test]

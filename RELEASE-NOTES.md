@@ -24,6 +24,8 @@ Do not edit released sections by hand pretty please.
 - A cast to a catalog alias is now checked. `(Kelvin)pressure` compiled before and now reports QNT008.
 - The new warning QNT009 reports public API that uses an alias without `[Quantity]` or `[ElementQuantity]`. A project
   that builds with `-warnaserror` and exposes alias-typed public API fails until it adds the attributes.
+- A `foreach` loop variable is now checked. `foreach (Metre h in pressures)` and `foreach (float h in heights)` compiled
+  before and now report QNT002.
 - The values of a `params` argument list are now checked. `Sum(distance, time)` for `params Metre[]` compiled before and
   now reports QNT003, as does an unannotated value such as `Sum(raw)`.
 - A `yield return` value is now checked against the element quantity of the iterator and reports QNT004.
@@ -75,6 +77,8 @@ Do not edit released sections by hand pretty please.
   `double`, so `float.Sqrt(area)` is a length.
 - A whole array, span, or collection has the quantity of its elements. Assignment, initializers, arguments, and
   `return` compare element quantities when both sides are known. A plain `float[]` stays silent.
+- A `foreach` variable has the quantity of its alias type. A `var` loop variable takes the element quantity of the
+  collection.
 - The expanded form of a `params Metre[]` call checks each value as an argument. Passing a whole array keeps the
   collection rule.
 - A `yield return` in an iterator that returns `IEnumerable<Metre>`, `IEnumerator<Metre>`, or `IAsyncEnumerable<Metre>`

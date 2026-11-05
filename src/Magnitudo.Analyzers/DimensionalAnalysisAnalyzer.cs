@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -68,6 +69,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeConditional, OperationKind.Conditional);
             startContext.RegisterOperationAction(analysis.AnalyzeCoalesce, OperationKind.Coalesce);
             startContext.RegisterOperationAction(analysis.AnalyzeSwitchExpression, OperationKind.SwitchExpression);
+            startContext.RegisterOperationAction(analysis.AnalyzeForEach, OperationKind.Loop);
             startContext.RegisterOperationAction(analysis.AnalyzeYieldReturn, OperationKind.YieldReturn);
             startContext.RegisterSymbolAction(
                 analysis.AnalyzeExposedSymbol,
@@ -1568,9 +1570,51 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
                     return QuantityValue.Unknown;
                 }
+                case ForEachStatementSyntax forEach when IsVarType(forEach.Type):
+                {
+                    // The loop variable has the quantity of the elements. The element type keeps a `KeyValuePair`
+                    // of a dictionary from taking the quantity of its values.
+                    var info = semanticModel.GetForEachStatementInfo(forEach);
+                    var value = GetElementQuantity(semanticModel.GetOperation(forEach.Expression), info.ElementType);
+                    return value.IsKnown ? value : QuantityValue.Unknown;
+                }
                 default:
                     return QuantityValue.Unknown;
             }
+        }
+
+        /// <summary>
+        ///     Reports QNT002 for the loop variable of a <c>foreach</c> that names a type.
+        /// </summary>
+        /// <remarks>
+        ///     A <c>var</c> loop variable takes the element quantity and is never wrong. A loop variable of a
+        ///     deconstructing <c>foreach</c> has no quantity.
+        /// </remarks>
+        internal void AnalyzeForEach(OperationAnalysisContext context)
+        {
+            if (context.Operation is not IForEachLoopOperation { Syntax: ForEachStatementSyntax syntax } loop ||
+                IsVarType(syntax.Type))
+                return;
+
+            var target = GetTypeSyntaxQuantity(syntax.Type);
+
+            // A `float` loop variable drops the unit. Other types, such as `object`, are not a quantity claim.
+            if (!target.IsKnown && !IsNumeric(loop.Locals.FirstOrDefault()?.Type))
+                return;
+
+            var semanticModel = _semanticModels.GetOrAdd(syntax.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+            var elementType = semanticModel.GetForEachStatementInfo(syntax).ElementType;
+            var value = GetElementQuantity(loop.Collection, elementType);
+            if (!IsIncompatibleAssignment(target, value))
+                return;
+
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.IncompatibleAssignment,
+                    syntax.Type.GetLocation(),
+                    Text(value),
+                    Text(target),
+                    Difference(target, value, ValueFactor)));
         }
 
         /// <summary>
@@ -1937,6 +1981,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 ParameterSyntax parameter => parameter.Type,
                 VariableDeclaratorSyntax variable => (variable.Parent as VariableDeclarationSyntax)?.Type,
                 SingleVariableDesignationSyntax { Parent: DeclarationExpressionSyntax declaration } => declaration.Type,
+                ForEachStatementSyntax forEach => forEach.Type,
                 PropertyDeclarationSyntax property => property.Type,
                 IndexerDeclarationSyntax indexer => indexer.Type,
                 MethodDeclarationSyntax method => method.ReturnType,

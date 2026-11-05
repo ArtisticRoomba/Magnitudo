@@ -69,8 +69,8 @@ static Kelvin Mean(Kelvin a, Kelvin b) => (a + b) / 2f;
 A `var` local takes the quantity of its initializer, so `var x = pressure;` is a pressure. The first initializer fixes
 the quantity, and later writes are checked against it like writes to a `Pascal` local. `x = time;` is
 [QNT002](diagnostics.md#qnt002) and `x *= 2f;` is fine. An initializer that is a literal or unknown leaves the local
-unknown, so `var y = 2f;` is not a claim. `out var p` takes the quantity of the `out` parameter. `foreach` variables and
-deconstruction stay unknown.
+unknown, so `var y = 2f;` is not a claim. `out var p` takes the quantity of the `out` parameter. [Loops, tuples, and
+patterns](#loops-tuples-and-patterns) covers `foreach` variables. Deconstruction stays unknown.
 
 `Metre?` carries the same quantity as `Metre`. A method declared as `Task<Metre>` returns a length. Its `return`
 statements are checked against `length`, and `await` on a call to it is a length.
@@ -223,6 +223,23 @@ A `params Metre[]` parameter checks each value of the expanded call. `Sum(a, tim
 rule. A `yield return` follows the `return` rule against the element quantity of the iterator. The element quantity
 comes from `IEnumerable<Metre>`, `IEnumerator<Metre>`, `IAsyncEnumerable<Metre>`, or `[return: ElementQuantity]`. An
 unknown value is a claim here, as in `return`, so `yield return raw;` passes.
+
+## Loops, tuples, and patterns
+
+Some declarations have a variable that the analyzer cannot read from an initializer. It reads the variable from the
+alias written in the declaration, or from the value that the construct unpacks.
+
+A `foreach` variable with an alias type has that quantity. A `var` loop variable takes the element quantity of the
+collection:
+
+```csharp
+foreach (var h in heights) { Second t = h; }   // QNT002: h is a length
+foreach (Metre h in pressures) { }             // QNT002 on the type: the elements are pressures
+foreach (float h in heights) { }               // QNT002: the loop variable drops the unit
+```
+
+The explicit type is compared with the element quantity like an initializer. A `Vector<Pascal>` loop variable follows
+the lane rules. A `var` dictionary entry is a `KeyValuePair`, so it has no quantity.
 
 ## SIMD vectors carry the quantity of their lanes
 
