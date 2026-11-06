@@ -851,7 +851,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task TuplesAndDeconstructionCarryNoQuantity()
+    public async Task SwappedTuplesAndDeconstructionAreErrors()
     {
         const string source = """
                               internal static class Physics
@@ -869,7 +869,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics, Is.Empty);
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT002", "QNT002", "QNT002", "QNT002", "QNT002", "QNT002" }));
     }
 
     [Test]
@@ -2873,6 +2873,99 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(diagnostic => diagnostic.Id),
             Is.EqualTo(new[] { "QNT002", "QNT003" }));
+    }
+
+    [Test]
+    public async Task NestedTupleVariableWithSwappedQuantitiesIsReported()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run((Second, Metre) pair, Metre m)
+                                  {
+                                      ((Metre, Second), Metre) t = (pair, m);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT002", "QNT002" }));
+    }
+
+    [Test]
+    public async Task NestedTupleVariableWithMatchingQuantitiesPasses()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run((Metre, Second) pair, Metre m)
+                                  {
+                                      ((Metre, Second), Metre) t = (pair, m);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.Empty);
+    }
+
+    [Test]
+    public async Task NestedTupleFromMethodReturnIsChecked()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static (Second, Metre) Pair() => default;
+                                  
+                                  internal static void Run(Metre m)
+                                  {
+                                      ((Metre, Second), Metre) t = (Pair(), m);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT002", "QNT002" }));
+    }
+
+    [Test]
+    public async Task NestedTupleVariableInReturnIsQnt004()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static ((Metre, Second), Metre) Run((Second, Metre) pair, Metre m)
+                                  {
+                                      return (pair, m);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT004", "QNT004" }));
+    }
+
+    [Test]
+    public async Task NestedTupleVariableWithUnknownPositionsIsSilent()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run((float, Metre) pair, (Second, float) other, Metre m)
+                                  {
+                                      ((Metre, Metre), Metre) a = (pair, m);
+                                      ((Second, Metre), Metre) b = (other, m);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.Empty);
     }
 
     [Test]
@@ -5874,6 +5967,189 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                       foreach (Vector<float> v in vectors)
                                       {
                                       }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(2));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task TupleFieldsTakeTheDeclaredAliases()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Valid((Metre Distance, Second Time) t)
+                                  {
+                                      Metre d = t.Distance;
+                                      Second s = t.Item2;
+                                      Metre sum = t.Item1 + d;
+                                  }
+
+                                  internal static void Invalid((Metre Distance, Second Time) t)
+                                  {
+                                      Second s = t.Distance;
+                                      Metre d = t.Item2;
+                                      _ = t.Distance + t.Time;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(2));
+        Assert.That(diagnostics.Count(item => item.Id == "QNT001"), Is.EqualTo(1));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002", "QNT001" }));
+    }
+
+    [Test]
+    public async Task TupleFieldOfMethodReturnAndMemberTakesTheAlias()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static (Metre Distance, Second Time) field;
+
+                                  internal static (Metre Distance, Second Time) Pair() => (1f, 2f);
+
+                                  internal static (Metre, (Second, Pascal) Inner) Nested() => (1f, (2f, 3f));
+
+                                  internal static void Valid()
+                                  {
+                                      Metre d = Pair().Distance;
+                                      Second s = Nested().Inner.Item1;
+                                      Second t = field.Time;
+                                  }
+
+                                  internal static void Invalid()
+                                  {
+                                      Second s = Pair().Distance;
+                                      Metre m = Nested().Inner.Item2;
+                                      Metre f = field.Time;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(3));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task TupleLiteralIsCheckedElementByElement()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static (Metre Distance, Second Time) field = (1f, 2f);
+
+                                  internal static (Metre Distance, Second Time) Valid(Metre d, Second t)
+                                  {
+                                      (Metre, Second) local = (d, t);
+                                      field = (d, 3f);
+                                      (float, float) plain = (d, t);
+                                      return (d, t);
+                                  }
+
+                                  internal static (Metre Distance, Second Time) Invalid(Metre d, Second t)
+                                  {
+                                      (Metre, Second) local = (t, d);
+                                      field = (d, d);
+                                      return (t, t);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(3));
+        Assert.That(diagnostics.Count(item => item.Id == "QNT004"), Is.EqualTo(1));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002", "QNT004" }));
+    }
+
+    [Test]
+    public async Task DeconstructionDeclarationGivesVariablesTheirQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static (Metre Distance, Second Time) Pair() => (1f, 2f);
+
+                                  internal static void Valid(Metre x, Second y)
+                                  {
+                                      (Metre d, Second t) = (x, y);
+                                      var (a, b) = (x, y);
+                                      var (c, e) = Pair();
+                                      Metre m = a + c;
+                                      Second s = b + e;
+                                      (var f, Second g) = (x, y);
+                                      Metre n = f;
+                                  }
+
+                                  internal static void Invalid(Metre x, Second y)
+                                  {
+                                      (Metre d, Second t) = (y, x);
+                                      var (a, b) = (x, y);
+                                      Second s = a;
+                                      var (c, e) = Pair();
+                                      Metre m = e;
+                                      (Metre p, Second q) = Pair();
+                                      (Second r, Metre u) = Pair();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(6));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task NestedDeconstructionUsesTheMatchingElement()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre x, Second y, Pascal z)
+                                  {
+                                      var (a, (b, c)) = (x, (y, z));
+                                      Metre m = a;
+                                      Second s = b;
+                                      Pascal p = c;
+                                  }
+
+                                  internal static void Invalid(Metre x, Second y, Pascal z)
+                                  {
+                                      var (a, (b, c)) = (x, (y, z));
+                                      Metre m = c;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(1));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task DeconstructionAssignmentToExistingLocalsIsChecked()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Metre x, Second y)
+                                  {
+                                      Metre d;
+                                      Second t;
+                                      (d, t) = (x, y);
+                                      (d, t) = (y, x);
                                   }
                               }
                               """;

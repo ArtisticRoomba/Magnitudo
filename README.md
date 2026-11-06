@@ -34,7 +34,6 @@ static float Total(Pascal pressure, Kelvin temperature) => pressure + temperatur
   identical by default
 - Functions without a rule, `Math.Sqrt` of an odd exponent, and `Math.Pow` with a constant exponent that is not a
   simple fraction return an unknown quantity
-- Tuples and whole-collection assignments are not checked
 - No fractional exponents
 
 ## Installation

@@ -70,7 +70,7 @@ A `var` local takes the quantity of its initializer, so `var x = pressure;` is a
 the quantity, and later writes are checked against it like writes to a `Pascal` local. `x = time;` is
 [QNT002](diagnostics.md#qnt002) and `x *= 2f;` is fine. An initializer that is a literal or unknown leaves the local
 unknown, so `var y = 2f;` is not a claim. `out var p` takes the quantity of the `out` parameter. [Loops, tuples, and
-patterns](#loops-tuples-and-patterns) covers `foreach` variables. Deconstruction stays unknown.
+patterns](#loops-tuples-and-patterns) covers `foreach` variables and deconstruction.
 
 `Metre?` carries the same quantity as `Metre`. A method declared as `Task<Metre>` returns a length. Its `return`
 statements are checked against `length`, and `await` on a call to it is a length.
@@ -240,6 +240,26 @@ foreach (float h in heights) { }               // QNT002: the loop variable drop
 
 The explicit type is compared with the element quantity like an initializer. A `Vector<Pascal>` loop variable follows
 the lane rules. A `var` dictionary entry is a `KeyValuePair`, so it has no quantity.
+
+A tuple type written with aliases gives each element a quantity. `t.Distance`, `t.Item1`, and a field of a tuple
+returned by a method all read the declared tuple type of the symbol they come from. A `var` tuple has no written
+type, so its fields are unknown. A tuple literal that is assigned, used as an initializer, or returned is checked per
+element. The report goes on the element: QNT002 for an assignment and QNT004 for a `return`.
+A nested tuple that is a variable or a call result is compared with the target position by position. The report goes on the
+whole nested value. A position is checked only when both sides name an alias.
+
+```csharp
+static (Metre Distance, Second Time) Pair(Metre d, Second t) => (t, d);   // QNT004 twice
+```
+
+A deconstruction gives each variable the quantity of the matching element. An explicit alias must agree with the
+element (QNT002). A `var` variable takes the element quantity, whether the right side is a tuple literal or a call
+with an alias tuple type:
+
+```csharp
+var (d, t) = Pair(x, y);        // d is a length, t is a time
+(Second s, Metre m) = Pair(x, y);   // QNT002 twice
+```
 
 ## SIMD vectors carry the quantity of their lanes
 

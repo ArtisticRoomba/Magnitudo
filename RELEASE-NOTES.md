@@ -29,6 +29,10 @@ Do not edit released sections by hand pretty please.
 - The values of a `params` argument list are now checked. `Sum(distance, time)` for `params Metre[]` compiled before and
   now reports QNT003, as does an unannotated value such as `Sum(raw)`.
 - A `yield return` value is now checked against the element quantity of the iterator and reports QNT004.
+- Tuple literals and deconstructions are now checked against written alias types. `(Metre d, Second t) = (time, distance);`
+  compiled before and now reports QNT002.
+- A nested tuple variable in a tuple literal now has its element quantities checked. `((Metre, Second), Metre) t = (pair, m);`
+  compiled before when `pair` was a `(Second, Metre)`, and now reports QNT002.
 
 ### New features
 
@@ -83,6 +87,12 @@ Do not edit released sections by hand pretty please.
   collection rule.
 - A `yield return` in an iterator that returns `IEnumerable<Metre>`, `IEnumerator<Metre>`, or `IAsyncEnumerable<Metre>`
   is checked with the `return` rules. `[return: ElementQuantity]` also sets the element quantity.
+- A tuple type written with aliases gives `t.Distance` and `t.Item1` a quantity, including the fields of a tuple that a
+  method returns. A tuple literal is checked per element when it is assigned or returned.
+- Deconstruction gives each variable a quantity. `var (d, t) = Pair();` takes the element quantities, and an explicit
+  alias such as `(Metre d, Second t)` must agree with them.
+- A nested tuple variable in a tuple literal is checked against the target. `((Metre, Second), Metre) t = (pair, m);`
+  now reports QNT002 or QNT004 when `pair` is a `(Second, Metre)`.
 
 ### Bugfixes
 
