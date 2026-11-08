@@ -30,7 +30,7 @@ Do not edit released sections by hand pretty please.
   now reports QNT003, as does an unannotated value such as `Sum(raw)`.
 - A `yield return` value is now checked against the element quantity of the iterator and reports QNT004.
 - Tuple literals and deconstructions are now checked against written alias types. `(Metre d, Second t) = (time, distance);`
-  compiled before and now reports QNT002.
+  compiled before and now reports QNT002. A declaration pattern such as `pressure is Metre m` reports QNT002 too.
 - A nested tuple variable in a tuple literal now has its element quantities checked. `((Metre, Second), Metre) t = (pair, m);`
   compiled before when `pair` was a `(Second, Metre)`, and now reports QNT002.
 
@@ -93,6 +93,8 @@ Do not edit released sections by hand pretty please.
   alias such as `(Metre d, Second t)` must agree with them.
 - A nested tuple variable in a tuple literal is checked against the target. `((Metre, Second), Metre) t = (pair, m);`
   now reports QNT002 or QNT004 when `pair` is a `(Second, Metre)`.
+- A declaration pattern such as `x is Metre m` or `case Metre m:` gives `m` the alias quantity. `x is var m` takes the
+  quantity of `x`.
 
 ### Bugfixes
 

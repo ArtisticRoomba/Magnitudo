@@ -71,6 +71,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeSwitchExpression, OperationKind.SwitchExpression);
             startContext.RegisterOperationAction(analysis.AnalyzeForEach, OperationKind.Loop);
             startContext.RegisterOperationAction(analysis.AnalyzeDeconstruction, OperationKind.DeconstructionAssignment);
+            startContext.RegisterOperationAction(analysis.AnalyzeDeclarationPattern, OperationKind.DeclarationPattern);
             startContext.RegisterOperationAction(analysis.AnalyzeYieldReturn, OperationKind.YieldReturn);
             startContext.RegisterSymbolAction(
                 analysis.AnalyzeExposedSymbol,
@@ -1602,6 +1603,12 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     var value = GetElementQuantity(semanticModel.GetOperation(forEach.Expression), info.ElementType);
                     return value.IsKnown ? value : QuantityValue.Unknown;
                 }
+                case SingleVariableDesignationSyntax { Parent: VarPatternSyntax pattern }:
+                {
+                    var input = semanticModel.GetOperation(pattern) is { } operation ? GetPatternInput(operation) : null;
+                    var value = Infer(input);
+                    return value.IsKnown ? value : QuantityValue.Unknown;
+                }
                 case SingleVariableDesignationSyntax designation when
                     TryGetDeconstructionPath(designation, out var assignment, out var path):
                 {
@@ -1697,6 +1704,61 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Text(value),
                     Text(target),
                     Difference(target, value, ValueFactor)));
+        }
+
+        /// <summary>
+        ///     Reports QNT002 when <c>x is Metre m</c> names an alias that differs from the known quantity of
+        ///     <c>x</c>.
+        /// </summary>
+        /// <remarks>
+        ///     An unknown input is a claim, like a cast. A pattern nested in a property or positional pattern has
+        ///     no input value here, so it is not checked.
+        /// </remarks>
+        internal void AnalyzeDeclarationPattern(OperationAnalysisContext context)
+        {
+            var pattern = (IDeclarationPatternOperation)context.Operation;
+            if (pattern.Syntax is not DeclarationPatternSyntax syntax)
+                return;
+
+            var target = GetTypeSyntaxQuantity(syntax.Type);
+            if (!target.IsKnown || GetPatternInput(pattern) is not { } input)
+                return;
+
+            var value = Infer(input);
+            if (!AreIncompatible(target, value))
+                return;
+
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.IncompatibleAssignment,
+                    syntax.Type.GetLocation(),
+                    Text(value),
+                    Text(target),
+                    Difference(target, value, ValueFactor)));
+        }
+
+        /// <summary>
+        ///     Returns the value that a pattern matches, or <see langword="null" /> when the pattern is nested.
+        /// </summary>
+        /// <remarks>
+        ///     The pattern can be the right side of <c>is</c>, a <c>case</c> label, or a switch expression arm.
+        ///     An <c>and</c> pattern passes the input to both sides.
+        /// </remarks>
+        private static IOperation? GetPatternInput(IOperation pattern)
+        {
+            var current = pattern.Parent;
+            while (current is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And })
+                current = current.Parent;
+
+            return current switch
+            {
+                IIsPatternOperation isPattern => isPattern.Value,
+                IPatternCaseClauseOperation { Parent: ISwitchCaseOperation { Parent: ISwitchOperation switchOperation } } =>
+                    switchOperation.Value,
+                ISwitchExpressionArmOperation { Parent: ISwitchExpressionOperation switchExpression } =>
+                    switchExpression.Value,
+                _ => null
+            };
         }
 
         /// <summary>
@@ -2341,6 +2403,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 ParameterSyntax parameter => parameter.Type,
                 VariableDeclaratorSyntax variable => (variable.Parent as VariableDeclarationSyntax)?.Type,
                 SingleVariableDesignationSyntax { Parent: DeclarationExpressionSyntax declaration } => declaration.Type,
+                SingleVariableDesignationSyntax { Parent: DeclarationPatternSyntax pattern } => pattern.Type,
                 ForEachStatementSyntax forEach => forEach.Type,
                 PropertyDeclarationSyntax property => property.Type,
                 IndexerDeclarationSyntax indexer => indexer.Type,

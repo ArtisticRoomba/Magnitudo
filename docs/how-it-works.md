@@ -70,7 +70,7 @@ A `var` local takes the quantity of its initializer, so `var x = pressure;` is a
 the quantity, and later writes are checked against it like writes to a `Pascal` local. `x = time;` is
 [QNT002](diagnostics.md#qnt002) and `x *= 2f;` is fine. An initializer that is a literal or unknown leaves the local
 unknown, so `var y = 2f;` is not a claim. `out var p` takes the quantity of the `out` parameter. [Loops, tuples, and
-patterns](#loops-tuples-and-patterns) covers `foreach` variables and deconstruction.
+patterns](#loops-tuples-and-patterns) covers the other places that declare a variable.
 
 `Metre?` carries the same quantity as `Metre`. A method declared as `Task<Metre>` returns a length. Its `return`
 statements are checked against `length`, and `await` on a call to it is a length.
@@ -260,6 +260,10 @@ with an alias tuple type:
 var (d, t) = Pair(x, y);        // d is a length, t is a time
 (Second s, Metre m) = Pair(x, y);   // QNT002 twice
 ```
+
+A declaration pattern takes the quantity of its alias, so `x is Metre m` makes `m` a length. If `x` has a known
+quantity that differs, the type in the pattern is QNT002. An unknown input, such as `object`, is a claim. `x is var m`
+takes the quantity of `x`. The same holds for `case Metre m:` and for the arms of a switch expression.
 
 ## SIMD vectors carry the quantity of their lanes
 

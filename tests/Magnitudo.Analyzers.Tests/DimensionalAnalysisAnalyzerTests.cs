@@ -6161,6 +6161,106 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task PatternVariableTakesTheAlias()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static Metre Valid(object o, float raw)
+                                  {
+                                      if (o is Metre m)
+                                          return m;
+
+                                      switch (o)
+                                      {
+                                          case Metre h:
+                                              return h;
+                                      }
+
+                                      return o switch { Metre k => k, _ => 0f };
+                                  }
+
+                                  internal static void Invalid(object o)
+                                  {
+                                      if (o is Metre m)
+                                      {
+                                          Second s = m;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(1));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task PatternWithConflictingAliasIsAnError()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Pascal p)
+                                  {
+                                      if (p is Metre m)
+                                      {
+                                      }
+
+                                      switch (p)
+                                      {
+                                          case Second s:
+                                              break;
+                                      }
+                                  }
+
+                                  internal static void Valid(Pascal p, Pascal q)
+                                  {
+                                      if (p is Pascal r && r > q)
+                                      {
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(2));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task IsVarPatternTakesTheInputQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre x)
+                                  {
+                                      if (x is var m)
+                                      {
+                                          Metre n = m;
+                                      }
+                                  }
+
+                                  internal static void Invalid(Metre x)
+                                  {
+                                      if (x is var m)
+                                      {
+                                          Second s = m;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Count(item => item.Id == "QNT002"), Is.EqualTo(1));
+        Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT002" }));
+    }
+
+    [Test]
     public async Task ParamsArgumentsAreCheckedAgainstTheElementQuantity()
     {
         const string source = """

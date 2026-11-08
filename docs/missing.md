@@ -44,7 +44,7 @@ reasons a mistake gets through.
   fields are checked.
 - A tuple element with a plain type, as in `(float, Metre) t = (pressure, length);`. Only an element that names an
   alias is checked.
-- Pattern variables from `is`. After `if (x is Metre m)`, `m` has no quantity.
+- A pattern nested in a property or positional pattern, such as `x is { Length: Metre m }`.
 - Collections with a plain `float[]` on one side. `Metre[] xs = raw;` and `Plain(pascals)` pass, because only a known
   element quantity on both sides is compared.
 - Lambdas without a declared return quantity. `() => pressure` assigned to a `Func<Kelvin>` passes.
