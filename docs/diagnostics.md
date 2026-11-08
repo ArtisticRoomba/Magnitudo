@@ -1,7 +1,7 @@
 # Diagnostics
 
-Magnitudo reports ten diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 and QNT008 are errors and
-are on by default. [QNT009](#qnt009) is a warning and is on by default. [QNT007](#qnt007) is a warning and is off by
+Magnitudo reports eleven diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 and QNT008 are errors and
+are on by default. [QNT009](#qnt009) and [QNT010](#qnt010) are warnings and are on by default. [QNT007](#qnt007) is a warning and is off by
 default.
 
 Each message prints a quantity as its exponent vector. The analyzer compares exponents, so the vector is what it
@@ -26,6 +26,7 @@ get no sentence. See
 | [QNT007](#qnt007) | Unchecked quantity | A known operand meets an unannotated one. Off by default. |
 | [QNT008](#qnt008) | Incompatible quantity cast | A cast to an alias changes the quantity of a known value. |
 | [QNT009](#qnt009) | Public quantity needs an attribute | Public API takes its quantity from an alias, which other assemblies cannot see. |
+| [QNT010](#qnt010) | Quantity differs from base member | A member declares a quantity that differs from the member it overrides or implements. |
 
 [Code fixes](#code-fixes) covers the diagnostics that have an editor fix.
 
@@ -384,6 +385,27 @@ carries the properties `Attribute`, `QuantityId`, and `Target` (`return`, `param
 
 An application that no other assembly references has no consumers. Turn the rule off for it with
 `dotnet_diagnostic.QNT009.severity = none` in `.editorconfig`.
+
+## QNT010
+
+`'{0}' has quantity {1}, but '{2}' declares {3}`
+
+A member without a quantity inherits the quantity of the member it overrides or implements. A member that declares its
+own quantity must agree with that base member in dimension and kind. Otherwise code that calls the base member and code
+that calls the override would see different quantities for the same value.
+
+```csharp
+class Base { public virtual Metre Size() => 1f; }
+class Derived : Base { public override Second Size() => 1f; }
+// warning QNT010: 'Derived.Size' has quantity 'time' (Second), but 'Base.Size' declares 'length' (Metre)
+```
+
+The rule covers properties, indexers, method returns, parameters, and element quantities. It reports at the type of the
+member or parameter. A member that conflicts with several base members gets one report for each. The fix is to change
+the quantity of the member or of the base member.
+
+A member with no quantity of its own that implements interfaces with different quantities takes the first one and
+reports nothing. See [Quantities from several interfaces](missing.md#quantities-from-several-interfaces).
 
 ## Code fixes
 

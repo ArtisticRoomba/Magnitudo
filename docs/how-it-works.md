@@ -72,6 +72,19 @@ the quantity, and later writes are checked against it like writes to a `Pascal` 
 unknown, so `var y = 2f;` is not a claim. `out var p` takes the quantity of the `out` parameter. [Loops, tuples, and
 patterns](#loops-tuples-and-patterns) covers the other places that declare a variable.
 
+A property, indexer, method return, or parameter that declares no quantity inherits one. It takes the quantity of the
+member it overrides, or else of the interface member it implements, explicitly or implicitly. A parameter takes the
+quantity of the parameter at the same position. The rule applies to scalar, element, and `Task<T>` quantities. A base
+member in another assembly counts when it has `[Quantity]` or `[ElementQuantity]`. With this interface, `Box.Width`
+is a length even though it is a plain `float`:
+
+```csharp
+interface IShape { [Quantity("length")] float Width { get; } }
+class Box : IShape { public float Width => 1f; }
+```
+
+A member that declares a different quantity than its base member gets [QNT010](diagnostics.md#qnt010).
+
 `Metre?` carries the same quantity as `Metre`. A method declared as `Task<Metre>` returns a length. Its `return`
 statements are checked against `length`, and `await` on a call to it is a length.
 

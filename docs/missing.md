@@ -50,11 +50,12 @@ reasons a mistake gets through.
 - Lambdas without a declared return quantity. `() => pressure` assigned to a `Func<Kelvin>` passes.
 - String concatenation. `"p=" + pressure + " T=" + temperature` is not a sum.
 
-## Quantities that are not inherited
+## Quantities from several interfaces
 
-- An interface member. `[Quantity]` on an interface property does not apply to the implementing property. Code that
-  uses the class sees no quantity. Code that uses the interface does.
-- An override. A member that overrides a `Kelvin` method does not inherit the alias, so declare it again.
+A member that implements interface members with different quantities and declares none takes the first one. The
+analyzer reports nothing. The order is the overridden member, then the interfaces in the order that Roslyn lists them.
+Declare the quantity on the member to make the choice explicit. [QNT010](diagnostics.md#qnt010) then reports each
+base member that disagrees.
 
 ## Code the analyzer skips
 

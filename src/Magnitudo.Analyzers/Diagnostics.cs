@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace Magnitudo.Analyzers;
 
 /// <summary>
-///     The descriptors for QNT000 to QNT009. Each new descriptor needs an entry in
+///     The descriptors for QNT000 to QNT010. Each new descriptor needs an entry in
 ///     <c>AnalyzerReleases.Unshipped.md</c>.
 /// </summary>
 /// <remarks>
@@ -90,6 +90,14 @@ internal static class Diagnostics
         "QNT009",
         "Public quantity needs an attribute",
         "'{0}' has quantity {1} from an alias, which other assemblies cannot see. Add [{2}(\"{3}\")].",
+        Category,
+        DiagnosticSeverity.Warning,
+        true);
+
+    internal readonly static DiagnosticDescriptor ConflictingBaseQuantity = new(
+        "QNT010",
+        "Quantity differs from base member",
+        "'{0}' has quantity {1}, but '{2}' declares {3}",
         Category,
         DiagnosticSeverity.Warning,
         true);

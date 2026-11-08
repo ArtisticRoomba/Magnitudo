@@ -6369,6 +6369,376 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT004" }));
     }
 
+    [Test]
+    public async Task InterfacePropertyQuantityAppliesToImplementingProperty()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              internal interface IShape
+                              {
+                                  [Quantity("length")] float Width { get; }
+                              }
+
+                              internal sealed class Box : IShape
+                              {
+                                  public float Width => 1f;
+                              }
+
+                              internal static class C
+                              {
+                                  internal static Second Run(Box box)
+                                  {
+                                      return box.Width;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public async Task ImplicitInterfaceMethodReturnIsInherited()
+    {
+        const string source = """
+                              internal interface IClock
+                              {
+                                  Second Now();
+                              }
+
+                              internal sealed class Clock : IClock
+                              {
+                                  public float Now() => 1f;
+                              }
+
+                              internal static class C
+                              {
+                                  internal static Metre Run(Clock clock)
+                                  {
+                                      return clock.Now();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public async Task ExplicitInterfaceImplementationInheritsReturnAndParameter()
+    {
+        const string source = """
+                              internal interface IMover
+                              {
+                                  Second Move(Metre distance);
+                              }
+
+                              internal sealed class Mover : IMover
+                              {
+                                  float IMover.Move(float distance)
+                                  {
+                                      Second t = distance;
+                                      return distance;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 distance", "QNT004 distance" }));
+    }
+
+    [Test]
+    public async Task OverrideChecksReturnStatementsAgainstTheVirtualMethod()
+    {
+        const string source = """
+                              internal class Base
+                              {
+                                  public virtual Metre Size() => 1f;
+                              }
+
+                              internal sealed class Derived : Base
+                              {
+                                  public override float Size()
+                                  {
+                                      Second t = default;
+                                      return t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public async Task OverrideInheritsParameterQuantity()
+    {
+        const string source = """
+                              internal class Base
+                              {
+                                  public virtual void Move(Metre distance) { }
+                              }
+
+                              internal sealed class Derived : Base
+                              {
+                                  public override void Move(float distance)
+                                  {
+                                      Second t = distance;
+                                  }
+                              }
+
+                              internal static class C
+                              {
+                                  internal static void Run(Derived d, Second time, Metre length)
+                                  {
+                                      d.Move(time);
+                                      d.Move(length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EquivalentTo(new[] { "QNT002 distance", "QNT003 time" }));
+    }
+
+    [Test]
+    public async Task QuantityIsInheritedThroughAMultiLevelOverrideChain()
+    {
+        const string source = """
+                              internal class A
+                              {
+                                  public virtual Metre Size(Metre x) => x;
+                              }
+
+                              internal class B : A
+                              {
+                                  public override Metre Size(Metre x) => x;
+                              }
+
+                              internal sealed class C : B
+                              {
+                                  public override float Size(float x) => x;
+                              }
+
+                              internal static class Use
+                              {
+                                  internal static Second Run(C c, Second t)
+                                  {
+                                      c.Size(t);
+                                      return c.Size(default);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EquivalentTo(new[] { "QNT003", "QNT004" }));
+    }
+
+    [Test]
+    public async Task OverrideInheritsAsyncAndElementQuantities()
+    {
+        const string source = """
+                              using System.Threading.Tasks;
+                              using Magnitudo;
+
+                              internal class Base
+                              {
+                                  public virtual Task<Metre> Load() => Task.FromResult<Metre>(1f);
+
+                                  [return: ElementQuantity("length")]
+                                  public virtual float[] Samples() => new float[1];
+                              }
+
+                              internal sealed class Derived : Base
+                              {
+                                  public override async Task<float> Load()
+                                  {
+                                      Second t = default;
+                                      return t;
+                                  }
+
+                                  public override float[] Samples()
+                                  {
+                                      Second[] times = new Second[1];
+                                      return times;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT004", "QNT004" }));
+    }
+
+    [Test]
+    public async Task ConflictingOverrideReportsQnt010()
+    {
+        const string source = """
+                              internal class Base
+                              {
+                                  public virtual Metre Size(Metre x) => x;
+                              }
+
+                              internal sealed class Derived : Base
+                              {
+                                  public override Second Size(Second x) => x;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var reported = diagnostics.Where(item => item.Id == "QNT010").ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                reported.Select(item => $"{SpanText(item)} {item.GetMessage()}"),
+                Is.EqualTo(new[]
+                {
+                    "Second 'Derived.Size' has quantity 'time' (Second), but 'Base.Size' declares 'length' (Metre)",
+                    "Second 'Derived.Size.x' has quantity 'time' (Second), but 'Base.Size.x' declares 'length' (Metre)"
+                }));
+            Assert.That(reported.All(item => item.Severity == DiagnosticSeverity.Warning), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task ConflictingInterfaceImplementationReportsQnt010()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              internal interface IShape
+                              {
+                                  [Quantity("length")] float Width { get; }
+                              }
+
+                              internal sealed class Box : IShape
+                              {
+                                  public Second Width => 1f;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Where(item => item.Id == "QNT010").Select(item => SpanText(item)),
+            Is.EqualTo(new[] { "Second" }));
+    }
+
+    [Test]
+    public async Task MatchingQuantitiesDoNotReportQnt010()
+    {
+        const string source = """
+                              internal interface IShape
+                              {
+                                  Metre Width(Metre x);
+                              }
+
+                              internal class Base : IShape
+                              {
+                                  public virtual Metre Width(Metre x) => x;
+                              }
+
+                              internal sealed class Derived : Base
+                              {
+                                  public override Metre Width(Metre x) => x;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task DisagreeingInterfacesGiveTheFirstQuantityWithoutQnt010()
+    {
+        const string source = """
+                              internal interface IA
+                              {
+                                  Metre Get();
+                              }
+
+                              internal interface IB
+                              {
+                                  Second Get();
+                              }
+
+                              internal sealed class Both : IA, IB
+                              {
+                                  public float Get() => 1f;
+                              }
+
+                              internal static class C
+                              {
+                                  internal static Second Run(Both both)
+                                  {
+                                      return both.Get();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public async Task BaseQuantityFromMetadataAttributesIsInherited()
+    {
+        MetadataReference library = CompileLibrary(
+            """
+            using Magnitudo;
+
+            public class Base
+            {
+                [Quantity("length")] public virtual float Width => 1f;
+
+                [return: Quantity("length")]
+                public virtual float Size([Quantity("length")] float x) => x;
+            }
+            """,
+            Catalog);
+
+        const string source = """
+                              internal sealed class Derived : Base
+                              {
+                                  public override float Width => 2f;
+
+                                  public override float Size(float x)
+                                  {
+                                      Second t = x;
+                                      return t;
+                                  }
+                              }
+
+                              internal static class C
+                              {
+                                  internal static Second Run(Derived d)
+                                  {
+                                      return d.Width;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog, library);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EquivalentTo(new[] { "QNT002 x", "QNT004 t", "QNT004 d.Width" }));
+    }
+
     private static Task<ImmutableArray<Diagnostic>> Analyze(
         string source, string catalog,
         params MetadataReference[] references)

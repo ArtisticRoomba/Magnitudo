@@ -8,6 +8,10 @@ Do not edit released sections by hand pretty please.
 
 ### Breaking changes
 
+- Implementations and overrides now inherit quantities. An implementation that returns or passes a value of the wrong
+  quantity now reports QNT002, QNT003, or QNT004 through the inherited quantity.
+- The new warning QNT010 reports a member whose quantity conflicts with its base member. A project that builds with
+  `-warnaserror` fails until it fixes the declaration.
 - A `var` local initialized from a dimensionless expression, such as `var r = a / b;`, is now dimensionless instead
   of unknown. Passing it to a parameter with a dimension reports QNT003.
 - The result of `Exp`, `Log`, `Sin`, `Cos`, and the other transcendental functions is now dimensionless. Assigning it
@@ -36,6 +40,10 @@ Do not edit released sections by hand pretty please.
 
 ### New features
 
+- Quantities are inherited. A property, indexer, method return, or parameter without a quantity takes the quantity of
+  the member it overrides or the interface member it implements. This applies to scalar, element, and `Task<T>`
+  quantities, and to base members in other assemblies that carry `[Quantity]` or `[ElementQuantity]`.
+- QNT010 warns when a member declares a quantity that differs from the member it overrides or implements.
 - `Magnitudo.Analyzers` ships code fixes. QNT002 and QNT004 change the declared type to a matching alias. The fix offers
   only aliases with the same storage type as the code it changes, and has a Fix All action.
 - The QNT003 code fix casts an unannotated argument to the parameter alias, as in `SetTarget((Kelvin)raw)`. It offers
