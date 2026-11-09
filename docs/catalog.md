@@ -23,7 +23,7 @@ stableId | Alias | global::System.Single | baseDimension=exponent,... | options
 | `stableId` | An identifier. `[Quantity("...")]` refers to the quantity by this name. |
 | `Alias` | An identifier, unique across the catalog, and not a C# keyword. Code uses it as a type name. |
 | Storage type | A type name. The generator maps it to a `global using` target and does not check that the type exists. Native integers are rejected. |
-| Dimensions | Comma-separated `name=exponent` pairs with integer exponents. `1` or an empty field means dimensionless. |
+| Dimensions | Comma-separated `name=exponent` pairs with integer exponents, or an expression over other quantity IDs (see [Derived lines](#derived-lines)). `1` or an empty field means dimensionless. |
 | Options | Optional. A comma-separated list of `kind=name` and `affine`. See [Kinds and absolute quantities](#kinds-and-absolute-quantities). |
 
 An identifier starts with a letter or `_` and continues with letters, digits, or `_`. The parser drops zero exponents,
@@ -67,6 +67,49 @@ names `var`, `dynamic`, `nint`, `nuint`, and `_`. An alias named `var` would cha
 
 Two aliases with the same exponents are compatible, so `Kelvin` and `Kelvin64` mix freely. The analyzer does not check
 the narrowing from `double` to `float`. The C# compiler handles that as usual.
+
+## Derived lines
+
+Writing `mass=1,length=-1,time=-2` for every derived quantity is tedious and easy to get wrong. A dimensions field can
+instead name other quantities and combine them. Pressure is force per area, so the line says so:
+
+```text
+length   | Metre       | float | length=1
+time     | Second      | float | time=1
+mass     | Kilogram    | float | mass=1
+area     | SquareMetre | float | length^2
+force    | Newton      | float | mass * length / time^2
+pressure | Pascal      | float | force / area
+```
+
+The parser picks the form from the field. A field with `=` is a list of pairs. An empty field or `1` is dimensionless.
+Anything else is an expression, so a bare `length` is a reference to the quantity with ID `length`.
+
+An expression is one or more terms joined by `*` and `/`. Both operators are left-associative, so `a / b * c` is
+`(a / b) * c`. A term is one of these:
+
+- A quantity ID, such as `force`.
+- The number `1`, as in `1 / time`.
+- An expression in parentheses.
+
+Any term can end with `^` and a signed integer, as in `length^2`, `time^-1`, or `(length / time)^2`. The power binds
+tighter than `*` and `/`. Whitespace is allowed anywhere between tokens.
+
+The parser resolves references after it reads every `.magnitudo` file. A line can reference a quantity that a later
+line or another file declares. The result is the same dimension as the pair form, so the generated aliases and the
+analysis do not change.
+
+A derived line takes only the dimension of the quantities it references. It does not take their `kind` or `affine`
+option. Declare those on the derived line, in the fifth field:
+
+```text
+energy | Joule       | float | force * length | kind=energy
+torque | NewtonMetre | float | force * length | kind=torque
+```
+
+A derived line that fails is skipped, like any other invalid line. Unknown IDs, cycles, syntax errors, and exponents
+outside the range of an integer report [QNT000](diagnostics.md#qnt000) on the line. A line that references a skipped
+line is skipped too, with its own error that names the missing ID. [Catalog errors](#catalog-errors) lists the messages.
 
 ## Kinds and absolute quantities
 
@@ -232,6 +275,13 @@ loads. The analyzer reads the same catalog but stays silent, so each error appea
 | `... \| kind=9a` | `Kind name '9a' must be an identifier.` |
 | `... \| affine,affine` | `Option 'affine' is listed more than once.` |
 | `... \| ` (empty options) | `The options field is empty. Use 'kind=<name>' or 'affine'.` |
+| `x \| X \| float \| length /` | `Invalid dimension expression 'length /': expected a quantity ID, '1', or '('.` |
+| `x \| X \| float \| length time` | `Invalid dimension expression 'length time': unexpected 't'.` |
+| `x \| X \| float \| length^` | `Invalid dimension expression 'length^': expected an integer after '^'.` |
+| `x \| X \| float \| duration` (no such ID) | `Dimensions reference unknown quantity 'duration'.` |
+| `a \| A \| float \| b` and `b \| B \| float \| a` | `Quantity 'a' depends on itself: a -> b -> a.` on both lines |
+| `x \| X \| float \| (length^2000000000)^2` | `A dimension exponent is outside the range of an integer.` |
+| A line that references a skipped line `bad` | `Dimensions reference quantity 'bad', which is skipped because its line has an error.` |
 | A second line with alias `Pascal` | `Alias 'Pascal' is declared more than once.` |
 | A second line with ID `pressure` | `Quantity ID 'pressure' is declared more than once.` |
 | `pressure \| Pascal \| nint \| mass=1` | `Storage type 'nint' is not supported. Use 'int' or 'long'.` |
@@ -245,7 +295,7 @@ loads. The analyzer reads the same catalog but stays silent, so each error appea
 | `convert \| nope \| C \| global::System.Single \| 1 \| 0` | `Conversion 'C' references unknown quantity 'nope'.` |
 | A second `convert` line for `C` | `Conversion unit 'C' is declared more than once.` |
 
-The unknown-quantity error has no file location. The parser finds it only after it reads the whole catalog. A catalog
+The unknown-reference errors of derived lines point at the offending line. The unknown-quantity error of a conversion has no file location. The parser finds it only after it reads the whole catalog. A catalog
 with only `convert` lines reports it for every conversion.
 
 The parser does not check that a storage type exists. A typo such as `global::System.Singel` appears as an ordinary C#

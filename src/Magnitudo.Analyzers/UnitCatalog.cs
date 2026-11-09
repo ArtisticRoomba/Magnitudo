@@ -64,7 +64,7 @@ internal sealed class UnitCatalog
         IEnumerable<AdditionalText> files, CancellationToken cancellationToken,
         Action<Diagnostic>? reportDiagnostic = null)
     {
-        var definitions = new List<QuantityDefinition>();
+        var pending = new List<PendingDefinition>();
         var conversions = new List<UnitConversionDefinition>();
         var conversionNames = new HashSet<string>(StringComparer.Ordinal);
         var aliases = new HashSet<string>(StringComparer.Ordinal);
@@ -105,27 +105,18 @@ internal sealed class UnitCatalog
                         aliases.Add(definition.Alias);
                         ids.Add(definition.Id);
 
-                        definitions.Add(definition);
+                        definition.Source = new LineSource(file.Path, text, lineIndex);
+                        pending.Add(definition);
                     }
                 }
                 catch (FormatException exception)
                 {
-                    if (reportDiagnostic is null)
-                        continue;
-
-                    var textLine = text.Lines[lineIndex];
-                    var location = Location.Create(
-                        file.Path,
-                        textLine.Span,
-                        new LinePositionSpan(
-                            new LinePosition(lineIndex, 0),
-                            new LinePosition(lineIndex, textLine.Span.Length)));
-
-                    reportDiagnostic(Diagnostic.Create(Diagnostics.InvalidCatalog, location, exception.Message));
+                    reportDiagnostic?.Invoke(CreateDiagnostic(new LineSource(file.Path, text, lineIndex), exception.Message));
                 }
             }
         }
 
+        var definitions = ResolveDefinitions(pending, reportDiagnostic);
         if (definitions.Count == 0 && conversions.Count == 0)
             return Empty;
 
@@ -148,7 +139,170 @@ internal sealed class UnitCatalog
         return definitions.Count == 0 ? Empty : catalog;
     }
 
-    private static QuantityDefinition ParseQuantityLine(string line)
+    private static Diagnostic CreateDiagnostic(LineSource source, string message)
+    {
+        var textLine = source.Text.Lines[source.LineIndex];
+        var location = Location.Create(
+            source.Path,
+            textLine.Span,
+            new LinePositionSpan(
+                new LinePosition(source.LineIndex, 0),
+                new LinePosition(source.LineIndex, textLine.Span.Length)));
+
+        return Diagnostic.Create(Diagnostics.InvalidCatalog, location, message);
+    }
+
+    /// <summary>
+    ///     Resolves the derived lines once the parser has read every file, so a line can reference a quantity
+    ///     that a later line or file declares.
+    /// </summary>
+    /// <param name="pending">The lines that passed the per-line checks, in catalog order.</param>
+    /// <param name="reportDiagnostic">Receives QNT000 on each line that fails to resolve.</param>
+    /// <returns>
+    ///     The definitions in catalog order. A line that references an unknown ID, a cycle, an overflowing exponent, or
+    ///     a skipped line is left out.
+    /// </returns>
+    private static List<QuantityDefinition> ResolveDefinitions(
+        List<PendingDefinition> pending, Action<Diagnostic>? reportDiagnostic)
+    {
+        var byId = pending.ToDictionary(definition => definition.Id, StringComparer.Ordinal);
+        var results = new Dictionary<string, Resolution>(StringComparer.Ordinal);
+        var stack = new List<string>();
+        var definitions = new List<QuantityDefinition>();
+
+        foreach (var definition in pending)
+        {
+            var resolution = Resolve(definition.Id, byId, results, stack);
+            if (resolution.Dimensions is null)
+            {
+                reportDiagnostic?.Invoke(CreateDiagnostic(definition.Source!, resolution.Message!));
+                continue;
+            }
+
+            definitions.Add(
+                new QuantityDefinition(
+                    definition.Id, definition.Alias, definition.StorageType, resolution.Dimensions,
+                    definition.Kind, definition.IsAffine));
+        }
+
+        return definitions;
+    }
+
+    /// <summary>
+    ///     Resolves one line. The result is cached, so each line is evaluated once.
+    /// </summary>
+    /// <remarks>
+    ///     <paramref name="stack" /> holds the IDs being resolved. A reference to an ID on the stack is a cycle. Every line
+    ///     in the cycle reports the cycle. A line outside the cycle that references it reports the missing ID.
+    /// </remarks>
+    private static Resolution Resolve(
+        string id, Dictionary<string, PendingDefinition> byId, Dictionary<string, Resolution> results,
+        List<string> stack)
+    {
+        if (results.TryGetValue(id, out var cached))
+            return cached;
+
+        var definition = byId[id];
+        if (definition.Expression is null)
+            return results[id] = new Resolution(definition.Dimensions!, null, null);
+
+        stack.Add(id);
+        Resolution resolution;
+        try
+        {
+            var exponents = Evaluate(definition.Expression, id, byId, results, stack);
+            resolution = new Resolution(new DimensionVector(exponents.ToImmutableSortedDictionary(StringComparer.Ordinal)), null, null);
+        }
+        catch (ResolveException exception)
+        {
+            resolution = new Resolution(null, exception.Message, exception.CycleMembers);
+        }
+        finally
+        {
+            stack.RemoveAt(stack.Count - 1);
+        }
+
+        return results[id] = resolution;
+    }
+
+    private static Dictionary<string, int> Evaluate(
+        DimensionExpression expression, string owner, Dictionary<string, PendingDefinition> byId,
+        Dictionary<string, Resolution> results, List<string> stack)
+    {
+        try
+        {
+            switch (expression.Operator)
+            {
+                case ExpressionOperator.One:
+                    return new Dictionary<string, int>(StringComparer.Ordinal);
+                case ExpressionOperator.Reference:
+                    return EvaluateReference(expression.Id!, owner, byId, results, stack);
+                case ExpressionOperator.Power:
+                {
+                    var operand = Evaluate(expression.Left!, owner, byId, results, stack);
+                    var powered = new Dictionary<string, int>(StringComparer.Ordinal);
+                    foreach (var pair in operand)
+                    {
+                        int exponent = checked(pair.Value * expression.Exponent);
+                        if (exponent != 0)
+                            powered[pair.Key] = exponent;
+                    }
+
+                    return powered;
+                }
+                default:
+                {
+                    var left = Evaluate(expression.Left!, owner, byId, results, stack);
+                    var right = Evaluate(expression.Right!, owner, byId, results, stack);
+                    int sign = expression.Operator == ExpressionOperator.Multiply ? 1 : -1;
+                    foreach (var pair in right)
+                    {
+                        left.TryGetValue(pair.Key, out int current);
+                        int exponent = checked(current + sign * pair.Value);
+                        if (exponent == 0)
+                            left.Remove(pair.Key);
+                        else
+                            left[pair.Key] = exponent;
+                    }
+
+                    return left;
+                }
+            }
+        }
+        catch (OverflowException)
+        {
+            throw new ResolveException("A dimension exponent is outside the range of an integer.", null);
+        }
+    }
+
+    private static Dictionary<string, int> EvaluateReference(
+        string referenced, string owner, Dictionary<string, PendingDefinition> byId,
+        Dictionary<string, Resolution> results, List<string> stack)
+    {
+        if (!byId.ContainsKey(referenced))
+            throw new ResolveException($"Dimensions reference unknown quantity '{referenced}'.", null);
+
+        int index = stack.IndexOf(referenced);
+        if (index >= 0)
+        {
+            var members = stack.Skip(index).ToArray();
+            throw new ResolveException(
+                $"Quantity '{referenced}' depends on itself: {string.Join(" -> ", members.Append(referenced))}.",
+                members);
+        }
+
+        var resolution = Resolve(referenced, byId, results, stack);
+        if (resolution.Dimensions is not null)
+            return resolution.Dimensions.ToExponentDictionary();
+
+        if (resolution.CycleMembers is not null && resolution.CycleMembers.Contains(owner))
+            throw new ResolveException(resolution.Message!, resolution.CycleMembers);
+
+        throw new ResolveException(
+            $"Dimensions reference quantity '{referenced}', which is skipped because its line has an error.", null);
+    }
+
+    private static PendingDefinition ParseQuantityLine(string line)
     {
         string[] parts = line.Split('|');
         if (parts.Length is not (4 or 5))
@@ -167,39 +321,49 @@ internal sealed class UnitCatalog
             throw new FormatException(
                 $"Storage type '{storageType}' is not supported. Use 'int' or 'long'.");
 
-        var dimensions = ImmutableSortedDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
         string dimensionText = parts[3].Trim();
-        if (dimensionText.Length != 0 && dimensionText != "1")
-        {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string dimensionEntry in dimensionText.Split(','))
-            {
-                string[] pair = dimensionEntry.Split('=');
-                if (pair.Length != 2 ||
-                    !IsIdentifier(pair[0].Trim()) ||
-                    !int.TryParse(
-                        pair[1].Trim(),
-                        NumberStyles.Integer,
-                        CultureInfo.InvariantCulture,
-                        out int exponent))
-                    throw new FormatException($"Invalid dimension entry '{dimensionEntry.Trim()}'.");
-
-                string name = pair[0].Trim();
-                if (!names.Add(name))
-                    throw new FormatException($"Dimension '{name}' is listed more than once.");
-
-                if (exponent != 0)
-                    dimensions[name] = exponent;
-            }
-        }
+        DimensionVector? vector = null;
+        DimensionExpression? expression = null;
+        if (dimensionText.Contains('='))
+            vector = ParseDimensionPairs(dimensionText);
+        else if (dimensionText.Length == 0 || dimensionText == "1")
+            vector = DimensionVector.Dimensionless;
+        else
+            expression = DimensionExpressionParser.Parse(dimensionText);
 
         string? kind = null;
         var isAffine = false;
         if (parts.Length == 5)
             ParseOptions(parts[4], out kind, out isAffine);
 
-        return new QuantityDefinition(
-            id, alias, storageType, new DimensionVector(dimensions.ToImmutable()), kind, isAffine);
+        return new PendingDefinition(id, alias, storageType, vector, expression, kind, isAffine);
+    }
+
+    private static DimensionVector ParseDimensionPairs(string dimensionText)
+    {
+        var dimensions = ImmutableSortedDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string dimensionEntry in dimensionText.Split(','))
+        {
+            string[] pair = dimensionEntry.Split('=');
+            if (pair.Length != 2 ||
+                !IsIdentifier(pair[0].Trim()) ||
+                !int.TryParse(
+                    pair[1].Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int exponent))
+                throw new FormatException($"Invalid dimension entry '{dimensionEntry.Trim()}'.");
+
+            string name = pair[0].Trim();
+            if (!names.Add(name))
+                throw new FormatException($"Dimension '{name}' is listed more than once.");
+
+            if (exponent != 0)
+                dimensions[name] = exponent;
+        }
+
+        return new DimensionVector(dimensions.ToImmutable());
     }
 
     /// <summary>
@@ -319,12 +483,266 @@ internal sealed class UnitCatalog
         return first.Trim() == "convert";
     }
 
-    private static bool IsIdentifier(string value)
+    internal static bool IsIdentifier(string value)
     {
         if (value.Length == 0 || !(char.IsLetter(value[0]) || value[0] == '_'))
             return false;
 
         return value.Skip(1).All(character => char.IsLetterOrDigit(character) || character == '_');
+    }
+}
+
+/// <summary>
+///     Where a catalog line came from, so a late error can point at it.
+/// </summary>
+internal sealed class LineSource
+{
+    internal LineSource(string path, SourceText text, int lineIndex)
+    {
+        Path = path;
+        Text = text;
+        LineIndex = lineIndex;
+    }
+
+    internal string Path { get; }
+    internal SourceText Text { get; }
+    internal int LineIndex { get; }
+}
+
+/// <summary>
+///     A quantity line that passed the per-line checks. A derived line holds an expression until the parser has read the
+///     whole catalog.
+/// </summary>
+internal sealed class PendingDefinition
+{
+    internal PendingDefinition(
+        string id, string alias, string storageType, DimensionVector? dimensions,
+        DimensionExpression? expression, string? kind, bool isAffine)
+    {
+        Id = id;
+        Alias = alias;
+        StorageType = storageType;
+        Dimensions = dimensions;
+        Expression = expression;
+        Kind = kind;
+        IsAffine = isAffine;
+    }
+
+    internal string Id { get; }
+    internal string Alias { get; }
+    internal string StorageType { get; }
+
+    /// <summary>
+    ///     The dimension of a line that uses <c>name=exponent</c> pairs, or <see langword="null" /> for a derived line.
+    /// </summary>
+    internal DimensionVector? Dimensions { get; }
+
+    /// <summary>
+    ///     The parsed expression of a derived line, or <see langword="null" /> for a pair line.
+    /// </summary>
+    internal DimensionExpression? Expression { get; }
+
+    internal string? Kind { get; }
+    internal bool IsAffine { get; }
+    internal LineSource? Source { get; set; }
+}
+
+/// <summary>
+///     The outcome of resolving one line: a dimension, or a message and the IDs of the cycle that caused it.
+/// </summary>
+internal sealed class Resolution
+{
+    internal Resolution(DimensionVector? dimensions, string? message, IReadOnlyCollection<string>? cycleMembers)
+    {
+        Dimensions = dimensions;
+        Message = message;
+        CycleMembers = cycleMembers;
+    }
+
+    internal DimensionVector? Dimensions { get; }
+    internal string? Message { get; }
+    internal IReadOnlyCollection<string>? CycleMembers { get; }
+}
+
+/// <summary>
+///     Signals that a derived line cannot resolve. <see cref="CycleMembers" /> is set when the cause is a cycle.
+/// </summary>
+internal sealed class ResolveException : Exception
+{
+    internal ResolveException(string message, IReadOnlyCollection<string>? cycleMembers) : base(message)
+    {
+        CycleMembers = cycleMembers;
+    }
+
+    internal IReadOnlyCollection<string>? CycleMembers { get; }
+}
+
+internal enum ExpressionOperator
+{
+    One,
+    Reference,
+    Multiply,
+    Divide,
+    Power
+}
+
+/// <summary>
+///     A node of a dimension expression such as <c>force / area</c>.
+/// </summary>
+internal sealed class DimensionExpression
+{
+    internal DimensionExpression(
+        ExpressionOperator op, string? id = null, DimensionExpression? left = null,
+        DimensionExpression? right = null, int exponent = 0)
+    {
+        Operator = op;
+        Id = id;
+        Left = left;
+        Right = right;
+        Exponent = exponent;
+    }
+
+    internal ExpressionOperator Operator { get; }
+
+    /// <summary>
+    ///     The referenced quantity ID of a <see cref="ExpressionOperator.Reference" /> node.
+    /// </summary>
+    internal string? Id { get; }
+
+    internal DimensionExpression? Left { get; }
+    internal DimensionExpression? Right { get; }
+
+    /// <summary>
+    ///     The exponent of a <see cref="ExpressionOperator.Power" /> node.
+    /// </summary>
+    internal int Exponent { get; }
+}
+
+/// <summary>
+///     Parses <c>term (('*' | '/') term)*</c>, where a term is an ID, <c>1</c>, or a parenthesized expression, with an
+///     optional <c>^</c> and a signed integer.
+/// </summary>
+/// <remarks>
+///     Operators are left-associative, so <c>a / b * c</c> is <c>(a / b) * c</c>. The power binds tighter than
+///     <c>*</c> and <c>/</c>.
+/// </remarks>
+internal sealed class DimensionExpressionParser
+{
+    private readonly string _text;
+    private int _position;
+
+    private DimensionExpressionParser(string text)
+    {
+        _text = text;
+    }
+
+    /// <exception cref="FormatException">The text is not a valid expression.</exception>
+    internal static DimensionExpression Parse(string text)
+    {
+        var parser = new DimensionExpressionParser(text);
+        var expression = parser.ParseExpression();
+        parser.SkipWhitespace();
+        if (parser._position < text.Length)
+            throw parser.Error($"unexpected '{text[parser._position]}'");
+
+        return expression;
+    }
+
+    private FormatException Error(string detail)
+    {
+        return new FormatException($"Invalid dimension expression '{_text}': {detail}.");
+    }
+
+    private void SkipWhitespace()
+    {
+        while (_position < _text.Length && char.IsWhiteSpace(_text[_position]))
+            _position++;
+    }
+
+    private DimensionExpression ParseExpression()
+    {
+        var left = ParseTerm();
+        while (true)
+        {
+            SkipWhitespace();
+            if (_position >= _text.Length || _text[_position] is not ('*' or '/'))
+                return left;
+
+            var op = _text[_position] == '*' ? ExpressionOperator.Multiply : ExpressionOperator.Divide;
+            _position++;
+            left = new DimensionExpression(op, left: left, right: ParseTerm());
+        }
+    }
+
+    private DimensionExpression ParseTerm()
+    {
+        SkipWhitespace();
+        if (_position >= _text.Length)
+            throw Error("expected a quantity ID, '1', or '('");
+
+        DimensionExpression term;
+        char current = _text[_position];
+        if (current == '(')
+        {
+            _position++;
+            term = ParseExpression();
+            SkipWhitespace();
+            if (_position >= _text.Length || _text[_position] != ')')
+                throw Error("expected ')'");
+
+            _position++;
+        }
+        else if (char.IsLetter(current) || current == '_')
+        {
+            int start = _position;
+            while (_position < _text.Length && (char.IsLetterOrDigit(_text[_position]) || _text[_position] == '_'))
+                _position++;
+
+            term = new DimensionExpression(ExpressionOperator.Reference, _text.Substring(start, _position - start));
+        }
+        else if (current == '1' && !(_position + 1 < _text.Length && char.IsLetterOrDigit(_text[_position + 1])))
+        {
+            _position++;
+            term = new DimensionExpression(ExpressionOperator.One);
+        }
+        else
+        {
+            // Show the whole token, so `10` reads as '10' and not as the '1' that the parser stopped after.
+            int end = _position + 1;
+            if (char.IsLetterOrDigit(current))
+            {
+                while (end < _text.Length && (char.IsLetterOrDigit(_text[end]) || _text[end] == '_'))
+                    end++;
+            }
+
+            throw Error($"expected a quantity ID, '1', or '(' but found '{_text.Substring(_position, end - _position)}'");
+        }
+
+        SkipWhitespace();
+        if (_position >= _text.Length || _text[_position] != '^')
+            return term;
+
+        _position++;
+        SkipWhitespace();
+        int numberStart = _position;
+        if (_position < _text.Length && _text[_position] is '+' or '-')
+            _position++;
+
+        int digitsStart = _position;
+        while (_position < _text.Length && _text[_position] is >= '0' and <= '9')
+            _position++;
+
+        if (digitsStart == _position)
+            throw Error("expected an integer after '^'");
+
+        if (!int.TryParse(
+                _text.Substring(numberStart, _position - numberStart),
+                NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture,
+                out int exponent))
+            throw Error("a dimension exponent is outside the range of an integer");
+
+        return new DimensionExpression(ExpressionOperator.Power, left: term, exponent: exponent);
     }
 }
 
@@ -420,6 +838,14 @@ internal sealed class DimensionVector : IEquatable<DimensionVector>
     public bool IsScalar()
     {
         return _exponents.All(e => e.Value == 0);
+    }
+
+    /// <summary>
+    ///     Copies the nonzero exponents into a mutable dictionary.
+    /// </summary>
+    internal Dictionary<string, int> ToExponentDictionary()
+    {
+        return _exponents.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
     }
 
     internal DimensionVector Multiply(DimensionVector other)

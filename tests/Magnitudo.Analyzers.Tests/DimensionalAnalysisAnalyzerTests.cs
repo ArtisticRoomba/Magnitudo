@@ -3324,8 +3324,6 @@ public sealed class DimensionalAnalysisAnalyzerTests
             }));
     }
 
-    [TestCase("mass:1", "mass:1")]
-    [TestCase("mass", "mass")]
     [TestCase("mass=", "mass=")]
     [TestCase("=1", "=1")]
     [TestCase("mass=abc", "mass=abc")]
@@ -3518,6 +3516,17 @@ public sealed class DimensionalAnalysisAnalyzerTests
                 Is.EqualTo("Invalid units catalog: Conversion 'Inch' references unknown quantity 'nope'."));
             Assert.That(diagnostic.Location, Is.EqualTo(Location.None));
         });
+    }
+
+    [Test]
+    public void DimensionTokenThatStartsWithADigitIsShownWhole()
+    {
+        Assert.That(
+            CatalogMessages(DerivedBase + "\nx | X | float | 10"),
+            Is.EqualTo(new[]
+            {
+                "Invalid units catalog: Invalid dimension expression '10': expected a quantity ID, '1', or '(' but found '10'."
+            }));
     }
 
     [Test]
@@ -6785,10 +6794,16 @@ public sealed class DimensionalAnalysisAnalyzerTests
         CSharpCompilation compilation, string catalog,
         out ImmutableArray<Diagnostic> diagnostics)
     {
-        var additionalText = new InMemoryAdditionalText("Test.magnitudo", catalog);
+        return GenerateAliases(compilation, [new InMemoryAdditionalText("Test.magnitudo", catalog)], out diagnostics);
+    }
+
+    private static Compilation GenerateAliases(
+        CSharpCompilation compilation, AdditionalText[] additionalTexts,
+        out ImmutableArray<Diagnostic> diagnostics)
+    {
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
             [new QuantityAliasGenerator().AsSourceGenerator()],
-            [additionalText],
+            additionalTexts,
             (CSharpParseOptions)compilation.SyntaxTrees.Single().Options);
 
         driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out diagnostics);
@@ -7500,6 +7515,261 @@ public sealed class DimensionalAnalysisAnalyzerTests
     {
         GenerateAliases(CreateCompilation("internal static class C { }"), catalog, out var diagnostics);
         return diagnostics;
+    }
+
+    private const string DerivedBase = """
+                                       length | Metre | float | length=1
+                                       time | Second | float | time=1
+                                       mass | Kilogram | float | mass=1
+                                       """;
+
+    private static string[] CatalogMessages(string catalog)
+    {
+        return ParseCatalog(catalog).Select(diagnostic => diagnostic.GetMessage()).ToArray();
+    }
+
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeDerived(string body, string catalog)
+    {
+        return await Analyze("internal static class C { " + body + " }", DerivedBase + "\n" + catalog);
+    }
+
+    [Test]
+    public async Task DerivedLineQuotientResolvesToTheCombinedDimension()
+    {
+        const string catalog = """
+                               force | Newton | float | mass * length / time^2
+                               area | SquareMetre | float | length^2
+                               pressure | Pascal | float | force / area
+                               """;
+
+        var diagnostics = await AnalyzeDerived(
+            "static Pascal F(Kilogram m, Metre l, Second t) => m / l / (t * t);", catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task DerivedLineWithPowerHasTheScaledExponent()
+    {
+        var diagnostics = await AnalyzeDerived(
+            "static SquareMetre F(Metre a, Metre b) => a * b;\n" +
+            "static Metre G(Metre a, Metre b) => a * b;",
+            "area | SquareMetre | float | length^2");
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public async Task DerivedLineAppliesAPowerToAParenthesizedExpression()
+    {
+        var diagnostics = await AnalyzeDerived(
+            "static Q F(Metre l, Second t, Kilogram m) => (l / t) * (l / t) * m;",
+            "energy | Q | float | (length / time)^2 * mass");
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task DerivedLineAcceptsOneWhitespaceAndSignedPowers()
+    {
+        var diagnostics = await AnalyzeDerived(
+            "static F A(Second t) => 1f / t;\nstatic F2 B(Second t) => 1f / (t * t);\nstatic U D(Metre a, Metre b) => a / b;",
+            "frequency | F | float | 1/time\nfrequency2 | F2 | float | time ^ -2\nunit | U | float | length^+0 / length^0");
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task DerivedLineMayReferenceALaterLine()
+    {
+        var diagnostics = await AnalyzeDerived(
+            "static Pascal F(Newton f, SquareMetre a) => f / a;",
+            "pressure | Pascal | float | force / area\n" +
+            "force | Newton | float | mass * length / time^2\n" +
+            "area | SquareMetre | float | length^2");
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public void DerivedLineMayReferenceALineInAnotherFile()
+    {
+        var compilation = GenerateAliases(
+            CreateCompilation("internal static class C { internal static Hertz H; }"),
+            [
+                new InMemoryAdditionalText("A.magnitudo", "frequency | Hertz | float | 1 / time"),
+                new InMemoryAdditionalText("B.magnitudo", "time | Second | float | time=1")
+            ],
+            out ImmutableArray<Diagnostic> diagnostics);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Is.Empty);
+            Assert.That(
+                compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+                Is.Empty);
+        });
+    }
+
+    [Test]
+    public void DerivedLineReportsAnUnknownReferenceOnItsLine()
+    {
+        var diagnostic = ParseCatalog(DerivedBase + "\nspeed | Speed | float | length / duration").Single();
+        var span = diagnostic.Location.GetLineSpan();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                diagnostic.GetMessage(),
+                Is.EqualTo("Invalid units catalog: Dimensions reference unknown quantity 'duration'."));
+            Assert.That(span.StartLinePosition.Line, Is.EqualTo(3));
+        });
+    }
+
+    [Test]
+    public void ColonInsteadOfEqualsIsASyntaxError()
+    {
+        Assert.That(
+            CatalogMessages("pressure | Pascal | float | mass:1"),
+            Is.EqualTo(new[] { "Invalid units catalog: Invalid dimension expression 'mass:1': unexpected ':'." }));
+    }
+
+    [Test]
+    public void BareIdentifierWithoutAQuantityIsAnUnknownReference()
+    {
+        Assert.That(
+            CatalogMessages("pressure | Pascal | float | mass"),
+            Is.EqualTo(new[] { "Invalid units catalog: Dimensions reference unknown quantity 'mass'." }));
+    }
+
+    [Test]
+    public void BareIdentifierIsAReferenceNotAPair()
+    {
+        Assert.That(CatalogMessages(DerivedBase + "\nl2 | L2 | float | length"), Is.Empty);
+    }
+
+    [Test]
+    public void DerivedLinesThatFormACycleAreBothSkipped()
+    {
+        var diagnostics = ParseCatalog(
+            DerivedBase + "\na | A | float | b\nb | B | float | a\nc | C | float | a * length");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Has.Length.EqualTo(3));
+            Assert.That(diagnostics[0].GetMessage(), Does.Contain("depends on itself").And.Contain("a -> b -> a"));
+            Assert.That(diagnostics[1].GetMessage(), Does.Contain("depends on itself"));
+            Assert.That(diagnostics[2].GetMessage(), Does.Contain("reference quantity 'a'"));
+            Assert.That(diagnostics.Select(diagnostic => diagnostic.Location.GetLineSpan().StartLinePosition.Line),
+                Is.EqualTo(new[] { 3, 4, 5 }));
+        });
+    }
+
+    [Test]
+    public void DerivedLineMayReferenceItself()
+    {
+        Assert.That(
+            CatalogMessages("a | A | float | a"),
+            Is.EqualTo(new[] { "Invalid units catalog: Quantity 'a' depends on itself: a -> a." }));
+    }
+
+    [TestCase("length /", "Invalid dimension expression 'length /': expected a quantity ID, '1', or '('.")]
+    [TestCase("length * * time", "Invalid dimension expression 'length * * time': expected a quantity ID, '1', or '(' but found '*'.")]
+    [TestCase("(length", "Invalid dimension expression '(length': expected ')'.")]
+    [TestCase("length)", "Invalid dimension expression 'length)': unexpected ')'.")]
+    [TestCase("length^", "Invalid dimension expression 'length^': expected an integer after '^'.")]
+    [TestCase("length^x", "Invalid dimension expression 'length^x': expected an integer after '^'.")]
+    [TestCase("length^1.5", "Invalid dimension expression 'length^1.5': unexpected '.'.")]
+    [TestCase("2 * length", "Invalid dimension expression '2 * length': expected a quantity ID, '1', or '(' but found '2'.")]
+    [TestCase("length time", "Invalid dimension expression 'length time': unexpected 't'.")]
+    [TestCase("length^99999999999", "Invalid dimension expression 'length^99999999999': a dimension exponent is outside the range of an integer.")]
+    public void DerivedLineRejectsBadSyntax(string expression, string message)
+    {
+        Assert.That(
+            CatalogMessages(DerivedBase + "\nx | X | float | " + expression),
+            Is.EqualTo(new[] { "Invalid units catalog: " + message }));
+    }
+
+    [Test]
+    public void DerivedLineReportsAnExponentOverflow()
+    {
+        Assert.That(
+            CatalogMessages(DerivedBase + "\nx | X | float | (length^2000000000)^2\ny | Y | float | x^2"),
+            Is.EqualTo(new[]
+            {
+                "Invalid units catalog: A dimension exponent is outside the range of an integer.",
+                "Invalid units catalog: Dimensions reference quantity 'x', which is skipped because its line has an error."
+            }));
+    }
+
+    [Test]
+    public void DerivedLineReferencingASkippedLineIsSkippedWithItsOwnError()
+    {
+        var compilation = GenerateAliases(
+            CreateCompilation("internal static class C { internal static Speed S; internal static Metre M; }"),
+            DerivedBase + "\nbad | Bad | float | length=1.5\nspeed | Speed | float | bad / time",
+            out ImmutableArray<Diagnostic> diagnostics);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Has.Length.EqualTo(2));
+            Assert.That(diagnostics[1].GetMessage(), Does.Contain("unknown quantity 'bad'"));
+            Assert.That(
+                compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+                    .Select(diagnostic => diagnostic.GetMessage()),
+                Has.Some.Contain("Speed"));
+        });
+    }
+
+    [Test]
+    public void DerivedLineSkippedByItsOwnErrorDoesNotBlockTheOthers()
+    {
+        var compilation = GenerateAliases(
+            CreateCompilation("internal static class C { internal static Y V; }"),
+            DerivedBase + "\nx | X | float | nope\ny | Y | float | length",
+            out ImmutableArray<Diagnostic> diagnostics);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Has.Length.EqualTo(1));
+            Assert.That(
+                compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+                Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task DerivedLineDeclaresItsOwnKindAndDoesNotInheritOne()
+    {
+        const string catalog = """
+                               energy | Joule | float | mass * length^2 / time^2 | kind=energy
+                               work | Work | float | energy
+                               torque | NewtonMetre | float | energy | kind=torque
+                               """;
+
+        var diagnostics = await AnalyzeDerived(
+            "static Joule A(NewtonMetre t) => t;\n" +
+            "static Work B(Joule e) => e;\n" +
+            "static Joule D(Work w) => w;",
+            catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public async Task DerivedLineDoesNotInheritTheAffineFlag()
+    {
+        const string catalog = """
+                               temperature | Kelvin | float | temperature=1 | affine
+                               temperatureDelta | KelvinDelta | float | temperature
+                               """;
+
+        var diagnostics = await AnalyzeDerived(
+            "static KelvinDelta Sum(KelvinDelta a, KelvinDelta b) => a + b;\n" +
+            "static Kelvin Bad(Kelvin a, Kelvin b) => a + b;",
+            catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT001" }));
     }
 
     private static string SpanText(Diagnostic diagnostic)

@@ -58,8 +58,9 @@ pressure       | Pascal              | global::System.Single | mass=1,length=-1,
 gasCoefficient | PascalPerMoleKelvin | global::System.Single | mass=1,length=-1,time=-2,amount=-1,temperature=-1
 ```
 
-Each line is a quantity: a stable ID, the alias name, the storage type, and the dimension exponents. The
-[catalog format](catalog.md) covers every field.
+Each line is a quantity: a stable ID, the alias name, the storage type, and the dimension. The dimension is a list of
+exponents or an expression over other quantities, such as `force / area`. The [catalog format](catalog.md) covers every
+field.
 
 ## Use the aliases
 
