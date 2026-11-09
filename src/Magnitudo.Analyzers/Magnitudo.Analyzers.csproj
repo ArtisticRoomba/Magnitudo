@@ -43,6 +43,12 @@
               Pack="true"
               PackagePath="analyzers/dotnet/cs"
               Visible="false"/>
+        <None Include="Catalogs\SI.magnitudo"
+              Pack="true"
+              PackagePath="catalogs"/>
+        <None Include="build\Magnitudo.Analyzers.props"
+              Pack="true"
+              PackagePath="build"/>
     </ItemGroup>
 
 </Project>

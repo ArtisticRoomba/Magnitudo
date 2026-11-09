@@ -256,6 +256,46 @@ A zero scale is invalid because `To<Unit>` divides by it. The parser checks the 
 the storage type. `1e-50` becomes `0f` in `float`, so the parser rejects it. It also rejects a value outside the range
 of the type, such as `1e30` for `decimal`.
 
+## SI catalog
+
+Most projects start by typing the same SI quantities. The `Magnitudo.Analyzers` package ships them in
+[`SI.magnitudo`](../src/Magnitudo.Analyzers/Catalogs/SI.magnitudo). The file has these lines:
+
+- The seven base quantities.
+- `Ratio` and `Radian`.
+- The named derived units from `Hertz` to `Henry`.
+- Common compounds such as `Pascal`, `MetrePerSecond`, and `NewtonMetre`.
+- Conversions for `Celsius`, `Kilometre`, `Gram`, `Hour`, `Bar`, and a few more.
+
+The catalog is off by default, because a project that declares its own `Metre` would get duplicate-alias errors. Turn it
+on with an MSBuild property:
+
+```xml
+<PropertyGroup>
+    <MagnitudoIncludeSICatalog>true</MagnitudoIncludeSICatalog>
+</PropertyGroup>
+```
+
+The package adds the file as an `AdditionalFiles` item through `build/Magnitudo.Analyzers.props`. Your own `.magnitudo`
+files still load, and they can reference SI IDs in derived lines:
+
+```text
+wavenumber | Wavenumber | float | 1 / length
+```
+
+The SI catalog is all-or-nothing. Do not redeclare its aliases or IDs, because that is a duplicate error. Keep a
+project-specific variant under another alias and ID, or leave the property off and copy the lines you want.
+
+SI IDs use lowerCamel names such as `length`, `temperature`, and `luminousIntensity`. `Kelvin` is a plain quantity.
+Thermodynamic formulas multiply and add kelvins freely, and `affine` is opt-in. To forbid adding two absolute
+temperatures, declare your own affine quantity next to the SI one:
+
+```text
+absoluteTemperature | AbsoluteKelvin | float | temperature | affine
+```
+
+`Joule` has `kind=energy` and `NewtonMetre` has `kind=torque`, so the two do not mix by accident.
+
 ## Catalog errors
 
 The generator reports a malformed line as [QNT000](diagnostics.md#qnt000) and skips it. The rest of the catalog still

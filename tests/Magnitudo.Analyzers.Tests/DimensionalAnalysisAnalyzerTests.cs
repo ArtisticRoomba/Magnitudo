@@ -7772,6 +7772,75 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT001" }));
     }
 
+    private static string SiCatalog =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Catalogs", "SI.magnitudo"));
+
+    [Test]
+    public void BundledSiCatalogParsesWithoutErrors()
+    {
+        Assert.That(ParseCatalog(SiCatalog), Is.Empty);
+    }
+
+    [Test]
+    public async Task BundledSiCatalogHasTheExpectedDimensions()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  static Pascal Pressure(Kilogram m, Metre l, Second t) => m / l / (t * t);
+                                  static Ohm Resistance(Kilogram m, Metre l, Second t, Ampere i) => m * l * l / (t * t * t * i * i);
+                                  static Tesla Flux(Kilogram m, Second t, Ampere i) => m / (t * t * i);
+                                  static Henry Inductance(Kilogram m, Metre l, Second t, Ampere i) => m * l * l / (t * t * i * i);
+                                  static Siemens Conductance(Ohm r) => 1f / r;
+                                  static Joule Energy(Newton f, Metre l) => f * l;
+                                  static Watt Power(Joule e, Second t) => e / t;
+                                  static Volt Voltage(Watt w, Ampere i) => w / i;
+                                  static Hertz Frequency(Second t) => 1f / t;
+                                  static JoulePerKelvin Capacity(Joule e, Kelvin k) => e / k;
+                                  static MetrePerSecondSquared Acceleration(Metre l, Second t) => l / (t * t);
+                                  static Radian Angle(Metre a, Metre b) => a / b;
+                              }
+                              """;
+
+        Assert.That(await Analyze(source, SiCatalog), Is.Empty);
+    }
+
+    [Test]
+    public async Task BundledSiCatalogDistinguishesTorqueFromEnergy()
+    {
+        var diagnostics = await Analyze(
+            "internal static class C { static Joule F(NewtonMetre t) => t; }", SiCatalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public void BundledSiCatalogGeneratesConversions()
+    {
+        var compilation = GenerateAliases(
+            CreateCompilation("internal static class C { internal static float K = Magnitudo.Generated.UnitConversions.FromCelsius(20f); internal static float P = Magnitudo.Generated.UnitConversions.FromKilopascal(101f); }"),
+            SiCatalog,
+            out ImmutableArray<Diagnostic> diagnostics);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostics, Is.Empty);
+            Assert.That(
+                compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+                Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task ProjectCatalogCanDeriveFromSiIds()
+    {
+        var diagnostics = await Analyze(
+            "internal static class C { static Wavenumber F(Metre l) => 1f / l; }",
+            SiCatalog + "\nwavenumber | Wavenumber | float | 1 / length");
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
     private static string SpanText(Diagnostic diagnostic)
     {
         return diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan);

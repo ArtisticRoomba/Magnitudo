@@ -43,7 +43,9 @@ dotnet add package Magnitudo --prerelease
 dotnet add package Magnitudo.Analyzers --prerelease
 ```
 
-Then add a `.magnitudo` catalog as an `AdditionalFiles` item. [Getting started](https://github.com/ArtisticRoomba/Magnitudo/blob/master/docs/install.md) walks through it.
+Then add a `.magnitudo` catalog as an `AdditionalFiles` item, or set
+`<MagnitudoIncludeSICatalog>true</MagnitudoIncludeSICatalog>` to use the bundled SI catalog.
+[Getting started](https://github.com/ArtisticRoomba/Magnitudo/blob/master/docs/install.md) walks through it.
 
 ## Recommended reading
 

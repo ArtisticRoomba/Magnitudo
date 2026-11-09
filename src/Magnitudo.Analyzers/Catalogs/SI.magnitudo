@@ -1,0 +1,50 @@
+# The Magnitudo SI catalog. Set <MagnitudoIncludeSICatalog>true</MagnitudoIncludeSICatalog> to include it.
+# The catalog is all-or-nothing, so do not redeclare these aliases or IDs in your own .magnitudo files.
+# Temperature is plain, not affine. Define your own affine quantity if you need to forbid adding two temperatures.
+
+# Dimensionless
+ratio                  | Ratio                 | float | 1
+angle                  | Radian                | float | 1
+
+# Base quantities
+length                 | Metre                 | float | length=1
+time                   | Second                | float | time=1
+mass                   | Kilogram              | float | mass=1
+current                | Ampere                | float | current=1
+temperature            | Kelvin                | float | temperature=1
+amount                 | Mole                  | float | amount=1
+luminousIntensity      | Candela               | float | luminousIntensity=1
+
+# Named derived units
+frequency              | Hertz                 | float | 1/time
+force                  | Newton                | float | mass * length / time^2
+pressure               | Pascal                | float | force / area
+energy                 | Joule                 | float | force * length | kind=energy
+power                  | Watt                  | float | energy / time
+charge                 | Coulomb               | float | current * time
+voltage                | Volt                  | float | power / current
+capacitance            | Farad                 | float | charge / voltage
+resistance             | Ohm                   | float | voltage / current
+conductance            | Siemens               | float | 1 / resistance
+magneticFlux           | Weber                 | float | voltage * time
+magneticFluxDensity    | Tesla                 | float | magneticFlux / area
+inductance             | Henry                 | float | magneticFlux / current
+
+# Common compound quantities
+area                   | SquareMetre           | float | length^2
+volume                 | CubicMetre            | float | length^3
+velocity               | MetrePerSecond        | float | length / time
+acceleration           | MetrePerSecondSquared | float | velocity / time
+density                | KilogramPerCubicMetre | float | mass / volume
+torque                 | NewtonMetre           | float | force * length | kind=torque
+heatCapacity           | JoulePerKelvin        | float | energy / temperature
+
+# External units
+convert | temperature | Celsius    | float | 1       | 273.15
+convert | length      | Kilometre  | float | 1000    | 0
+convert | length      | Millimetre | float | 0.001   | 0
+convert | mass        | Gram       | float | 0.001   | 0
+convert | time        | Minute     | float | 60      | 0
+convert | time        | Hour       | float | 3600    | 0
+convert | pressure    | Bar        | float | 100000  | 0
+convert | pressure    | Kilopascal | float | 1000    | 0

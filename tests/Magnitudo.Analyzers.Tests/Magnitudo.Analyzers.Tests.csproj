@@ -29,6 +29,12 @@
     </ItemGroup>
 
     <ItemGroup>
+        <None Include="..\..\src\Magnitudo.Analyzers\Catalogs\SI.magnitudo"
+              Link="Catalogs\SI.magnitudo"
+              CopyToOutputDirectory="PreserveNewest"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <Using Include="NUnit.Framework"/>
     </ItemGroup>
 

@@ -1,0 +1,11 @@
+<Project>
+
+    <PropertyGroup>
+        <MagnitudoIncludeSICatalog Condition="'$(MagnitudoIncludeSICatalog)' == ''">false</MagnitudoIncludeSICatalog>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(MagnitudoIncludeSICatalog)' == 'true'">
+        <AdditionalFiles Include="$(MSBuildThisFileDirectory)..\catalogs\SI.magnitudo" Link="SI.magnitudo"/>
+    </ItemGroup>
+
+</Project>

@@ -43,6 +43,9 @@ Do not edit released sections by hand pretty please.
 - A quantity line can derive its dimension from other quantities, as in `pressure | Pascal | float | force / area`.
   The expression supports `*`, `/`, parentheses, and integer powers such as `length^2`. References resolve after the
   parser reads every file, so order does not matter. A derived line does not inherit `kind` or `affine`.
+- `Magnitudo.Analyzers` bundles an SI catalog with the base quantities, the named derived units, common compounds, and
+  conversions for `Celsius`, `Kilometre`, `Hour`, `Bar`, and others. Set `<MagnitudoIncludeSICatalog>true</MagnitudoIncludeSICatalog>`
+  to include it. The default is off.
 - Quantities are inherited. A property, indexer, method return, or parameter without a quantity takes the quantity of
   the member it overrides or the interface member it implements. This applies to scalar, element, and `Task<T>`
   quantities, and to base members in other assemblies that carry `[Quantity]` or `[ElementQuantity]`.

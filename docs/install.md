@@ -62,6 +62,20 @@ Each line is a quantity: a stable ID, the alias name, the storage type, and the 
 exponents or an expression over other quantities, such as `force / area`. The [catalog format](catalog.md) covers every
 field.
 
+### Start from the SI catalog
+
+The package ships the SI quantities, so a project can skip the base and derived lines. Set one property and the
+aliases `Metre`, `Second`, `Pascal`, `Newton`, and the rest exist:
+
+```xml
+<PropertyGroup>
+    <MagnitudoIncludeSICatalog>true</MagnitudoIncludeSICatalog>
+</PropertyGroup>
+```
+
+Do not redeclare those aliases in your own catalog. Your catalog can add lines that reference SI IDs, as in
+`wavenumber | Wavenumber | float | 1 / length`. The [SI catalog](catalog.md#si-catalog) section lists what it contains.
+
 ## Use the aliases
 
 The generator emits one `global using` per line, so `Metre`, `Kelvin`, `Pascal`, and the rest are now types in every file:
