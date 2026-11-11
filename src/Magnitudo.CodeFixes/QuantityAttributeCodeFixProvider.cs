@@ -13,7 +13,9 @@ namespace Magnitudo.CodeFixes;
 /// </summary>
 /// <remarks>
 ///     The fix adds a new attribute list and never merges into an existing one. A return target is written as
-///     <c>[return: Quantity("id")]</c>. The attribute uses the short name when the file has <c>using Magnitudo;</c>.
+///     <c>[return: Quantity("id")]</c>. A positional record parameter can need two lists, <c>[Quantity("id")]</c>
+///     for the parameter and <c>[property: Quantity("id")]</c> for the generated property. The attributes stay on the
+///     line of the parameter, so a long parameter list is not reflowed. The attribute uses the short name when the file has <c>using Magnitudo;</c>.
 ///     Otherwise it uses the full name <c>Magnitudo.Quantity</c>, and the fix adds no using directive.
 /// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(QuantityAttributeCodeFixProvider)), Shared]
@@ -47,12 +49,29 @@ public sealed class QuantityAttributeCodeFixProvider : CodeFixProvider
         if (declaration is null)
             return;
 
+        // Both keys are absent for a plain parameter, which always needs its own attribute.
+        var addProperty = diagnostic.Properties.TryGetValue(CodeFixHelpers.RecordProperty, out var recordProperty) &&
+                          recordProperty == "true";
+        var addParameter = !diagnostic.Properties.TryGetValue(CodeFixHelpers.ParameterMissing, out var missing) ||
+                           missing != "false";
+
+        var targets = new List<string?>();
+        if (addParameter)
+            targets.Add(target == "return" ? "return" : null);
+
+        if (addProperty)
+            targets.Add("property");
+
+        var title = "Add " + string.Join(
+            " and ",
+            targets.Select(item => "[" + (item is null ? string.Empty : item + ": ") + attribute + "(\"" + id + "\")]"));
+
         context.RegisterCodeFix(
             CodeAction.Create(
-                "Add [" + (target == "return" ? "return: " : string.Empty) + attribute + "(\"" + id + "\")]",
+                title,
                 _ => Task.FromResult(
                     context.Document.WithSyntaxRoot(
-                        root.ReplaceNode(declaration, AddAttribute(root, declaration, attribute, id, target == "return")))),
+                        root.ReplaceNode(declaration, AddAttributes(root, declaration, attribute, id, targets)))),
                 "QNT009.AddAttribute"),
             diagnostic);
     }
@@ -82,24 +101,21 @@ public sealed class QuantityAttributeCodeFixProvider : CodeFixProvider
         };
     }
 
-    private static SyntaxNode AddAttribute(SyntaxNode root, SyntaxNode declaration, string attribute, string id, bool isReturn)
+    private static SyntaxNode AddAttributes(
+        SyntaxNode root, SyntaxNode declaration, string attribute, string id, List<string?> targets)
     {
         var name = HasMagnitudoUsing(root) ? attribute : "Magnitudo." + attribute;
-        var list = SyntaxFactory.AttributeList(
-            SyntaxFactory.SingletonSeparatedList(
-                SyntaxFactory.Attribute(
-                    SyntaxFactory.ParseName(name),
-                    SyntaxFactory.AttributeArgumentList(
-                        SyntaxFactory.SingletonSeparatedList(
-                            SyntaxFactory.AttributeArgument(
-                                SyntaxFactory.LiteralExpression(
-                                    SyntaxKind.StringLiteralExpression,
-                                    SyntaxFactory.Literal(id))))))));
-
-        if (isReturn)
+        var additions = new List<AttributeListSyntax>();
+        foreach (var target in targets)
         {
-            list = list.WithTarget(
-                SyntaxFactory.AttributeTargetSpecifier(SyntaxFactory.Token(SyntaxKind.ReturnKeyword)));
+            // Parsed nodes carry no elastic trivia, so the formatter that runs after a code action leaves the
+            // spacing between adjacent lists alone.
+            var text = "[" + (target is null ? string.Empty : target + ": ") + name + "(" +
+                       SyntaxFactory.Literal(id).Text + ")]";
+            var list = SyntaxFactory.ParseParameterList("(" + text + " int p)").Parameters[0].AttributeLists[0]
+                .WithoutTrivia();
+
+            additions.Add(list);
         }
 
         var firstToken = declaration.GetFirstToken();
@@ -114,30 +130,36 @@ public sealed class QuantityAttributeCodeFixProvider : CodeFixProvider
         // A parameter keeps the attribute on its line. A member gets its own line at its own indentation.
         var indentation = leading.Reverse().TakeWhile(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia)).Take(1);
         var separator = declaration is ParameterSyntax
-            ? SyntaxFactory.TriviaList(SyntaxFactory.Space)
+            ? SyntaxFactory.TriviaList(SyntaxFactory.Whitespace(" "))
             : SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(CodeFixHelpers.GetEndOfLine(root)));
 
         if (lists.Count > 0)
         {
-            list = list.WithLeadingTrivia(declaration is ParameterSyntax ? default : SyntaxFactory.TriviaList(indentation))
-                .WithTrailingTrivia(separator);
+            var added = additions.Select(
+                list => list.WithLeadingTrivia(declaration is ParameterSyntax ? default : SyntaxFactory.TriviaList(indentation))
+                    .WithTrailingTrivia(separator));
 
             return declaration switch
             {
-                ParameterSyntax parameter => parameter.WithAttributeLists(parameter.AttributeLists.Add(list)),
-                _ => ((MemberDeclarationSyntax)declaration).WithAttributeLists(lists.Add(list))
+                ParameterSyntax parameter => parameter.WithAttributeLists(parameter.AttributeLists.AddRange(added)),
+                _ => ((MemberDeclarationSyntax)declaration).WithAttributeLists(lists.AddRange(added))
             };
         }
 
-        list = list.WithLeadingTrivia(leading).WithTrailingTrivia(separator);
+        var fresh = additions.Select(
+            (list, index) => (index == 0 ? list.WithLeadingTrivia(leading) : list.WithLeadingTrivia(
+                declaration is ParameterSyntax ? default : SyntaxFactory.TriviaList(indentation)))
+                .WithTrailingTrivia(separator));
+
         var stripped = declaration.ReplaceToken(
             firstToken,
             firstToken.WithLeadingTrivia(declaration is ParameterSyntax ? default : SyntaxFactory.TriviaList(indentation)));
 
+        var freshLists = SyntaxFactory.List(fresh);
         return stripped switch
         {
-            ParameterSyntax parameter => parameter.WithAttributeLists(SyntaxFactory.SingletonList(list)),
-            _ => ((MemberDeclarationSyntax)stripped).WithAttributeLists(SyntaxFactory.SingletonList(list))
+            ParameterSyntax parameter => parameter.WithAttributeLists(freshLists),
+            _ => ((MemberDeclarationSyntax)stripped).WithAttributeLists(freshLists)
         };
     }
 

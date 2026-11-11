@@ -351,7 +351,7 @@ The fix is to correct the value, or to convert it with a catalog conversion. Do 
 
 ## QNT009
 
-`'{0}' has quantity {1} from an alias, which other assemblies cannot see. Add [{2}("{3}")].`
+`'{0}' has quantity {1} from an alias, which other assemblies cannot see. Add {2}.`
 
 An alias erases to its primitive type in the compiled assembly. Code that references the library sees `float`, so the
 analyzer cannot check calls into it. The attribute carries the quantity in metadata. The rule reports a declaration that
@@ -379,9 +379,26 @@ The fix is to add the attribute that the message names. The code fix does this.
 public static void Set([Quantity("pressure")] Pascal pressure) { }
 ```
 
+A positional record parameter also declares a property. C# puts an unqualified attribute only on the parameter, so
+the generated property stays a plain `float` for other assemblies. The property needs its own
+`[property: Quantity("id")]`. The rule reports one QNT009 on the parameter type until both attributes exist.
+
+```csharp
+public sealed record Op(Kelvin Temperature);
+// warning QNT009: 'Temperature' has quantity 'temperature' (Kelvin) from an alias, which other assemblies cannot
+// see. Add [Quantity("temperature")] and [property: Quantity("temperature")].
+
+public sealed record Op([Quantity("temperature")] [property: Quantity("temperature")] Kelvin Temperature);
+```
+
+A property that the record body declares itself is an ordinary property. It carries its own `[Quantity]`, and the
+parameter needs only the parameter attribute.
+
 The rule skips overrides and explicit interface implementations, because the base declaration holds the contract. It
 skips generated code. Events are not checked. The diagnostic
 carries the properties `Attribute`, `QuantityId`, and `Target` (`return`, `parameter`, or `member`) for the code fix.
+A record parameter adds `RecordProperty` (`true` when the property attribute is missing) and `ParameterMissing`
+(`true` when the parameter attribute is missing).
 
 An application that no other assembly references has no consumers. Turn the rule off for it with
 `dotnet_diagnostic.QNT009.severity = none` in `.editorconfig`.
@@ -418,7 +435,7 @@ project, or a solution.
 | [QNT002](#qnt002) | Changes the declared type of a local, field, or property to an alias that matches the value. |
 | [QNT003](#qnt003) | Casts an unannotated argument to an alias that matches the parameter. |
 | [QNT004](#qnt004) | Changes the return type of the method, local function, property, or indexer to an alias that matches the value. |
-| [QNT009](#qnt009) | Adds `[Quantity("id")]`, `[ElementQuantity("id")]`, or `[return: Quantity("id")]`. |
+| [QNT009](#qnt009) | Adds `[Quantity("id")]`, `[ElementQuantity("id")]`, or `[return: Quantity("id")]`. A record parameter also gets `[property: Quantity("id")]`. |
 
 A fix offers one action per matching alias that has the same storage type as the code it changes. A `float` value gets
 `Kelvin` and a `double` value gets `Kelvin64`, because the other alias would change the value type. The QNT002 fix

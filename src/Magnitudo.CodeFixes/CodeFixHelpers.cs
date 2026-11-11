@@ -21,6 +21,8 @@ internal static class CodeFixHelpers
     internal const string Attribute = "Attribute";
     internal const string QuantityId = "QuantityId";
     internal const string Target = "Target";
+    internal const string RecordProperty = "RecordProperty";
+    internal const string ParameterMissing = "ParameterMissing";
 
     /// <summary>
     ///     Reads a comma-separated alias list from a diagnostic property.

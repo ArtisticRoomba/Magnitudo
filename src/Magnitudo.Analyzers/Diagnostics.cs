@@ -89,7 +89,7 @@ internal static class Diagnostics
     internal readonly static DiagnosticDescriptor PublicQuantityNeedsAttribute = new(
         "QNT009",
         "Public quantity needs an attribute",
-        "'{0}' has quantity {1} from an alias, which other assemblies cannot see. Add [{2}(\"{3}\")].",
+        "'{0}' has quantity {1} from an alias, which other assemblies cannot see. Add {2}.",
         Category,
         DiagnosticSeverity.Warning,
         true);

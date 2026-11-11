@@ -37,6 +37,8 @@ Do not edit released sections by hand pretty please.
   compiled before and now reports QNT002. A declaration pattern such as `pressure is Metre m` reports QNT002 too.
 - A nested tuple variable in a tuple literal now has its element quantities checked. `((Metre, Second), Metre) t = (pair, m);`
   compiled before when `pair` was a `(Second, Metre)`, and now reports QNT002.
+- A public record with alias-typed parameters that carry only the parameter attribute now reports QNT009 for the
+  missing `[property: Quantity("id")]`. A project that builds with `-warnaserror` fails until it adds the attribute.
 
 ### New features
 
@@ -112,7 +114,9 @@ Do not edit released sections by hand pretty please.
 
 ### Bugfixes
 
-*None yet*
+- QNT009 and its code fix now cover the property of a positional record parameter. An unqualified attribute reaches
+  only the parameter, so other assemblies saw a plain `float` on `op.Temperature`. The rule now asks for
+  `[property: Quantity("id")]` as well, and the fix adds both lists.
 
 ### Other
 

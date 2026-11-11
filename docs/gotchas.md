@@ -62,7 +62,9 @@ library's `Kelvin` field reports [QNT002](diagnostics.md#qnt002) against `unanno
 
 Public API therefore needs `[Quantity]` or `[ElementQuantity]`. The analyzer reports public and protected
 declarations that use an alias without one. That warning is [QNT009](diagnostics.md#qnt009), and its message names the
-attribute to add. An application that no other assembly references can turn the rule off.
+attribute to add. A positional record needs two attributes per parameter, `[Quantity("id")]` and `[property: Quantity("id")]`, because
+the generated property does not inherit the parameter attribute. An application that no other assembly references can
+turn the rule off.
 
 ## A hoisted vector constant is not a literal
 

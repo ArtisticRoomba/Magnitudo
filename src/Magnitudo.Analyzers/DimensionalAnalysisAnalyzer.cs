@@ -2081,7 +2081,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     if (!IsExposed(property) || property.IsOverride || !property.ExplicitInterfaceImplementations.IsEmpty)
                         break;
 
-                    // A record's primary constructor parameter also declares a property. The parameter reports.
+                    // A record's primary constructor parameter also declares a property. The parameter reports for both.
                     if (!property.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is ParameterSyntax))
                     {
                         ReportExposed(
@@ -2127,7 +2127,48 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         private void ReportParameters(SymbolAnalysisContext context, ImmutableArray<IParameterSymbol> parameters)
         {
             foreach (var parameter in parameters)
-                ReportExposed(context, parameter, parameter.Name, "parameter", parameter.GetAttributes());
+            {
+                ReportExposed(
+                    context,
+                    parameter,
+                    parameter.Name,
+                    "parameter",
+                    parameter.GetAttributes(),
+                    GetRecordProperty(parameter));
+            }
+        }
+
+        /// <summary>
+        ///     Returns the property that the compiler generates for a parameter of a record's primary constructor.
+        /// </summary>
+        /// <returns>
+        ///     The property, or <see langword="null" /> when the parameter is not a primary constructor parameter of a
+        ///     record, the body declares the property itself, or other assemblies cannot see the property. An explicit
+        ///     property is a normal member and has its own check.
+        /// </returns>
+        /// <remarks>
+        ///     An unqualified attribute on such a parameter applies only to the parameter. The generated property
+        ///     needs <c>[property: Quantity("id")]</c> to carry the quantity into metadata.
+        /// </remarks>
+        private static IPropertySymbol? GetRecordProperty(IParameterSymbol parameter)
+        {
+            if (parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Constructor } constructor ||
+                !parameter.DeclaringSyntaxReferences.Any(
+                    reference => reference.GetSyntax() is ParameterSyntax
+                    {
+                        Parent: ParameterListSyntax { Parent: RecordDeclarationSyntax }
+                    }))
+                return null;
+
+            foreach (var member in constructor.ContainingType.GetMembers(parameter.Name))
+            {
+                if (member is IPropertySymbol { IsStatic: false, IsIndexer: false } property &&
+                    property.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is ParameterSyntax) &&
+                    IsExposed(property))
+                    return property;
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -2157,7 +2198,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
         private void ReportExposed(
             SymbolAnalysisContext context, ISymbol symbol, string name, string target,
-            ImmutableArray<AttributeData> attributes)
+            ImmutableArray<AttributeData> attributes, IPropertySymbol? recordProperty = null)
         {
             TypeSyntax? typeSyntax = null;
             foreach (var reference in symbol.DeclaringSyntaxReferences)
@@ -2189,13 +2230,32 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return;
 
             var attributeType = "Magnitudo." + attributeName + "Attribute";
-            if (attributes.Any(attribute => attribute.AttributeClass?.ToDisplayString() == attributeType))
+            var parameterMissing = !attributes.Any(attribute => attribute.AttributeClass?.ToDisplayString() == attributeType);
+            var propertyMissing = recordProperty is not null &&
+                                  !recordProperty.GetAttributes()
+                                      .Any(attribute => attribute.AttributeClass?.ToDisplayString() == attributeType);
+
+            if (!parameterMissing && !propertyMissing)
                 return;
 
             var properties = ImmutableDictionary<string, string?>.Empty
                 .Add("Attribute", attributeName)
                 .Add("QuantityId", id)
                 .Add("Target", target);
+
+            var add = "[" + attributeName + "(\"" + id + "\")]";
+            if (recordProperty is not null)
+            {
+                var propertyAttribute = "[property: " + attributeName + "(\"" + id + "\")]";
+                properties = properties
+                    .Add("RecordProperty", propertyMissing ? "true" : "false")
+                    .Add("ParameterMissing", parameterMissing ? "true" : "false");
+
+                name = recordProperty.Name;
+                add = parameterMissing && propertyMissing
+                    ? add + " and " + propertyAttribute
+                    : parameterMissing ? add : propertyAttribute;
+            }
 
             context.ReportDiagnostic(
                 Diagnostic.Create(
@@ -2204,8 +2264,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     properties,
                     name,
                     Text(quantity),
-                    attributeName,
-                    id));
+                    add));
         }
 
         private static bool IsVarType(TypeSyntax? type)

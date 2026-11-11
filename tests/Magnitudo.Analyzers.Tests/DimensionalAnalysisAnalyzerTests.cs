@@ -7841,6 +7841,188 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(diagnostics, Is.Empty);
     }
 
+    [Test]
+    public async Task RecordParameterWithoutAttributesReportsParameterAndProperty()
+    {
+        const string source = """
+                              public sealed record Op(Pascal Pressure, Kelvin Temperature);
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var reported = diagnostics.Where(item => item.Id == "QNT009").ToArray();
+        Assert.That(reported, Has.Length.EqualTo(2));
+        var diagnostic = reported[1];
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                diagnostic.GetMessage(),
+                Is.EqualTo(
+                    "'Temperature' has quantity 'temperature' (Kelvin) from an alias, which other assemblies cannot see. Add [Quantity(\"temperature\")] and [property: Quantity(\"temperature\")]."));
+
+            Assert.That(SpanText(diagnostic), Is.EqualTo("Kelvin"));
+            Assert.That(diagnostic.Properties["Target"], Is.EqualTo("parameter"));
+            Assert.That(diagnostic.Properties["RecordProperty"], Is.EqualTo("true"));
+            Assert.That(diagnostic.Properties["ParameterMissing"], Is.EqualTo("true"));
+        });
+    }
+
+    [Test]
+    public async Task RecordParameterWithOnlyQuantityStillNeedsTheProperty()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public sealed record Op([Quantity("temperature")] Kelvin Temperature);
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single(item => item.Id == "QNT009");
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.GetMessage(), Does.EndWith("Add [property: Quantity(\"temperature\")]."));
+            Assert.That(diagnostic.Properties["RecordProperty"], Is.EqualTo("true"));
+            Assert.That(diagnostic.Properties["ParameterMissing"], Is.EqualTo("false"));
+        });
+    }
+
+    [Test]
+    public async Task RecordParameterWithOnlyPropertyAttributeStillNeedsTheParameter()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public sealed record Op([property: Quantity("temperature")] Kelvin Temperature);
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single(item => item.Id == "QNT009");
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.GetMessage(), Does.EndWith("Add [Quantity(\"temperature\")]."));
+            Assert.That(diagnostic.Properties["RecordProperty"], Is.EqualTo("false"));
+            Assert.That(diagnostic.Properties["ParameterMissing"], Is.EqualTo("true"));
+        });
+    }
+
+    [Test]
+    public async Task RecordParameterWithBothAttributesIsSilent()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public sealed record Op(
+                                  [Quantity("temperature")] [property: Quantity("temperature")] Kelvin Temperature,
+                                  [ElementQuantity("length")] [property: ElementQuantity("length")] Metre[] Path);
+                              public readonly record struct Pt(
+                                  [Quantity("length")] [property: Quantity("length")] Metre X);
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Where(item => item.Id == "QNT009"), Is.Empty);
+    }
+
+    [Test]
+    public async Task RecordWithExplicitBodyPropertyNeedsOnlyTheParameterAttribute()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public sealed record Op([Quantity("temperature")] Kelvin Temperature)
+                              {
+                                  [Quantity("temperature")] public Kelvin Temperature { get; init; } = Temperature;
+                              }
+                              public sealed record Bare(Kelvin Temperature)
+                              {
+                                  [Quantity("temperature")] public Kelvin Temperature { get; init; } = Temperature;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single(item => item.Id == "QNT009");
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.GetMessage(), Does.EndWith("Add [Quantity(\"temperature\")]."));
+            Assert.That(diagnostic.Properties.ContainsKey("RecordProperty"), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task InternalRecordParameterIsNotReported()
+    {
+        const string source = "internal sealed record Op(Kelvin Temperature);";
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Where(item => item.Id == "QNT009"), Is.Empty);
+    }
+
+    [Test]
+    public async Task RecordPropertyKeepsItsQuantityInTheSameCompilation()
+    {
+        const string source = """
+                              internal sealed record Op(Kelvin Temperature);
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Op op)
+                                  {
+                                      Pascal wrong = op.Temperature;
+                                      Kelvin right = op.Temperature;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
+            Assert.That(SpanText(diagnostic), Is.EqualTo("op.Temperature"));
+        });
+    }
+
+    [Test]
+    public async Task RecordPropertyAttributeIsHonoredOnReferencedAssembly()
+    {
+        const string library = """
+                               using Magnitudo;
+
+                               public sealed record Op(
+                                   [Quantity("temperature")] [property: Quantity("temperature")] Kelvin Temperature,
+                                   [Quantity("length")] Metre Reach);
+                               """;
+
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Op op)
+                                  {
+                                      Pascal wrong = op.Temperature;
+                                      Kelvin right = op.Temperature;
+                                      Pascal plain = op.Reach;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(
+            source,
+            Catalog,
+            CompileLibrary(library, Catalog));
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT002"));
+            Assert.That(SpanText(diagnostic), Is.EqualTo("op.Temperature"));
+        });
+    }
+
     private static string SpanText(Diagnostic diagnostic)
     {
         return diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan);

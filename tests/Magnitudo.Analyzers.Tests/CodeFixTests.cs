@@ -673,6 +673,95 @@ public sealed class CodeFixTests
     }
 
     [Test]
+    public async Task RecordParameterGetsParameterAndPropertyLists()
+    {
+        const string source = """
+                              public sealed record Op(Kelvin Temperature);
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                public sealed record Op([Magnitudo.Quantity("temperature")] [property: Magnitudo.Quantity("temperature")] Kelvin Temperature);
+                """));
+    }
+
+    [Test]
+    public async Task RecordParameterWithQuantityGetsOnlyThePropertyList()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public sealed record Op([Quantity("temperature")] Kelvin Temperature);
+                              """;
+
+        var titles = await CodeFixTestHelper.GetTitles(QuantityAttribute, source, "QNT009");
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(titles, Is.EqualTo(new[] { "Add [property: Quantity(\"temperature\")]" }));
+            Assert.That(
+                fixedSource,
+                Is.EqualTo(
+                    source.Replace(
+                        "([Quantity(\"temperature\")] Kelvin",
+                        "([Quantity(\"temperature\")] [property: Quantity(\"temperature\")] Kelvin")));
+        });
+    }
+
+    [Test]
+    public async Task RecordParameterWithPropertyListGetsOnlyTheParameterList()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public sealed record Op([property: Quantity("temperature")] Kelvin Temperature);
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                source.Replace(
+                    "([property: Quantity(\"temperature\")] Kelvin",
+                    "([property: Quantity(\"temperature\")] [Quantity(\"temperature\")] Kelvin")));
+    }
+
+    [Test]
+    public async Task FixAllOnARecordFixesEveryParameter()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public sealed record Op(
+                                  Kelvin Temperature,
+                                  [Quantity("length")] Metre Reach,
+                                  [Quantity("pressure")] [property: Quantity("pressure")] Pascal Pressure,
+                                  Metre[] Path);
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                using Magnitudo;
+
+                public sealed record Op(
+                    [Quantity("temperature")] [property: Quantity("temperature")] Kelvin Temperature,
+                    [Quantity("length")] [property: Quantity("length")] Metre Reach,
+                    [Quantity("pressure")] [property: Quantity("pressure")] Pascal Pressure,
+                    [ElementQuantity("length")] [property: ElementQuantity("length")] Metre[] Path);
+                """));
+    }
+
+    [Test]
     public async Task FixAllChangesEveryDeclaredTypeOfAnAlias()
     {
         const string source = """
