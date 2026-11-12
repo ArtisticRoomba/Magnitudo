@@ -229,6 +229,9 @@ internal static float Raw(Pascal pressure) => pressure;
 
 A method declared to return `Kelvin` can return a raw `float`. The code fix changes the return type to a matching alias.
 
+To rebuild a quantity from a plain number, such as `Math.Exp(logN)`, multiply it by a unit constant: `Math.Exp(logN) * Units.Mole`.
+See [Unit constants](catalog.md#unit-constants).
+
 ## QNT005
 
 `Class '{0}' marked [UnitConversions] must be a static partial, non-generic, top-level class`
@@ -287,6 +290,10 @@ error QNT006: Argument of 'MathF.Exp' has quantity 'amount^-1', but it must be d
 ```
 
 The amount of substance is missing from the denominator. Divide by `gasConstant * t * n` to fix it.
+
+To take a log or a variable power of a quantity on purpose, divide it by a unit constant first, as in
+`Math.Log(pressure / Units.Pascal)`. The constant is exactly 1, so the value does not change. See
+[Take logs and variable powers of a value in a unit](gotchas.md#take-logs-and-variable-powers-of-a-value-in-a-unit).
 
 The result of these functions is dimensionless, so `Metre m = MathF.Exp(raw);` is
 [QNT002](diagnostics.md#qnt002).

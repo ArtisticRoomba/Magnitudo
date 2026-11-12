@@ -256,6 +256,42 @@ A zero scale is invalid because `To<Unit>` divides by it. The parser checks the 
 the storage type. `1e-50` becomes `0f` in `float`, so the parser rejects it. It also rejects a value outside the range
 of the type, such as `1e30` for `decimal`.
 
+## Unit constants
+
+Some math needs a plain number, such as the log of a pressure. A unit constant turns a quantity into that number on
+purpose. Each conversion host has a nested `public static class Units`. The host is the default
+`Magnitudo.Generated.UnitConversions` class or a class marked `[UnitConversions]`. The generator emits `Units` even
+when the catalog has no conversion lines. It also emits the default class for such a catalog, with the same CS0436
+caveats as above.
+
+Each numeric quantity gets one constant. The constant is named after the alias and equals 1:
+
+```csharp
+/// <summary>
+/// One <c>Pascal</c> (pressure), the value 1 with the quantity attached.
+/// </summary>
+[global::Magnitudo.QuantityAttribute("pressure")]
+public const global::System.Single Pascal = 1.0f;
+```
+
+Divide a quantity by the constant to get its value in that unit. Multiply a plain number by the constant to attach the
+unit. See [Take logs and variable powers of a value in a unit](gotchas.md#take-logs-and-variable-powers-of-a-value-in-a-unit).
+
+- A quantity gets a constant when its storage type is `float`, `double`, `decimal`, or an integer type. The `System`
+  forms count. A nullable type such as `float?` uses its underlying type, because a constant cannot be nullable.
+- A quantity with any other storage type, such as `string`, gets no constant.
+- The constant has `[Quantity]`, so the analyzer reads it as the quantity and never as a literal. `Kelvin k = Units.Pascal;`
+  is [QNT002](diagnostics.md#qnt002). The attribute also carries the kind and the `affine` option, because both come from
+  the catalog line.
+- A consumer reads `Host.Units.Pascal` from a referenced library through the attribute.
+- The generator skips a quantity whose alias is `Units`, because a member cannot share the name of its class.
+- A host class named `Units`, or one that declares its own `Units` member, gets no nested `Units` class. The nested
+  class would not compile there (CS0542 or CS0102).
+
+Multiplying or dividing by exactly 1 is exact in IEEE 754. `x / Units.Pascal` and `x * Units.Pascal` are bit-identical to
+`x`. Code that adds a unit constant gives the same results as the unannotated code, so golden tests stay valid. The same
+holds for `decimal` and integer storage.
+
 ## SI catalog
 
 Most projects start by typing the same SI quantities. The `Magnitudo.Analyzers` package ships them in

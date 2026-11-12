@@ -8,6 +8,9 @@ Do not edit released sections by hand pretty please.
 
 ### Breaking changes
 
+- The default `UnitConversions` class is generated for every catalog, including catalogs without conversion lines.
+  A project that grants `InternalsVisibleTo` to another catalog project can now hit CS0436. Mark a class
+  `[UnitConversions]` to avoid it.
 - Implementations and overrides now inherit quantities. An implementation that returns or passes a value of the wrong
   quantity now reports QNT002, QNT003, or QNT004 through the inherited quantity.
 - The new warning QNT010 reports a member whose quantity conflicts with its base member. A project that builds with
@@ -42,6 +45,11 @@ Do not edit released sections by hand pretty please.
 
 ### New features
 
+- Every conversion host has a nested `Units` class with one constant per numeric quantity, such as `Units.Pascal`.
+  The constant is 1 with the quantity attached. Write `Math.Log(pressure / Units.Pascal)` or
+  `Math.Exp(logN) * Units.Mole` instead of a `#pragma` for QNT006 and QNT004. The constants are exact, so results are
+  bit-identical to unannotated code. The default `UnitConversions` class now exists for every catalog, not only
+  catalogs with conversion lines, and a `[UnitConversions]` class receives `Units` without conversion lines.
 - A quantity line can derive its dimension from other quantities, as in `pressure | Pascal | float | force / area`.
   The expression supports `*`, `/`, parentheses, and integer powers such as `length^2`. References resolve after the
   parser reads every file, so order does not matter. A derived line does not inherit `kind` or `affine`.

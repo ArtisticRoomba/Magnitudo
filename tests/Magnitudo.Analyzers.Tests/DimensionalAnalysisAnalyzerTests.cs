@@ -8023,6 +8023,305 @@ public sealed class DimensionalAnalysisAnalyzerTests
         });
     }
 
+    private const string UnitsCatalog =
+        "temperature | Kelvin | float | temperature=1\n" +
+        "pressure | Pascal | float | mass=1,length=-1,time=-2";
+
+    [Test]
+    public void DefaultHostHasUnitConstants()
+    {
+        var compilation = GenerateAliases(
+            CreateCompilation("static class C { }"), UnitsCatalog, out var generatorDiagnostics);
+
+        var units = compilation.GetTypeByMetadataName("Magnitudo.Generated.UnitConversions+Units");
+        Assert.Multiple(() =>
+        {
+            Assert.That(generatorDiagnostics, Is.Empty);
+            Assert.That(WarningsAndErrors(compilation), Is.Empty);
+            Assert.That(units, Is.Not.Null);
+            Assert.That(units!.DeclaredAccessibility, Is.EqualTo(Accessibility.Public));
+            Assert.That(
+                units.GetMembers().OfType<IFieldSymbol>().Select(field => field.Name),
+                Is.EqualTo(new[] { "Kelvin", "Pascal" }));
+            Assert.That(GeneratedSource(compilation), Does.Contain("[global::Magnitudo.QuantityAttribute(\"pressure\")]"));
+            Assert.That(GeneratedSource(compilation), Does.Contain("public const global::System.Single Pascal = 1.0f;"));
+        });
+    }
+
+    [Test]
+    public void ConversionHostHasUnitConstantsWithoutConversionLines()
+    {
+        var compilation = GenerateAliases(
+            CreateCompilation("[Magnitudo.UnitConversions]\npublic static partial class Hosts;"),
+            UnitsCatalog,
+            out var generatorDiagnostics);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(generatorDiagnostics, Is.Empty);
+            Assert.That(WarningsAndErrors(compilation), Is.Empty);
+            Assert.That(compilation.GetTypeByMetadataName("Hosts+Units"), Is.Not.Null);
+            Assert.That(compilation.GetTypeByMetadataName("Magnitudo.Generated.UnitConversions"), Is.Null);
+        });
+    }
+
+    [TestCase("[Magnitudo.UnitConversions]\npublic static partial class Units;")]
+    [TestCase("[Magnitudo.UnitConversions]\npublic static partial class Hosts { public const int Units = 1; }")]
+    public void HostThatCannotHoldUnitsStillCompiles(string source)
+    {
+        var compilation = GenerateAliases(CreateCompilation(source), UnitsCatalog, out var generatorDiagnostics);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(generatorDiagnostics, Is.Empty);
+            Assert.That(WarningsAndErrors(compilation), Is.Empty);
+        });
+    }
+
+    [Test]
+    public void DefaultHostWithoutConversionLinesStillHasUnits()
+    {
+        var compilation = GenerateAliases(CreateCompilation("static class C { }"), UnitsCatalog, out _);
+
+        Assert.That(compilation.GetTypeByMetadataName("Magnitudo.Generated.UnitConversions+Units"), Is.Not.Null);
+    }
+
+    [Test]
+    public void UnitConstantsUseTheLiteralOfTheStorageType()
+    {
+        const string catalog = """
+                               length | Metre | double | length=1
+                               mass | Gram | decimal | mass=1
+                               count | Count | int | count=1
+                               big | Big | ulong | bytes=1
+                               opt | Maybe | float? | time=1
+                               name | Label | string | 1
+                               flag | Flag | System.Boolean | 1
+                               """;
+
+        var compilation = GenerateAliases(CreateCompilation("static class C { }"), catalog, out _);
+        var units = compilation.GetTypeByMetadataName("Magnitudo.Generated.UnitConversions+Units")!;
+        string generated = GeneratedSource(compilation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(WarningsAndErrors(compilation), Is.Empty);
+            Assert.That(generated, Does.Contain("public const global::System.Double Metre = 1.0d;"));
+            Assert.That(generated, Does.Contain("public const global::System.Decimal Gram = 1.0m;"));
+            Assert.That(generated, Does.Contain("public const global::System.Int32 Count = 1;"));
+            Assert.That(generated, Does.Contain("public const global::System.UInt64 Big = 1UL;"));
+            Assert.That(generated, Does.Contain("public const global::System.Single Maybe = 1.0f;"));
+            Assert.That(
+                units.GetMembers().OfType<IFieldSymbol>().Select(field => field.Name),
+                Is.EquivalentTo(new[] { "Big", "Count", "Gram", "Maybe", "Metre" }));
+        });
+    }
+
+    [Test]
+    public async Task LogOfAValueInAUnitHasNoDiagnostic()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class C
+                              {
+                                  internal static Ratio Run(Pascal pressure)
+                                  {
+                                      return (float)Math.Log(pressure / Magnitudo.Generated.UnitConversions.Units.Pascal);
+                                  }
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task LogOfAnUnscaledQuantityStillReportsQnt006()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class C
+                              {
+                                  internal static Ratio Run(Pascal pressure) => (float)Math.Log(pressure);
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT006" }));
+    }
+
+    [Test]
+    public async Task VariablePowerOfAValueInAUnitHasNoDiagnostic()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class C
+                              {
+                                  internal static Ratio Run(Mole concentration, float order)
+                                  {
+                                      return (float)Math.Pow(concentration / Magnitudo.Generated.UnitConversions.Units.Mole, order);
+                                  }
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task ExpTimesAUnitRebuildsAQuantityWithoutQnt004()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class C
+                              {
+                                  internal static Mole Run(float logN) =>
+                                      (float)Math.Exp(logN) * Magnitudo.Generated.UnitConversions.Units.Mole;
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task ExpWithoutAUnitStillReportsQnt004()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class C
+                              {
+                                  internal static Mole Run(float logN) => (float)Math.Exp(logN);
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public async Task UnitConstantIsAQuantityNotALiteral()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Run() { Kelvin k = Magnitudo.Generated.UnitConversions.Units.Pascal; }
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task UnitConstantAddedToAnotherQuantityReportsQnt001()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static float Run(Kelvin t) => t + Magnitudo.Generated.UnitConversions.Units.Pascal;
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT001" }));
+    }
+
+    [Test]
+    public async Task UnitConstantIsNotALiteralForTheUncheckedRule()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Run(Kelvin t, float raw)
+                                  {
+                                      _ = raw + Magnitudo.Generated.UnitConversions.Units.Pascal;
+                                      _ = t + Magnitudo.Generated.UnitConversions.Units.Kelvin;
+                                  }
+                              }
+                              """;
+
+        var diagnostics = await AnalyzeWithUnchecked(source, Catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT007" }));
+        Assert.That(SpanText(diagnostics[0]), Is.EqualTo("raw"));
+    }
+
+    [Test]
+    public async Task UnitConstantKeepsTheKindOfItsQuantity()
+    {
+        const string catalog = """
+                               energy | Joule | float | mass=1,length=2,time=-2 | kind=energy
+                               torque | NewtonMetre | float | mass=1,length=2,time=-2 | kind=torque
+                               """;
+
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void Run() { NewtonMetre n = Magnitudo.Generated.UnitConversions.Units.Joule; }
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task UnitConstantKeepsTheAffineFlagOfItsQuantity()
+    {
+        const string catalog = """
+                               temperature | Kelvin | float | temperature=1 | affine
+                               """;
+
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static Kelvin Run() =>
+                                      Magnitudo.Generated.UnitConversions.Units.Kelvin + Magnitudo.Generated.UnitConversions.Units.Kelvin;
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, catalog);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT001" }));
+    }
+
+    [Test]
+    public async Task UnitConstantOfAReferencedLibraryHostCarriesItsQuantity()
+    {
+        MetadataReference library = CompileLibrary(
+            "[Magnitudo.UnitConversions]\npublic static partial class Hosts;",
+            Catalog);
+
+        const string source = """
+                              using System;
+
+                              internal static class C
+                              {
+                                  internal static void Wrong() { Kelvin k = Hosts.Units.Pascal; }
+
+                                  internal static Ratio Fine(Pascal p) => (float)Math.Log(p / Hosts.Units.Pascal);
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, Catalog, library);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
     private static string SpanText(Diagnostic diagnostic)
     {
         return diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan);

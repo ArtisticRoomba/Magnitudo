@@ -40,6 +40,35 @@ assignment states the unit on purpose. The call site more likely forgot an annot
 the alias: `SetTarget((Kelvin)raw)`. The cast is the claim. Casting a value that already has a quantity, such as
 `(Kelvin)pressure`, is [QNT008](diagnostics.md#qnt008).
 
+## Take logs and variable powers of a value in a unit
+
+`Math.Log(pressure)` reports [QNT006](diagnostics.md#qnt006), because a logarithm needs a number. The number that
+makes sense is the pressure in a chosen unit, ln(p / 1 Pa). A unit constant writes that unit in the code:
+
+```csharp
+Scalar64 logP = Math.Log(pressure / Units.Pascal);
+```
+
+The same holds for a rate law with a variable order. The concentration is divided by its unit before `Pow`:
+
+```csharp
+Math.Pow(concentration / Units.MolePerCubicMetre, order)
+```
+
+Going back works the same way. `Math.Exp(...)` is a plain number, so multiply it by the unit to rebuild the quantity
+and avoid [QNT004](diagnostics.md#qnt004):
+
+```csharp
+Mole64 n = Math.Exp(logN) * Units.Mole;
+```
+
+A `#pragma` also silences the rule, but it hides which unit the number is in. The constant states the unit in the
+expression. Changing the unit later becomes a visible edit. The constants live in the nested `Units` class of the
+conversion host. See [Unit constants](catalog.md#unit-constants).
+
+The constant is exactly 1. Multiplying or dividing by 1 is exact in IEEE 754, so the result is bit-identical to the
+unannotated code. Deterministic golden tests keep passing.
+
 ## Conversions are affine
 
 `FromCelsius(a) - FromCelsius(b)` is a difference in kelvin, which is correct. `FromCelsius(a) + FromCelsius(b)` adds

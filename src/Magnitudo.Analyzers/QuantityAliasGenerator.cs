@@ -59,8 +59,9 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
                     source.Append("global using ").Append(definition.Alias).Append(" = ")
                         .Append(GetAliasTarget(definition.StorageType)).Append(";\n");
 
-                // The default class exists only when the project declares no host, valid or not.
-                if (distinctHosts.Count == 0 && catalog.Conversions.Length > 0)
+                // The default class exists only when the project declares no host, valid or not. It always has the
+                // unit constants, so it exists even when the catalog has no conversion lines.
+                if (distinctHosts.Count == 0)
                 {
                     source.Append("\nnamespace Magnitudo.Generated\n{\n")
                         .Append("    /// <summary>\n")
@@ -68,6 +69,7 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
                         .Append("    /// </summary>\n")
                         .Append("    internal static class UnitConversions\n    {\n");
                     AppendConversions(source, catalog.Conversions);
+                    AppendUnits(source, catalog.Definitions);
                     source.Append("    }\n}\n");
                 }
 
@@ -84,12 +86,9 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
                         continue;
                     }
 
-                    if (catalog.Conversions.Length == 0)
-                        continue;
-
                     productionContext.AddSource(
                         GetHostHintName(host.FullName),
-                        SourceText.From(GetHostSource(host, catalog.Conversions), Encoding.UTF8));
+                        SourceText.From(GetHostSource(host, catalog), Encoding.UTF8));
                 }
             });
     }
@@ -135,6 +134,9 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
 
         bool isInvalid = !symbol.IsStatic || !allPartial || symbol.Arity > 0 || symbol.ContainingType is not null;
 
+        // A nested `Units` class would clash with a host named `Units` (CS0542) or with the host's own member (CS0102).
+        bool canHoldUnits = symbol.Name != "Units" && symbol.GetMembers("Units").IsEmpty;
+
         string? ns = symbol.ContainingNamespace.IsGlobalNamespace
             ? null
             : symbol.ContainingNamespace.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
@@ -144,6 +146,7 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
             symbol.Name,
             symbol.ToDisplayString(),
             isInvalid,
+            canHoldUnits,
             declaration.Identifier.GetLocation());
     }
 
@@ -155,7 +158,7 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
         return name.Append(".g.cs").ToString();
     }
 
-    private static string GetHostSource(ConversionHost host, ImmutableArray<UnitConversionDefinition> conversions)
+    private static string GetHostSource(ConversionHost host, UnitCatalog catalog)
     {
         string className = SyntaxFacts.GetKeywordKind(host.Name) != SyntaxKind.None ? "@" + host.Name : host.Name;
         string indent = host.Namespace is null ? string.Empty : "    ";
@@ -166,7 +169,10 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
 
         source.Append(indent).Append("static partial class ").Append(className).Append('\n')
             .Append(indent).Append("{\n");
-        AppendConversions(source, conversions, indent);
+        AppendConversions(source, catalog.Conversions, indent);
+        if (host.CanHoldUnits)
+            AppendUnits(source, catalog.Definitions, indent);
+
         source.Append(indent).Append("}\n");
 
         if (host.Namespace is not null)
@@ -220,6 +226,78 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
     }
 
     /// <summary>
+    ///     Appends the nested <c>Units</c> class, which holds one constant equal to 1 per numeric quantity.
+    /// </summary>
+    /// <remarks>
+    ///     Each constant carries <c>[Quantity]</c>, so the analyzer reads it as a quantity and not as a literal.
+    ///     The constant is the exact value 1, so multiplying or dividing by it does not change a floating-point
+    ///     result. A quantity with a non-numeric storage type has no constant. A nullable storage type uses its
+    ///     underlying type, because a constant cannot be nullable. An alias named <c>Units</c> is skipped, because
+    ///     a member cannot share the name of its class. The caller skips a host that cannot hold the class.
+    /// </remarks>
+    private static void AppendUnits(
+        StringBuilder source, ImmutableArray<QuantityDefinition> definitions, string classIndent = "")
+    {
+        string pad = classIndent + "        ";
+        var units = new List<(QuantityDefinition Definition, string Type, string Literal)>();
+        foreach (var definition in definitions.OrderBy(item => item.Alias, StringComparer.Ordinal))
+        {
+            if (definition.Alias == "Units")
+                continue;
+
+            string storage = definition.StorageType.Trim();
+            if (storage.EndsWith("?", StringComparison.Ordinal))
+                storage = storage.Substring(0, storage.Length - 1).Trim();
+
+            string? literal = GetUnitLiteral(storage);
+            if (literal is null)
+                continue;
+
+            units.Add((definition, GetAliasTarget(storage), literal));
+        }
+
+        if (units.Count == 0)
+            return;
+
+        source
+            .Append(pad).Append("/// <summary>\n")
+            .Append(pad).Append("/// One unit of each numeric quantity: the value 1 with the quantity attached.\n")
+            .Append(pad).Append("/// </summary>\n")
+            .Append(pad).Append("public static class Units\n")
+            .Append(pad).Append("{\n");
+        // The parser rejects aliases that are C# keywords, so an alias is always a valid member name.
+        foreach (var (definition, type, literal) in units)
+        {
+            source
+                .Append(pad).Append("    /// <summary>\n")
+                .Append(pad).Append("    /// One <c>").Append(definition.Alias).Append("</c> (").Append(definition.Id)
+                .Append("), the value 1 with the quantity attached.\n")
+                .Append(pad).Append("    /// </summary>\n")
+                .Append(pad).Append("    [global::Magnitudo.QuantityAttribute(\"").Append(definition.Id).Append("\")]\n")
+                .Append(pad).Append("    public const ").Append(type).Append(' ').Append(definition.Alias)
+                .Append(" = ").Append(literal).Append(";\n\n");
+        }
+
+        source.Append(pad).Append("}\n\n");
+    }
+
+    /// <summary>
+    ///     Returns the literal 1 for a numeric storage type, or <see langword="null" /> for any other type.
+    /// </summary>
+    private static string? GetUnitLiteral(string storageType)
+    {
+        return StorageTypes.GetKeyword(storageType) switch
+        {
+            "float" or "double" or "decimal" => GetLiteral(1, storageType),
+            "uint" => "1u",
+            "long" => "1L",
+            "ulong" => "1UL",
+            "byte" or "sbyte" or "short" or "ushort" or "int" => "1",
+            _ => null
+        };
+    }
+
+    /// <summary>
     ///     A class marked <c>[UnitConversions]</c>, in a form that compares by value.
     /// </summary>
     /// <remarks>
@@ -227,12 +305,14 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
     /// </remarks>
     private sealed class ConversionHost : IEquatable<ConversionHost>
     {
-        internal ConversionHost(string? ns, string name, string fullName, bool isInvalid, Location location)
+        internal ConversionHost(
+            string? ns, string name, string fullName, bool isInvalid, bool canHoldUnits, Location location)
         {
             Namespace = ns;
             Name = name;
             FullName = fullName;
             IsInvalid = isInvalid;
+            CanHoldUnits = canHoldUnits;
             Location = location;
         }
 
@@ -247,6 +327,12 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
         /// </summary>
         internal bool IsInvalid { get; }
 
+        /// <summary>
+        ///     Gets a value that says the class can receive a nested <c>Units</c> class. It cannot when it is named
+        ///     <c>Units</c> or declares a <c>Units</c> member.
+        /// </summary>
+        internal bool CanHoldUnits { get; }
+
         internal Location Location { get; }
 
         public bool Equals(ConversionHost? other)
@@ -256,6 +342,7 @@ public sealed class QuantityAliasGenerator : IIncrementalGenerator
                    Name == other.Name &&
                    FullName == other.FullName &&
                    IsInvalid == other.IsInvalid &&
+                   CanHoldUnits == other.CanHoldUnits &&
                    Location.Equals(other.Location);
         }
 
