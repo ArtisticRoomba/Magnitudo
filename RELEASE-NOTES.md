@@ -29,6 +29,8 @@ Do not edit released sections by hand pretty please.
 - Whole arrays and collections are now checked by element quantity. `Metre[] xs = pascals;` compiled before and now
   reports QNT002.
 - A cast to a catalog alias is now checked. `(Kelvin)pressure` compiled before and now reports QNT008.
+- A `var` collection local now has the element quantity of its initializer. `var xs = lengths; Second[] s = xs;`
+  compiled before and now reports QNT002.
 - The new warning QNT009 reports public API that uses an alias without `[Quantity]` or `[ElementQuantity]`. A project
   that builds with `-warnaserror` and exposes alias-typed public API fails until it adds the attributes.
 - A `foreach` loop variable is now checked. `foreach (Metre h in pressures)` and `foreach (float h in heights)` compiled
@@ -125,6 +127,8 @@ Do not edit released sections by hand pretty please.
 - QNT009 and its code fix now cover the property of a positional record parameter. An unqualified attribute reaches
   only the parameter, so other assemblies saw a plain `float` on `op.Temperature`. The rule now asks for
   `[property: Quantity("id")]` as well, and the fix adds both lists.
+- A `var` local keeps the element quantity of its initializer. `var xs = lengths; Second[] s = xs;` and
+  `foreach (var x in xs) { Second t = x; }` compiled before and now report QNT002.
 
 ### Other
 

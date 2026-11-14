@@ -72,6 +72,11 @@ the quantity, and later writes are checked against it like writes to a `Pascal` 
 unknown, so `var y = 2f;` is not a claim. `out var p` takes the quantity of the `out` parameter. [Loops, tuples, and
 patterns](#loops-tuples-and-patterns) covers the other places that declare a variable.
 
+A `var` collection keeps the element quantity of its initializer. After `var xs = lengths;`, the array `xs` holds
+lengths, `xs[0]` is a length, and `Second[] s = xs;` is [QNT002](diagnostics.md#qnt002). The same holds for
+`var xs = new Metre[3];` and for a chain such as `var b = xs;`. An initializer with no element quantity, such as a
+`float[]`, leaves the local unknown.
+
 A property, indexer, method return, or parameter that declares no quantity inherits one. It takes the quantity of the
 member it overrides, or else of the interface member it implements, explicitly or implicitly. A parameter takes the
 quantity of the parameter at the same position. The rule applies to scalar, element, and `Task<T>` quantities. A base

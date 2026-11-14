@@ -1456,6 +1456,19 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return GetDeclaredQuantity(invocation.TargetMethod, ElementQuantityAttributeName, true, resultType);
             }
 
+            // `new Metre[3]` and `new List<Metre>()` hold the elements that the written type names.
+            if (operation is IArrayCreationOperation or IObjectCreationOperation)
+            {
+                var created = operation.Syntax switch
+                {
+                    ArrayCreationExpressionSyntax array => array.Type.ElementType,
+                    ObjectCreationExpressionSyntax { Type: { } type } => GetElementType(type),
+                    _ => null
+                };
+
+                return GetTypeSyntaxQuantity(created, resultType);
+            }
+
             ISymbol? symbol = operation switch
             {
                 IFieldReferenceOperation field => field.Field,
@@ -1468,7 +1481,11 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (symbol is null)
                 return QuantityValue.Unknown;
 
-            return GetDeclaredQuantity(symbol, ElementQuantityAttributeName, true, resultType);
+            var declared = GetDeclaredQuantity(symbol, ElementQuantityAttributeName, true, resultType);
+            if (declared.IsKnown || symbol is not ILocalSymbol inferredLocal)
+                return declared;
+
+            return GetInferredLocalElementQuantity(inferredLocal, resultType);
         }
 
         private QuantityValue GetSymbolQuantity(ISymbol symbol)
@@ -1530,6 +1547,77 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 }
 
                 _inferredLocals[local] = result;
+                return result;
+            }
+            finally
+            {
+                inferring.Remove(local);
+            }
+        }
+
+        // Holds the locals whose element quantity is being inferred on the current thread. It is separate from
+        // `t_inferring` because a local can be in the middle of both lookups at once.
+        [ThreadStatic] private static HashSet<ILocalSymbol>? t_inferringElements;
+
+        // Caches finished element inferences that have no expected type. A lookup with an expected type bypasses
+        // the cache, because the same local can give a different answer for a different result type.
+        private readonly ConcurrentDictionary<ILocalSymbol, QuantityValue> _inferredLocalElements =
+            new(SymbolEqualityComparer.Default);
+
+        /// <summary>
+        ///     Reads the element quantity of a <c>var</c> local from the element quantity of its initializer.
+        /// </summary>
+        /// <param name="local">The local symbol.</param>
+        /// <param name="resultType">See <see cref="GetElementQuantity" />.</param>
+        /// <returns>
+        ///     A known quantity when the initializer is a collection with an element quantity. A local that is not
+        ///     declared with <c>var</c> gives <see cref="QuantityValue.Unknown" />.
+        /// </returns>
+        /// <remarks>
+        ///     <c>var xs = metres;</c> makes <c>xs</c> a collection of lengths, like the scalar rule for
+        ///     <c>var x = length;</c>. A cycle, which only invalid code can form, gives unknown.
+        /// </remarks>
+        private QuantityValue GetInferredLocalElementQuantity(ILocalSymbol local, ITypeSymbol? resultType)
+        {
+            if (resultType is null && _inferredLocalElements.TryGetValue(local, out var cached))
+                return cached;
+
+            var inferring = t_inferringElements ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+            if (!inferring.Add(local))
+                return QuantityValue.Unknown;
+
+            try
+            {
+                var result = QuantityValue.Unknown;
+                foreach (var syntaxReference in local.DeclaringSyntaxReferences)
+                {
+                    if (!_compilation.ContainsSyntaxTree(syntaxReference.SyntaxTree))
+                        continue;
+
+                    if (syntaxReference.GetSyntax() is not VariableDeclaratorSyntax
+                        {
+                            Parent: VariableDeclarationSyntax declaration, Initializer: { } initializer
+                        } || !IsVarType(declaration.Type))
+                        continue;
+
+                    var semanticModel = _semanticModels.GetOrAdd(
+                        syntaxReference.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+
+                    var expression = initializer.Value is RefExpressionSyntax reference
+                        ? reference.Expression
+                        : initializer.Value;
+
+                    var inferred = GetElementQuantity(semanticModel.GetOperation(expression), resultType);
+                    if (!inferred.IsKnown)
+                        continue;
+
+                    result = inferred;
+                    break;
+                }
+
+                if (resultType is null)
+                    _inferredLocalElements[local] = result;
+
                 return result;
             }
             finally
