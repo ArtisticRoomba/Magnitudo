@@ -903,20 +903,24 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (!IsQuantityPreservingMath(operation.TargetMethod) || IsCopySign(operation.TargetMethod))
                 return;
 
-            ReportArgumentMismatches(context, operation.TargetMethod, operation.Arguments);
+            ReportArgumentMismatches(context, operation.TargetMethod, InferArguments(operation.Arguments));
         }
 
         /// <summary>
         ///     Reports every known argument whose quantity differs from the first known argument, as QNT003.
         /// </summary>
+        /// <remarks>
+        ///     The caller infers the arguments once with <see cref="InferArguments" />. This method reuses the
+        ///     result for the QNT007 check too.
+        /// </remarks>
         private void ReportArgumentMismatches(
-            OperationAnalysisContext context, IMethodSymbol method, IEnumerable<IArgumentOperation> arguments)
+            OperationAnalysisContext context, IMethodSymbol method, IReadOnlyList<VectorOperand> arguments)
         {
             ReportUncheckedArguments(context, method, arguments);
             var expected = QuantityValue.Unknown;
             foreach (var argument in arguments)
             {
-                var actual = Infer(argument.Value);
+                var actual = argument.Quantity;
                 if (!actual.IsKnown)
                     continue;
 
@@ -933,20 +937,27 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             Diagnostics.IncompatibleArgument,
                             argument.Value.Syntax.GetLocation(),
                             Text(actual),
-                            argument.Parameter?.Name ?? "value",
+                            argument.Name,
                             Text(expected),
                             Difference(expected, actual, ValueFactor)));
                 }
             }
         }
 
-        private void ReportUncheckedArguments(
-            OperationAnalysisContext context, IMethodSymbol method, IEnumerable<IArgumentOperation> arguments)
+        /// <summary>
+        ///     Infers the quantity of each argument once, so that several checks can share the result.
+        /// </summary>
+        private List<VectorOperand> InferArguments(IEnumerable<IArgumentOperation> arguments)
         {
-            ReportUnchecked(
-                context,
-                $"{method.ContainingType.Name}.{method.Name}",
-                arguments.Select(argument => new VectorOperand(argument.Value, argument.Parameter?.Name ?? "value", Infer(argument.Value))).ToList());
+            return arguments
+                .Select(argument => new VectorOperand(argument.Value, argument.Parameter?.Name ?? "value", Infer(argument.Value)))
+                .ToList();
+        }
+
+        private void ReportUncheckedArguments(
+            OperationAnalysisContext context, IMethodSymbol method, IReadOnlyList<VectorOperand> arguments)
+        {
+            ReportUnchecked(context, $"{method.ContainingType.Name}.{method.Name}", arguments);
         }
 
         /// <summary>
@@ -974,17 +985,18 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     return true;
                 case "Atan2" or "Atan2Pi" when arguments.Count == 2:
                     // Atan2(dy, dx) is an angle for two lengths, so the arguments need only match each other.
-                    ReportArgumentMismatches(context, operation.TargetMethod, arguments);
+                    ReportArgumentMismatches(context, operation.TargetMethod, InferArguments(arguments));
                     return true;
                 case "Lerp" when arguments.Count == 3:
-                    ReportArgumentMismatches(context, operation.TargetMethod, arguments.Take(2));
+                    ReportArgumentMismatches(context, operation.TargetMethod, InferArguments(arguments.Take(2)));
                     ReportNonDimensionless(context, operation, arguments.Skip(2));
                     return true;
                 case "FusedMultiplyAdd" or "MultiplyAddEstimate" when arguments.Count == 3:
                 {
-                    ReportUncheckedArguments(context, operation.TargetMethod, arguments);
-                    var product = Infer(arguments[0].Value).Multiply(Infer(arguments[1].Value));
-                    var addend = Infer(arguments[2].Value);
+                    var inferred = InferArguments(arguments);
+                    ReportUncheckedArguments(context, operation.TargetMethod, inferred);
+                    var product = inferred[0].Quantity.Multiply(inferred[1].Quantity);
+                    var addend = inferred[2].Quantity;
                     if (AreIncompatible(product, addend))
                     {
                         context.ReportDiagnostic(
