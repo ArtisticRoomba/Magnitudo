@@ -164,8 +164,10 @@ and `-`.
 | difference - absolute | [QNT001](diagnostics.md#qnt001) |
 | `==`, `<`, and the other comparisons | Allowed |
 
-A literal takes the other side, so `t + 1f` and `t - 1f` are absolute. Every other operation drops the flag, including
-products, quotients, and math functions. `Kelvin t = p * v / (n * r);` passes.
+A literal takes the other side, so `t + 1f` and `t - 1f` are absolute. `Max`, `Min`, `Clamp`, `Abs`, and `Lerp` keep
+the flag when every known argument is absolute. `FusedMultiplyAdd(a, b, c)` follows the sum rules with `a * b` as the
+other summand. Every other operation drops the flag, including products, quotients, and the remaining math functions.
+`Kelvin t = p * v / (n * r);` passes.
 
 A difference needs a declared type to be useful. Add a second line with the same dimension and no `affine` option, such
 as `temperatureDelta | KelvinDelta | ... | temperature=1`. Both aliases are compatible, because the flag does not affect

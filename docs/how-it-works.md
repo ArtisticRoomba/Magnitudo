@@ -133,7 +133,7 @@ $$
 | `(Kelvin)a`, a cast to a catalog alias | The alias's quantity | [QNT008](diagnostics.md#qnt008) if `a` is known and differs |
 | `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown | QNT001 if both branches are known and differ |
 | `x switch { ... }` | The common dimension of the arms, otherwise unknown | QNT001 if two known arms differ. Arms that throw are skipped. |
-| `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double` | The common dimension | [QNT003](diagnostics.md#qnt003) if arguments differ |
+| `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double` | The common dimension. `Hypot` is never absolute. The others stay absolute when every known argument is absolute. | [QNT003](diagnostics.md#qnt003) if arguments differ |
 | `CopySign(x, y)` on `Math`, `MathF`, `float`, or `double` | $[x]$ | None, because `y` only supplies a sign |
 | `Sqrt(x)` on `Math`, `MathF`, `float`, or `double` | $[x]^{1/2}$ when every exponent of $[x]$ is even, otherwise unknown | None |
 | `Cbrt(x)` | $[x]^{1/3}$ when every exponent is divisible by 3, otherwise unknown | None |
@@ -143,8 +143,8 @@ $$
 | `Pow(x, y)`, constant `y` that is not such a fraction | Dimensionless for a dimensionless `x`, otherwise unknown | [QNT006](diagnostics.md#qnt006) if `x` is known and not dimensionless |
 | `Pow(x, y)`, variable `y` | Unknown for an unknown `x`. Otherwise dimensionless, and two literals give a literal. | [QNT006](diagnostics.md#qnt006) if `x` or `y` is known and not dimensionless |
 | `Atan2(y, x)`, `Atan2Pi(y, x)` | Dimensionless. Two literals give a literal. | QNT003 if `y` and `x` differ. Two lengths are correct. |
-| `FusedMultiplyAdd(a, b, c)` on `Math`, `MathF`, `float`, or `double`, and `MultiplyAddEstimate` on `float` or `double` | $[a][b]$ | QNT003 if $[c]$ differs from $[a][b]$ |
-| `Lerp(a, b, t)` on `float` or `double` | The common dimension of `a` and `b` | QNT003 if `a` and `b` differ. QNT006 if `t` is known and not dimensionless. |
+| `FusedMultiplyAdd(a, b, c)` on `Math`, `MathF`, `float`, or `double`, and `MultiplyAddEstimate` on `float` or `double` | $[a][b]$. An absolute `c` makes the result absolute. | QNT003 if $[c]$ differs from $[a][b]$ |
+| `Lerp(a, b, t)` on `float` or `double` | The common dimension of `a` and `b`. Absolute when every known endpoint is absolute. | QNT003 if `a` and `b` differ. QNT006 if `t` is known and not dimensionless. |
 | `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other transcendental functions on `Math`, `MathF`, `float`, or `double` | Dimensionless. A literal argument gives a literal. | [QNT006](diagnostics.md#qnt006) if an argument is known and not dimensionless |
 | A call with a declared return quantity | That quantity | None |
 | Anything else | Unknown | None |
@@ -331,11 +331,13 @@ Operators on vectors use the rules for scalars. The methods of `System.Numerics.
 
 | Methods | Result | Check |
 | --- | --- | --- |
-| `Abs`, `Negate`, `Add`, `Subtract`, `Min`, `Max` and their `Number`, `Native`, and `Magnitude` forms, `Clamp`, `Round`, `Floor`, `Ceiling`, `Truncate` | The common quantity | [QNT003](diagnostics.md#qnt003) if operands differ |
-| `ConditionalSelect(condition, left, right)` | The common quantity of `left` and `right` | QNT003 if they differ. The condition is not checked. |
-| `Create`, `CreateScalar`, `Load`, `LoadUnsafe`, `LoadAligned` | The scalar or element quantity | QNT003 if `Create` arguments differ |
-| `GetElement`, `ToScalar`, `WithElement`, `GetLower`, `GetUpper`, `WithLower`, `WithUpper`, `Sum` | The lane quantity | None |
-| `Narrow`, `WidenLower`, `WidenUpper`, `ConvertToSingle`, `ConvertToDouble`, `ConvertToInt32`, `ConvertToInt64`, and the same-lane `AsVector`, `AsVector64` to `AsVector512` | The lane quantity | None, because these change width or storage type like a cast |
+| `Abs`, `Negate`, `Add`, `Subtract`, `Min`, `Max` and their `Number`, `Native`, and `Magnitude` forms, `Clamp`, `Round`, `Floor`, `Ceiling`, `Truncate` | The common quantity. `Abs`, `Min`, `Max`, and `Clamp` stay absolute when every known operand is absolute. The others are never absolute. | [QNT003](diagnostics.md#qnt003) if operands differ |
+| `ConditionalSelect(condition, left, right)` | The common quantity of `left` and `right`. It stays absolute when both are absolute. | QNT003 if they differ. The condition is not checked. |
+| `Create`, `CreateScalar`, `Load`, `LoadUnsafe`, `LoadAligned` | The scalar or element quantity. It stays absolute when every known operand is absolute. | QNT003 if `Create` arguments differ |
+| `GetElement`, `ToScalar`, `WithElement`, `GetLower`, `GetUpper`, `WithLower`, `WithUpper` | The lane quantity. It stays absolute when every known operand is absolute. | None |
+| `Sum` | The lane quantity, never absolute | None |
+| The same-lane `AsVector`, `AsVector64` to `AsVector512` | The lane quantity. It stays absolute when every known operand is absolute. | None, because these change the vector type like a cast |
+| `Narrow`, `WidenLower`, `WidenUpper`, `ConvertToSingle`, `ConvertToDouble`, `ConvertToInt32`, `ConvertToInt64` | The lane quantity, never absolute | None, because these change width or storage type like a cast |
 | `Widen(source, out low, out high)` | None | QNT002 if `low` or `high` does not accept the quantity of `source` |
 | `Multiply`, `Dot` | The product | None |
 | `Divide` | The quotient | None |

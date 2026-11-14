@@ -5532,6 +5532,52 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Is.EquivalentTo(new[] { "QNT002 MathF.Pow(r, n)", "QNT006 d" }));
     }
 
+    private const string TemperatureCatalog = """
+                                              temperature | Kelvin | float | temperature=1 | affine
+                                              temperatureDelta | KelvinDelta | float | temperature=1
+                                              ratio | Ratio | float | 1
+                                              """;
+
+    [Test]
+    public async Task LerpOfAbsoluteEndpointsIsAbsolute()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Kelvin a, Kelvin b, Kelvin c, Ratio t)
+                                  {
+                                      KelvinDelta diff = float.Lerp(a, b, t) - c;
+                                      Kelvin shifted = float.Lerp(a, b, t) + new KelvinDelta();
+                                      Kelvin literalEnd = float.Lerp(a, 0f, t);
+                                      Kelvin bad = float.Lerp(a, b, t) + c;
+                                  }
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, TemperatureCatalog);
+
+        Assert.That(Described(diagnostics), Is.EquivalentTo(new[] { "QNT001 float.Lerp(a, b, t) + c" }));
+    }
+
+    [Test]
+    public async Task LerpWithARelativeEndpointIsRelative()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Kelvin a, KelvinDelta b, Kelvin c, Ratio t)
+                                  {
+                                      KelvinDelta ok = float.Lerp(a, b, t) + b;
+                                      KelvinDelta bad = float.Lerp(a, b, t) - c;
+                                  }
+                              }
+                              """;
+
+        var diagnostics = await Analyze(source, TemperatureCatalog);
+
+        Assert.That(Described(diagnostics).Select(text => text.Split(' ')[0]), Is.EqualTo(new[] { "QNT001" }));
+    }
+
     [Test]
     public async Task SquareRootAndQuantityPreservingFunctionsCoverFloatAndDoubleStatics()
     {
@@ -7426,6 +7472,152 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task MaxMinClampAndAbsKeepTheAbsoluteFlag()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Kelvin a, Kelvin b, KelvinDelta d)
+                                  {
+                                      _ = MathF.Max(a, b) + a;
+                                      _ = Math.Min(a, b) + a;
+                                      _ = MathF.Abs(a) + b;
+                                      _ = Math.Clamp(a, 0f, b) + b;
+                                      _ = MathF.Max(a, b) - d;
+                                      _ = MathF.Max(a, d) + a;
+                                      _ = MathF.Max(d, d) + a;
+                                      Kelvin ok = MathF.Max(a, b) + d;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 MathF.Max(a, b) + a", "QNT001 Math.Min(a, b) + a", "QNT001 MathF.Abs(a) + b",
+                    "QNT001 Math.Clamp(a, 0f, b) + b"
+                }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo(
+                "Operator '+' cannot combine 'temperature (absolute)' (Kelvin, KelvinDelta) " +
+                "and 'temperature (absolute)' (Kelvin, KelvinDelta)"));
+    }
+
+    [Test]
+    public async Task VectorMaxMinClampAndAbsKeepTheAbsoluteFlag()
+    {
+        const string source = """
+                              using System.Numerics;
+
+                              internal static class Lanes
+                              {
+                                  internal static void Use(Vector<Kelvin> a, Vector<Kelvin> b, Vector<KelvinDelta> d)
+                                  {
+                                      _ = Vector.Max(a, b) + a;
+                                      _ = Vector.Min(a, b) + a;
+                                      _ = Vector.Abs(a) + b;
+                                      _ = Vector.Max(a, b) - d;
+                                      _ = Vector.Add(a, d) + a;
+                                      Vector<Kelvin> ok = Vector.Max(a, b) + d;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 Vector.Max(a, b) + a", "QNT001 Vector.Min(a, b) + a", "QNT001 Vector.Abs(a) + b"
+                }));
+    }
+
+    [Test]
+    public async Task VectorMethodsThatReturnAnOperandKeepTheAbsoluteFlag()
+    {
+        const string source = """
+                              using System.Runtime.Intrinsics;
+
+                              internal static class Lanes
+                              {
+                                  internal static void Use(
+                                      Vector128<Kelvin> a, Vector128<Kelvin> b, Vector128<KelvinDelta> d,
+                                      Kelvin x, Kelvin y, KelvinDelta dx, Kelvin[] xs, Vector256<Kelvin> wide)
+                                  {
+                                      _ = Vector128.Create(x) + Vector128.Create(y);
+                                      _ = Vector128.CreateScalar(x) + Vector128.CreateScalar(y);
+                                      _ = Vector128.GetElement(a, 0) + Vector128.GetElement(b, 0);
+                                      _ = Vector128.ToScalar(a) + x;
+                                      _ = Vector128.WithElement(a, 0, x) + b;
+                                      _ = Vector256.GetLower(wide) + a;
+                                      _ = Vector128.LoadUnsafe(ref xs[0]) + a;
+                                      _ = Vector128.Create(x) + Vector128.Create(dx);
+                                      _ = Vector128.Add(a, d) + a;
+                                      _ = Vector128.Sum(a) + x;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 Vector128.Create(x) + Vector128.Create(y)",
+                    "QNT001 Vector128.CreateScalar(x) + Vector128.CreateScalar(y)",
+                    "QNT001 Vector128.GetElement(a, 0) + Vector128.GetElement(b, 0)",
+                    "QNT001 Vector128.ToScalar(a) + x",
+                    "QNT001 Vector128.WithElement(a, 0, x) + b",
+                    "QNT001 Vector256.GetLower(wide) + a",
+                    "QNT001 Vector128.LoadUnsafe(ref xs[0]) + a"
+                }));
+    }
+
+    [Test]
+    public async Task FusedMultiplyAddKeepsTheAbsoluteFlagOfTheAddend()
+    {
+        const string source = """
+                              using System;
+                              using System.Numerics;
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Kelvin a, KelvinDelta d, Ratio r, Vector<Kelvin> va, Vector<KelvinDelta> vd)
+                                  {
+                                      _ = MathF.FusedMultiplyAdd(d, r, a) + a;
+                                      _ = MathF.FusedMultiplyAdd(d, r, d) + a;
+                                      Kelvin ok = MathF.FusedMultiplyAdd(d, r, a) + d;
+                                      _ = Vector.FusedMultiplyAdd(vd, new Vector<float>(2f), va) + va;
+                                      _ = Vector.FusedMultiplyAdd(vd, new Vector<float>(2f), vd) + va;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 MathF.FusedMultiplyAdd(d, r, a) + a",
+                    "QNT001 Vector.FusedMultiplyAdd(vd, new Vector<float>(2f), va) + va"
+                }));
+    }
+
+    [Test]
     public async Task PublicAsyncMethodReturningAnAliasNeedsReturnQuantity()
     {
         const string source = """
@@ -7621,7 +7813,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                       Kelvin temperature = p * v / (n * r);
                                       _ = temperature + (p * v / (n * r));
                                       _ = t * 2f + t;
-                                      _ = System.MathF.Max(t, t) + t;
+                                      _ = System.MathF.Max(t, t) - t;
                                       _ = (p * v / (n * r)) - t;
                                   }
                               }

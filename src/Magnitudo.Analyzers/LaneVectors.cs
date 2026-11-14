@@ -77,12 +77,36 @@ internal readonly struct VectorMethodRule
     ///     <c>ConditionalSelect</c>. Ordinals count from zero in the static method, so an extension receiver is 0.
     /// </param>
     internal VectorMethodRule(VectorRule rule, params int[] skippedOrdinals)
+        : this(rule, skippedOrdinals.Aggregate(0, (mask, ordinal) => mask | (1 << ordinal)), false)
+    {
+    }
+
+    private VectorMethodRule(VectorRule rule, int skippedOrdinals, bool keepsAffine)
     {
         Rule = rule;
-        _skippedOrdinals = skippedOrdinals.Aggregate(0, (mask, ordinal) => mask | (1 << ordinal));
+        _skippedOrdinals = skippedOrdinals;
+        KeepsAffine = keepsAffine;
     }
 
     internal VectorRule Rule { get; }
+
+    /// <summary>
+    ///     Gets a value that tells whether the result is one of the operands, so it can stay an absolute quantity.
+    /// </summary>
+    /// <remarks>
+    ///     <c>Min</c>, <c>Max</c>, <c>Create</c>, and <c>GetElement</c> return an operand value unchanged, as for the
+    ///     scalar helpers of <c>Math</c>. <c>Add</c>, <c>Subtract</c>, and <c>CopySign</c> compute a new value, so
+    ///     their result is never absolute. The flag matters only for <see cref="VectorRule.Same" />.
+    /// </remarks>
+    internal bool KeepsAffine { get; }
+
+    /// <summary>
+    ///     Returns a copy of this rule whose result keeps the absolute flag of its operands.
+    /// </summary>
+    internal VectorMethodRule WithKeepsAffine()
+    {
+        return new VectorMethodRule(Rule, _skippedOrdinals, true);
+    }
 
     internal bool Skips(int ordinal)
     {
@@ -324,6 +348,22 @@ internal static class LaneVectors
 
         // CopySign(value, sign): only the sign of the second operand is used.
         rules["CopySign"] = new VectorMethodRule(VectorRule.Same, 1);
+
+        // These return an operand value unchanged, so an absolute quantity stays absolute. The conversions
+        // (Narrow, Widen, ConvertTo) and the sums are left out, because they compute a new value.
+        foreach (string name in new[]
+                 {
+                     "Abs", "Min", "Max", "MinNumber", "MaxNumber", "MinNative", "MaxNative",
+                     "MinMagnitude", "MaxMagnitude", "MinMagnitudeNumber", "MaxMagnitudeNumber",
+                     "Clamp", "ClampNative", "ConditionalSelect",
+                     "Create", "CreateScalar", "CreateScalarUnsafe",
+                     "Load", "LoadUnsafe", "LoadAligned", "LoadAlignedNonTemporal",
+                     "GetElement", "ToScalar", "WithElement", "GetLower", "GetUpper", "WithLower", "WithUpper",
+                     "AsVector", "AsVector64", "AsVector128", "AsVector256", "AsVector512"
+                 })
+        {
+            rules[name] = rules[name].WithKeepsAffine();
+        }
 
         return rules;
     }

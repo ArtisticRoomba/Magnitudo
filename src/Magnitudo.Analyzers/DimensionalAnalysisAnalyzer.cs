@@ -1138,9 +1138,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
                     if (IsQuantityPreservingMath(invocation.TargetMethod))
                     {
-                        return invocation.Arguments.Select(argument => Infer(argument.Value))
-                            .FirstOrDefault(quantity => quantity.IsKnown)
-                            .WithoutAffine();
+                        return PreserveQuantity(
+                            invocation.Arguments.Select(argument => Infer(argument.Value)),
+                            invocation.TargetMethod.Name != "Hypot");
                     }
 
                     return QuantityValue.Unknown;
@@ -1260,8 +1260,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             switch (rule.Rule)
             {
                 case VectorRule.Same:
-                    return operands.Select(operand => operand.Quantity).FirstOrDefault(quantity => quantity.IsKnown)
-                        .WithoutAffine();
+                    return PreserveQuantity(
+                        operands.Select(operand => operand.Quantity), rule.KeepsAffine);
                 case VectorRule.Mask when operands.Count == 2:
                     return MaskMerge(operands[0].Quantity, operands[1].Quantity);
                 case VectorRule.First:
@@ -1271,7 +1271,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 case VectorRule.Divide when operands.Count == 2:
                     return operands[0].Quantity.Divide(operands[1].Quantity);
                 case VectorRule.FusedMultiplyAdd when operands.Count == 3:
-                    return Merge(operands[0].Quantity.Multiply(operands[1].Quantity), operands[2].Quantity);
+                    return MergeSum(
+                        operands[0].Quantity.Multiply(operands[1].Quantity), operands[2].Quantity, false);
                 case VectorRule.SquareRoot when operands.Count == 1:
                     return operands[0].Quantity.Root(2);
                 default:
@@ -2896,10 +2897,14 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         ? QuantityValue.LiteralScalar
                         : QuantityValue.Dimensionless;
                 case "Lerp":
-                    return (Infer(GetArgument(invocation, 1)) is { IsKnown: true } end && !first.IsKnown ? end : first)
-                        .WithoutAffine();
+                    // A weighted mean of two absolute values is absolute, so the flag follows the Max rule. A literal
+                    // endpoint takes the other side.
+                    return PreserveQuantity(new[] { first, Infer(GetArgument(invocation, 1)) }, true);
                 case "FusedMultiplyAdd" or "MultiplyAddEstimate":
-                    return Merge(first.Multiply(Infer(GetArgument(invocation, 1))), Infer(GetArgument(invocation, 2)));
+                    return MergeSum(
+                        first.Multiply(Infer(GetArgument(invocation, 1))),
+                        Infer(GetArgument(invocation, 2)),
+                        false);
                 default:
                     return null;
             }
@@ -3120,6 +3125,25 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return false;
 
             return !actual.IsKnown || !QuantityValue.AreCompatible(expected, actual);
+        }
+
+        /// <summary>
+        ///     Picks the quantity of a function that returns one of its arguments, such as <c>Max</c> or <c>Abs</c>.
+        /// </summary>
+        /// <param name="arguments">The quantities of the arguments.</param>
+        /// <param name="keepsAffine">
+        ///     <see langword="true" /> when the result is one of the arguments, so it can stay absolute.
+        /// </param>
+        /// <returns>
+        ///     The first known quantity. The result is absolute only when every known argument is absolute.
+        /// </returns>
+        private static QuantityValue PreserveQuantity(IEnumerable<QuantityValue> arguments, bool keepsAffine)
+        {
+            var known = arguments.Where(quantity => quantity.IsKnown).ToList();
+            if (known.Count == 0)
+                return QuantityValue.Unknown;
+
+            return keepsAffine && known.All(quantity => quantity.IsAffine) ? known[0] : known[0].WithoutAffine();
         }
 
         /// <summary>

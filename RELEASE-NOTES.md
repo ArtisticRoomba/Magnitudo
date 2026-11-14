@@ -44,6 +44,13 @@ Do not edit released sections by hand pretty please.
   compiled before when `pair` was a `(Second, Metre)`, and now reports QNT002.
 - A public record with alias-typed parameters that carry only the parameter attribute now reports QNT009 for the
   missing `[property: Quantity("id")]`. A project that builds with `-warnaserror` fails until it adds the attribute.
+- `Max`, `Min`, `Clamp`, `Abs`, and `FusedMultiplyAdd` now keep the absolute flag of an `affine` quantity. `Lerp` keeps it
+  when both endpoints are absolute. `MathF.Max(a, b) + c` with three absolute temperatures compiled before and now
+  reports QNT001. `Lerp(a, b, t) - c` with three absolute temperatures is a relative temperature.
+- The vector forms of `Max`, `Min`, `Clamp`, `Abs`, and `ConditionalSelect` keep the absolute flag too. So do the
+  vector helpers that return an operand value. These are `Create`, `CreateScalar`, the `Load` forms, `GetElement`,
+  `ToScalar`, `WithElement`, `GetLower`, `GetUpper`, `WithLower`, `WithUpper`, and `AsVector`.
+  `Vector128.Create(a) + Vector128.Create(b)` with two absolute temperatures compiled before and now reports QNT001.
 
 ### New features
 
