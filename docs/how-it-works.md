@@ -291,8 +291,7 @@ rules above apply to it unchanged.
 
 ```csharp
 static Vector<Pascal> Sum(Vector<Pascal> p, Vector<Kelvin> t) => p + t;
-// error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' (Pascal) and 'temperature' (Kelvin).
-// The right operand differs by a factor of 'length^1 mass^-1 temperature^1 time^2'.
+// error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' (Pascal) and 'temperature' (Kelvin)
 ```
 
 This page calls it the lane quantity. Write the alias as the type argument of `System.Numerics.Vector<T>`, or of

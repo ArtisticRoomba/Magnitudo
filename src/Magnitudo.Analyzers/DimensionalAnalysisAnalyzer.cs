@@ -205,13 +205,15 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         /// <param name="right">The quantity the factor multiplies.</param>
         /// <param name="template">The sentence, with <c>{0}</c> for the factor.</param>
         /// <remarks>
-        ///     The result is empty unless both quantities are known and their dimensions differ. A kind conflict
-        ///     between equal dimensions has no factor. A sentence starts with a period, so it follows a message
-        ///     without a final period.
+        ///     The result is empty unless both quantities are known and their dimensions differ. It is also empty
+        ///     when the dimensions share no base dimension, such as time and length, because a factor between
+        ///     unrelated quantities does not help. A kind conflict between equal dimensions has no factor. A
+        ///     sentence starts with a period, so it follows a message without a final period.
         /// </remarks>
         private static string Difference(QuantityValue left, QuantityValue right, string template)
         {
-            if (!left.IsKnown || !right.IsKnown || left.Dimensions!.Equals(right.Dimensions))
+            if (!left.IsKnown || !right.IsKnown || left.Dimensions!.Equals(right.Dimensions) ||
+                !left.Dimensions!.SharesBaseDimension(right.Dimensions!))
                 return string.Empty;
 
             return ". " + string.Format(

@@ -841,6 +841,16 @@ internal sealed class DimensionVector : IEquatable<DimensionVector>
     }
 
     /// <summary>
+    ///     Returns <see langword="true" /> when both dimensions have a nonzero exponent for at least one base
+    ///     dimension.
+    /// </summary>
+    /// <param name="other">The dimension to compare with.</param>
+    internal bool SharesBaseDimension(DimensionVector other)
+    {
+        return _exponents.Any(pair => pair.Value != 0 && other._exponents.TryGetValue(pair.Key, out int value) && value != 0);
+    }
+
+    /// <summary>
     ///     Copies the nonzero exponents into a mutable dictionary.
     /// </summary>
     internal Dictionary<string, int> ToExponentDictionary()

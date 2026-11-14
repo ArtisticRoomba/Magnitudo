@@ -22,9 +22,10 @@ A computed quantity can match no alias, such as `length^1 time^1`. The message t
 that share a dimension are all listed, up to three, so `Kelvin` appears as `(Kelvin, Kelvin64)`. A kind decides the
 match, so a torque lists `NewtonMetre` and not `Joule`.
 
-For two known quantities of different dimensions, a second sentence names the factor between them. In
-`Kelvin t = pressure;` it says `The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'`. A negative
-exponent is a factor the value lacks. If a printed vector looks wrong, work it out by hand.
+For two known quantities of different dimensions that share a base dimension, a second sentence names the factor
+between them. In `Pascal p = force;` it says `The value has an extra factor of 'length^2'`. A negative exponent is a
+factor the value lacks. Unrelated quantities, such as time and length, get no sentence, because a factor between them
+does not help. If a printed vector looks wrong, work it out by hand.
 $[\text{Pascal}] = M\,L^{-1}\,T^{-2}$ prints as `length^-1 mass^1 time^-2`.
 
 ## A wrong formula fails at the declaration

@@ -9,9 +9,10 @@ computed. A known quantity is followed by the catalog aliases that match it, suc
 A message lists at most three aliases and then `...`. A literal, an unknown value, and a quantity that no alias matches
 have no list.
 
-QNT001 to QNT004 and QNT008 add a second sentence when both quantities are known and their dimensions differ. The sentence gives
-the factor between them, so a reader sees which dimension is missing or extra. Equal dimensions with different kinds
-get no sentence. See
+QNT001 to QNT004 and QNT008 add a second sentence when both quantities are known and share a base dimension. The
+sentence gives the factor between them, so a reader sees which dimension is missing or extra. Pressure and force share
+mass, length, and time, so they get the sentence. Time and length share nothing, and a factor between them does not
+help, so they get none. Equal dimensions with different kinds get no sentence. See
 [Messages show both exponents and alias names](gotchas.md#messages-show-both-exponents-and-alias-names).
 
 | ID | Title | Reported when |
@@ -75,7 +76,7 @@ internal static float Total(Pascal pressure, Kelvin temperature) => pressure + t
 ```
 
 ```text
-error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' (Pascal) and 'temperature' (Kelvin). The right operand differs by a factor of 'length^1 mass^-1 temperature^1 time^2'.
+error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' (Pascal) and 'temperature' (Kelvin)
 ```
 
 No mechanical fix exists, because the expression is wrong. A sum of pressure and temperature usually means a missing
@@ -89,7 +90,7 @@ Metre m = flag ? length : time;
 ```
 
 ```text
-error QNT001: Operator '?:' cannot combine 'length' (Metre) and 'time' (Second). The right operand differs by a factor of 'length^-1 time^1'.
+error QNT001: Operator '?:' cannot combine 'length' (Metre) and 'time' (Second)
 ```
 
 The result of a mismatched expression is unknown, so the assignment adds no second diagnostic. A literal or unknown
@@ -107,7 +108,7 @@ names the value first and the target second.
 
 ```csharp
 Kelvin temperature = pressure;
-// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'.
+// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin)
 
 Metre v = d / t;
 // error QNT002: Cannot assign 'length^1 time^-1' (MetrePerSecond) to 'length' (Metre). The value has an extra factor of 'time^-1'.
@@ -139,7 +140,7 @@ A vector store is an assignment of each lane, and so is each `out` argument of `
 ```csharp
 Vector<Pascal> p = new Vector<float>(pressures);
 p.CopyTo(temperatures);
-// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin). The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'.
+// error QNT002: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin)
 
 Vector.Widen(p, out Vector<double> low, out Vector<double> high);
 // error QNT002 on each out argument: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'
@@ -167,8 +168,7 @@ The analyzer reports this when a parameter has a quantity and the argument does 
 internal static void SetTarget(Kelvin value) { }
 
 SetTarget(pressure);
-// error QNT003: Argument has quantity 'length^-1 mass^1 time^-2' (Pascal), but parameter 'value' requires 'temperature' (Kelvin).
-// The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'.
+// error QNT003: Argument has quantity 'length^-1 mass^1 time^-2' (Pascal), but parameter 'value' requires 'temperature' (Kelvin)
 
 SetTarget(raw);
 // error QNT003: Argument has quantity 'unannotated scalar', but parameter 'value' requires 'temperature' (Kelvin)
@@ -191,7 +191,7 @@ first known argument sets the expected quantity:
 ```csharp
 Math.Max(pressure, temperature);
 // error QNT003: Argument has quantity 'temperature' (Kelvin), but parameter 'val2' requires
-// 'length^-1 mass^1 time^-2' (Pascal). The value has an extra factor of 'length^1 mass^-1 temperature^1 time^2'.
+// 'length^-1 mass^1 time^-2' (Pascal)
 ```
 
 Generated conversions carry quantities too, so `UnitConversions.ToCelsius(pressure)` fails the same way.
@@ -338,12 +338,11 @@ dotnet_diagnostic.QNT007.severity = warning
 
 A cast to a catalog alias claims that quantity for the value. The claim is accepted for an unknown value, a literal, or
 a known value with the same dimension and a compatible kind. The analyzer reports a known value that differs. The
-message ends with the same factor sentence as QNT002.
+message ends with the same factor sentence as QNT002 when the dimensions share a base dimension.
 
 ```csharp
 Kelvin t = (Kelvin)pressure;
-// error QNT008: Cannot cast 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin).
-// The value has an extra factor of 'length^-1 mass^1 temperature^-1 time^-2'.
+// error QNT008: Cannot cast 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin)
 ```
 
 The cast gives the alias's quantity to the expression even after the error, so one mistake reports once. These forms

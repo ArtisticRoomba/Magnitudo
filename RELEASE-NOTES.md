@@ -88,8 +88,9 @@ Do not edit released sections by hand pretty please.
   quantity of the parameter.
 - Messages name the catalog aliases of a quantity, as in `'temperature' (Kelvin, Kelvin64)`. A message lists up to three
   aliases that match the dimension and kind. A quantity with no matching alias prints as before.
-- QNT001 to QNT004 add a second sentence when both quantities are known and their dimensions differ, such as
-  `The value has an extra factor of 'time'.`. QNT001 gives the factor of the right operand.
+- QNT001 to QNT004 and QNT008 add a second sentence when both quantities are known and share a base dimension, such
+  as `The value has an extra factor of 'time'.`. Unrelated dimensions, such as time and length, get no sentence.
+  QNT001 gives the factor of the right operand.
 - A quantity line takes an optional fifth field of options. `kind=name` separates quantities that share a dimension,
   so `Joule e = torque;` reports QNT002. `affine` marks an absolute quantity, so adding two absolute temperatures
   reports QNT001. The options are opt-in, and catalogs without them behave as before. Write the mean of two absolute
