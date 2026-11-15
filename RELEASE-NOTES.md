@@ -51,9 +51,16 @@ Do not edit released sections by hand pretty please.
   vector helpers that return an operand value. These are `Create`, `CreateScalar`, the `Load` forms, `GetElement`,
   `ToScalar`, `WithElement`, `GetLower`, `GetUpper`, `WithLower`, `WithUpper`, and `AsVector`.
   `Vector128.Create(a) + Vector128.Create(b)` with two absolute temperatures compiled before and now reports QNT001.
+- QNT009 now reports a public delegate that returns an alias. A project that builds with `-warnaserror` fails until it
+  adds the attribute.
+- A lambda converted to a delegate that you declare with an alias return, such as `delegate Metre Measure();`, is now
+  checked. `Measure m = () => time;` compiled before and now reports QNT004. Calls to such a delegate return a quantity
+  now, so assignments from them can report QNT002.
 
 ### New features
 
+- A delegate declaration gives a quantity to its return value and parameters. `delegate Metre Scale(Second t);` makes
+  `scale(t)` a length and checks the argument against `Second`. `[return: Quantity]` on a delegate works too.
 - Every conversion host has a nested `Units` class with one constant per numeric quantity, such as `Units.Pascal`.
   The constant is 1 with the quantity attached. Write `Math.Log(pressure / Units.Pascal)` or
   `Math.Exp(logN) * Units.Mole` instead of a `#pragma` for QNT006 and QNT004. The constants are exact, so results are

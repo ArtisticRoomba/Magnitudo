@@ -7581,6 +7581,106 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task DelegateReturnAndParametersAreQuantities()
+    {
+        const string source = """
+                              internal delegate Metre Measure();
+                              internal delegate Metre Scale(Second t);
+                              internal delegate float Raw();
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Measure m, Scale scale, Raw raw, Second t, Metre h)
+                                  {
+                                      Metre ok = m();
+                                      Metre viaInvoke = m.Invoke();
+                                      Second bad = m();
+                                      Second badInvoke = m.Invoke();
+                                      Metre scaled = scale(t);
+                                      Metre wrong = scale(h);
+                                      Second unknown = raw();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 m()", "QNT002 m.Invoke()", "QNT003 h" }));
+    }
+
+    [Test]
+    public async Task DelegateReturnAttributeIsAQuantity()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              internal delegate float Measure();
+
+                              [return: Quantity("length")]
+                              internal delegate float Tagged();
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Measure m, Tagged tagged)
+                                  {
+                                      Second fine = m();
+                                      Second bad = tagged();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 tagged()" }));
+    }
+
+    [Test]
+    public async Task LambdaIsCheckedAgainstTheDelegateReturn()
+    {
+        const string source = """
+                              using System;
+
+                              internal delegate Metre Measure();
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Second t, Metre h)
+                                  {
+                                      Measure ok = () => h;
+                                      Measure bad = () => t;
+                                      Measure block = () => { return t; };
+                                      Func<Metre> func = () => t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT004 t", "QNT004 t" }));
+    }
+
+    [Test]
+    public async Task PublicDelegateReturnAndConversionOperatorsAreReported()
+    {
+        const string source = """
+                              public delegate Metre Measure();
+                              public delegate void Handler(Second t);
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Where(item => item.Id == "QNT009").Select(item => SpanText(item)),
+            Is.EquivalentTo(new[] { "Metre", "Second" }));
+    }
+
+    [Test]
     public async Task FusedMultiplyAddKeepsTheAbsoluteFlagOfTheAddend()
     {
         const string source = """

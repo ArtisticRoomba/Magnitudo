@@ -862,8 +862,11 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
             var expected = GetReturnStatementQuantity(function);
 
-            // A lambda usually takes its return type from a delegate type, where the alias is already
-            // erased. The analyzer checks only lambdas that declare a quantity.
+            // A lambda that declares no quantity takes its return type from its delegate type. Only a source
+            // delegate declaration keeps the alias, so `Func<Metre>` stays unchecked.
+            if (isLambda && !expected.IsKnown)
+                expected = GetLambdaDelegateReturnQuantity(operation);
+
             if (isLambda && !expected.IsKnown)
                 return;
 
@@ -2220,8 +2223,11 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     ReportParameters(context, method.Parameters);
                     break;
                 case INamedTypeSymbol { TypeKind: TypeKind.Delegate, DelegateInvokeMethod: { } invoke } delegateType:
-                    if (IsExposed(delegateType))
-                        ReportParameters(context, invoke.Parameters);
+                    if (!IsExposed(delegateType))
+                        break;
+
+                    ReportExposed(context, invoke, delegateType.Name, "return", invoke.GetReturnTypeAttributes());
+                    ReportParameters(context, invoke.Parameters);
 
                     break;
             }
@@ -2635,6 +2641,28 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             return symbol.Locations.FirstOrDefault() ?? Location.None;
         }
 
+        /// <summary>
+        ///     Returns the quantity that the delegate type of the enclosing lambda declares for its return value.
+        /// </summary>
+        /// <remarks>
+        ///     A lambda converted to a delegate type has an <see cref="IDelegateCreationOperation" /> parent. A
+        ///     method group is not checked.
+        /// </remarks>
+        private QuantityValue GetLambdaDelegateReturnQuantity(IOperation operation)
+        {
+            for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is not IAnonymousFunctionOperation)
+                    continue;
+
+                return parent.Parent is IDelegateCreationOperation { Type: INamedTypeSymbol { DelegateInvokeMethod: { } invoke } }
+                    ? GetMethodReturnQuantity(invoke)
+                    : QuantityValue.Unknown;
+            }
+
+            return QuantityValue.Unknown;
+        }
+
         private static IMethodSymbol? GetEnclosingFunction(IOperation operation, out bool isLambda)
         {
             for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
@@ -2792,6 +2820,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 MethodDeclarationSyntax method => method.ReturnType,
                 LocalFunctionStatementSyntax localFunction => localFunction.ReturnType,
                 ParenthesizedLambdaExpressionSyntax lambda => lambda.ReturnType,
+                DelegateDeclarationSyntax @delegate => @delegate.ReturnType,
                 OperatorDeclarationSyntax @operator => @operator.ReturnType,
                 ConversionOperatorDeclarationSyntax conversion => conversion.Type,
                 _ => null

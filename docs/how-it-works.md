@@ -90,6 +90,10 @@ class Box : IShape { public float Width => 1f; }
 
 A member that declares a different quantity than its base member gets [QNT010](diagnostics.md#qnt010).
 
+A delegate declaration works like a method signature. After `delegate Metre Scale(Second t);`, the call `scale(t)` or
+`scale.Invoke(t)` is a length, and `scale(distance)` is [QNT003](diagnostics.md#qnt003). `[return: Quantity("length")]`
+on the delegate does the same. `Func<Metre>` is a generic type from another assembly, so it carries no quantity.
+
 `Metre?` carries the same quantity as `Metre`. A method declared as `Task<Metre>` returns a length. Its `return`
 statements are checked against `length`, and `await` on a call to it is a length.
 
@@ -233,8 +237,9 @@ is checked like a plain argument. An unannotated `ref float` or generic `ref T` 
 works on two `Metre` locals.
 
 A `return` is checked against the function that contains it. A local function is checked like a method. A lambda is
-checked only when it declares a return quantity, as in `Kelvin () => t`. Otherwise its return type comes from a delegate,
-where the alias is already erased.
+checked when it declares a return quantity, as in `Kelvin () => t`, or when it converts to a delegate that you declare
+with an alias return, as in `delegate Metre Measure();`. Otherwise its return type comes from a generic delegate such
+as `Func<Metre>`, where the alias is already erased. A method group is not checked.
 
 A `params Metre[]` parameter checks each value of the expanded call. `Sum(a, time)` reports QNT003 for `time`, and
 `Sum(raw)` reports it too, as for a scalar parameter. Passing a whole array, as in `Sum(heights)`, uses the collection

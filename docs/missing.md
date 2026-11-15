@@ -47,7 +47,8 @@ reasons a mistake gets through.
 - A pattern nested in a property or positional pattern, such as `x is { Length: Metre m }`.
 - Collections with a plain `float[]` on one side. `Metre[] xs = raw;` and `Plain(pascals)` pass, because only a known
   element quantity on both sides is compared.
-- Lambdas without a declared return quantity. `() => pressure` assigned to a `Func<Kelvin>` passes.
+- Lambdas without a declared return quantity. `() => pressure` assigned to a `Func<Kelvin>` passes. A lambda assigned to
+  a delegate that you declare with an alias return is checked. A method group is not checked.
 - String concatenation. `"p=" + pressure + " T=" + temperature` is not a sum.
 
 ## Quantities from several interfaces

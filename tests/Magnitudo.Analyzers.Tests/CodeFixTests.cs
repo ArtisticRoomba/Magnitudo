@@ -609,6 +609,24 @@ public sealed class CodeFixTests
     }
 
     [Test]
+    public async Task DelegateReturnGetsAReturnTargetedAttribute()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public delegate Pascal Reading();
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "public delegate Pascal",
+                "[return: Quantity(\"pressure\")]\npublic delegate Pascal")));
+    }
+
+    [Test]
     public async Task TaskOfAliasGetsAReturnTargetedAttribute()
     {
         const string source = """
