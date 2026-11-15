@@ -7666,18 +7666,226 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ConversionOperatorReturnIsAQuantity()
+    {
+        const string source = """
+                              internal readonly struct Span
+                              {
+                                  internal readonly float Value;
+                                  internal Span(float value) { Value = value; }
+
+                                  public static implicit operator Metre(Span s) => s.Value;
+                                  public static implicit operator Span(Metre m) => new Span(m);
+                              }
+
+                              internal readonly struct Lapse
+                              {
+                                  internal readonly float Value;
+
+                                  public static explicit operator Second(Lapse l) => l.Value;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Span s, Lapse l, Metre h, Second t)
+                                  {
+                                      Metre implicitOk = s;
+                                      Second explicitOk = (Second)l;
+                                      Second bad = s;
+                                      Metre explicitBad = (Metre)s + t;
+                                      Span fromMetre = h;
+                                      Span fromSecond = t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 s", "QNT001 (Metre)s + t", "QNT003 t" }));
+    }
+
+    [Test]
+    public async Task CastThroughConversionOperatorIsCheckedAgainstTheOperatorReturn()
+    {
+        const string source = """
+                              internal readonly struct Span
+                              {
+                                  internal readonly float Value;
+
+                                  public static implicit operator Metre(Span s) => s.Value;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Span s, Metre h)
+                                  {
+                                      Metre ok = (Metre)s;
+                                      Metre okImplicit = s;
+                                      _ = (Second)s;
+                                      _ = (Metre)s + h;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT008 (Second)s" }));
+    }
+
+    [Test]
+    public async Task AliasCastThroughConversionOperatorClaimsItsTarget()
+    {
+        const string source = """
+                              internal readonly struct Span
+                              {
+                                  internal readonly float Value;
+
+                                  public static implicit operator Metre(Span s) => s.Value;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Span s, Metre h, Second w)
+                                  {
+                                      Second t = (Second)s;
+                                      Second sum = t + w;
+                                      Metre bad = t;
+                                      _ = (Second)s + h;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EquivalentTo(new[]
+            {
+                "QNT008 (Second)s", "QNT002 t", "QNT008 (Second)s", "QNT001 (Second)s + h",
+            }));
+    }
+
+    [Test]
+    public async Task ImplicitConversionOperatorToTheWrongAliasReportsTheAssignment()
+    {
+        const string source = """
+                              internal readonly struct Span
+                              {
+                                  internal readonly float Value;
+
+                                  public static implicit operator Metre(Span s) => s.Value;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Span s)
+                                  {
+                                      Second t = s;
+                                      Second viaFloat = (float)s;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 s", "QNT002 (float)s" }));
+    }
+
+    [Test]
+    public async Task FrameworkConversionOperatorsKeepTheQuantityOfTheOperand()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Metre distance, Second time)
+                                  {
+                                      Second viaHalf = (float)(Half)distance;
+                                      Second viaInt128 = (float)(Int128)distance;
+                                      Metre ok = (float)(Half)distance;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 (float)(Half)distance", "QNT002 (float)(Int128)distance" }));
+    }
+
+    [Test]
+    public async Task CastToAnAliasWithHalfStorageIsAClaim()
+    {
+        const string halfCatalog = """
+                                   length | Metre | float | length=1
+                                   time | Second | float | time=1
+                                   height | Metre16 | global::System.Half | length=1
+                                   """;
+
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Use(float raw, Second time)
+                                  {
+                                      Metre16 claimed = (Metre16)raw;
+                                      Metre16 bad = (Metre16)time;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, halfCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT008 (Metre16)time" }));
+    }
+
+    [Test]
+    public async Task ConversionOperatorBodyIsCheckedAsAMethod()
+    {
+        const string source = """
+                              internal readonly struct Span
+                              {
+                                  internal readonly Second Elapsed;
+
+                                  public static implicit operator Metre(Span s) => s.Elapsed;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT004 s.Elapsed" }));
+    }
+
+    [Test]
     public async Task PublicDelegateReturnAndConversionOperatorsAreReported()
     {
         const string source = """
                               public delegate Metre Measure();
                               public delegate void Handler(Second t);
+
+                              public readonly struct Span
+                              {
+                                  public static implicit operator Metre(Span s) => 0f;
+                                  public static explicit operator Span(Kelvin k) => default;
+                              }
                               """;
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
         Assert.That(
             diagnostics.Where(item => item.Id == "QNT009").Select(item => SpanText(item)),
-            Is.EquivalentTo(new[] { "Metre", "Second" }));
+            Is.EquivalentTo(new[] { "Metre", "Second", "Metre", "Kelvin" }));
     }
 
     [Test]

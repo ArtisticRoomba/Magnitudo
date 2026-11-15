@@ -627,6 +627,27 @@ public sealed class CodeFixTests
     }
 
     [Test]
+    public async Task ConversionOperatorReturnGetsAReturnTargetedAttribute()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public readonly struct Wrapper
+                              {
+                                  public static implicit operator Pascal(Wrapper w) => default;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "    public static implicit operator Pascal",
+                "    [return: Quantity(\"pressure\")]\n    public static implicit operator Pascal")));
+    }
+
+    [Test]
     public async Task TaskOfAliasGetsAReturnTargetedAttribute()
     {
         const string source = """

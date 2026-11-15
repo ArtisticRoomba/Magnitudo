@@ -94,6 +94,16 @@ A delegate declaration works like a method signature. After `delegate Metre Scal
 `scale.Invoke(t)` is a length, and `scale(distance)` is [QNT003](diagnostics.md#qnt003). `[return: Quantity("length")]`
 on the delegate does the same. `Func<Metre>` is a generic type from another assembly, so it carries no quantity.
 
+A user-defined conversion has the quantity of the operator's return type. After
+`public static implicit operator Metre(Span s) => s.Value;`, both `Metre m = span;` and `(Metre)span` are lengths.
+The operand is checked against the operator's parameter, so an operator that takes a `Metre` rejects a `Second`
+with [QNT003](diagnostics.md#qnt003). A conversion operator without a quantity gives an unknown result. A cast through
+a conversion operator checks the operator's return quantity, because the operator computes a new value. With the
+operator above, `(Second)span` is [QNT008](diagnostics.md#qnt008). The cast target is still the claim, so
+`Second t = (Second)span;` reports only QNT008. Without a cast, `Second t = span;` is [QNT002](diagnostics.md#qnt002).
+Only operators declared in the project, or with a quantity attribute, follow these rules. Framework operators such as
+the conversions of `Half` and `Int128` keep the quantity of the operand, like a cast to `float`.
+
 `Metre?` carries the same quantity as `Metre`. A method declared as `Task<Metre>` returns a length. Its `return`
 statements are checked against `length`, and `await` on a call to it is a length.
 

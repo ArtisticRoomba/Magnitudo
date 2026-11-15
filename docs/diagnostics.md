@@ -207,7 +207,8 @@ match the product $[a][b]$.
 The analyzer reports this on a `return` statement or an expression body. Property getters are checked against the
 property. Async methods are checked against the `T` of `Task<T>`. Local functions and lambdas with a declared return
 quantity are checked against themselves, not the enclosing method. A lambda converted to a delegate that you declare
-with an alias return, as in `delegate Metre Measure();`, is checked against that return.
+with an alias return, as in `delegate Metre Measure();`, is checked against that return. Conversion operator bodies are
+checked like methods.
 
 Newton's second law gives $[F] = M\,L\,T^{-2}$. Dropping one factor of time:
 
@@ -351,6 +352,10 @@ pass: `(Kelvin)raw`, `(Kelvin)293f`, `(Kelvin?)raw`, and `(Kelvin)temperature`. 
 kindless value, as in `(NewtonMetre)(force * distance)`. A cast to a kinded alias of another kind, such as
 `(NewtonMetre)energy`, is QNT008.
 
+A cast through a user-defined conversion operator compares the cast target with the operator's return quantity. The
+operand is not part of that check. `(Second)span` is QNT008 when the operator returns `Metre`. The cast target is the
+claim for the expression, so `Second t = (Second)span;` reports only QNT008.
+
 Only a cast to an alias counts. A cast to `float` or `double` is transparent, so `float x = (float)pressure;` is still
 [QNT002](#qnt002). The `as` operator and pattern casts are not checked.
 
@@ -375,11 +380,11 @@ A method that returns `Task<Alias>` or `ValueTask<Alias>` needs `[return: Quanti
 describes the awaited value, which is the same quantity the analyzer reads for `await` inside the library.
 
 The rule covers fields, properties, indexers, method return types, and the parameters of methods, constructors,
-indexers, and delegates. It also covers the return type of a delegate. It reports at the type in the declaration. A
-scalar alias, `Alias?`, and a lane vector such as `Vector<Pascal>` need `[Quantity]`. A collection of aliases, such as
-`Metre[]` or `List<Metre>`, needs `[ElementQuantity]`. A method return takes `[return: Quantity("pressure")]`. A generic
-type that holds no elements, such as `Func<Metre>` or `Lazy<Metre>`, is not reported, because the analyzer reads no
-quantity from it.
+indexers, and delegates. It also covers the return type of a delegate and the return and parameter of a public
+conversion operator. It reports at the type in the declaration. A scalar alias, `Alias?`, and a lane vector such as
+`Vector<Pascal>` need `[Quantity]`. A collection of aliases, such as `Metre[]` or `List<Metre>`, needs
+`[ElementQuantity]`. A method return takes `[return: Quantity("pressure")]`. A generic type that holds no elements,
+such as `Func<Metre>` or `Lazy<Metre>`, is not reported, because the analyzer reads no quantity from it.
 
 The fix is to add the attribute that the message names. The code fix does this.
 

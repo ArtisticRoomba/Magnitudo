@@ -51,16 +51,24 @@ Do not edit released sections by hand pretty please.
   vector helpers that return an operand value. These are `Create`, `CreateScalar`, the `Load` forms, `GetElement`,
   `ToScalar`, `WithElement`, `GetLower`, `GetUpper`, `WithLower`, `WithUpper`, and `AsVector`.
   `Vector128.Create(a) + Vector128.Create(b)` with two absolute temperatures compiled before and now reports QNT001.
-- QNT009 now reports a public delegate that returns an alias. A project that builds with `-warnaserror` fails until it
-  adds the attribute.
+- QNT009 now reports a public delegate that returns an alias and a public conversion operator that uses an alias in its
+  return or parameter. A project that builds with `-warnaserror` fails until it adds the attributes.
+- A cast through a user-defined conversion operator checks the operator's declared return quantity instead of the
+  operand. `(Second)span` reports QNT008 when the operator returns `Metre`. The operator's parameter checks the operand
+  with QNT003. An alias cast claims its target, as a plain cast does, so QNT008 is the only report. Without an alias
+  cast, such as `Second t = span;`, the expression has the quantity of the operator's return. This applies to
+  operators declared in the project and to operators with a quantity attribute. Framework operators, such as the
+  conversions of `Half` and `Int128`, keep the quantity of the operand.
 - A lambda converted to a delegate that you declare with an alias return, such as `delegate Metre Measure();`, is now
-  checked. `Measure m = () => time;` compiled before and now reports QNT004. Calls to such a delegate return a quantity
-  now, so assignments from them can report QNT002.
+  checked. `Measure m = () => time;` compiled before and now reports QNT004. Calls to such a delegate and to a
+  conversion operator return a quantity now, so assignments from them can report QNT002.
 
 ### New features
 
 - A delegate declaration gives a quantity to its return value and parameters. `delegate Metre Scale(Second t);` makes
   `scale(t)` a length and checks the argument against `Second`. `[return: Quantity]` on a delegate works too.
+- A user-defined `implicit` or `explicit` conversion operator has the quantity of its return type, and its operand is
+  checked against the parameter quantity.
 - Every conversion host has a nested `Units` class with one constant per numeric quantity, such as `Units.Pascal`.
   The constant is 1 with the quantity attached. Write `Math.Log(pressure / Units.Pascal)` or
   `Math.Exp(logN) * Units.Mole` instead of a `#pragma` for QNT006 and QNT004. The constants are exact, so results are

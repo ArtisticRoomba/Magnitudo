@@ -334,16 +334,31 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         ///     Reports QNT008 when a cast to a catalog alias changes the quantity of a known operand.
         /// </summary>
         /// <remarks>
-        ///     An unknown or literal operand is not an error. The cast claims the alias quantity for it.
+        ///     An unknown or literal operand is not an error. The cast claims the alias quantity for it. A cast
+        ///     through a user-defined conversion operator checks the operator's return quantity instead of the operand,
+        ///     because the operator computes a new value. The cast target is still the claim for the expression, so
+        ///     later checks do not report the same mistake a second time.
         /// </remarks>
         internal void AnalyzeCast(OperationAnalysisContext context)
         {
             var operation = (IConversionOperation)context.Operation;
             var target = GetCastTarget(operation);
+            if (operation.OperatorMethod is { Parameters.Length: 1 } conversionMethod && IsQuantityConversion(conversionMethod))
+            {
+                ReportConversionOperand(context, operation, conversionMethod.Parameters[0]);
+                ReportCastIncompatibility(context, operation, target, GetMethodReturnQuantity(conversionMethod));
+                return;
+            }
+
             if (!target.IsKnown)
                 return;
 
-            var value = Infer(operation.Operand);
+            ReportCastIncompatibility(context, operation, target, Infer(operation.Operand));
+        }
+
+        private void ReportCastIncompatibility(
+            OperationAnalysisContext context, IConversionOperation operation, QuantityValue target, QuantityValue value)
+        {
             if (!AreIncompatible(target, value))
                 return;
 
@@ -354,6 +369,54 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Text(value),
                     Text(target),
                     Difference(target, value, ValueFactor)));
+        }
+
+        /// <summary>
+        ///     Decides whether a conversion operator follows the quantity rules of a user-defined conversion.
+        /// </summary>
+        /// <remarks>
+        ///     An operator from this compilation, or one that carries a quantity attribute, is a function with its own
+        ///     signature. Its result is its declared return, or unknown. Any other operator, such as the conversions
+        ///     of <c>Half</c>, <c>Int128</c>, and <c>BigInteger</c>, only change the representation. Those operators
+        ///     keep the quantity of the operand, like a cast to <c>float</c>.
+        /// </remarks>
+        private bool IsQuantityConversion(IMethodSymbol method)
+        {
+            foreach (var reference in method.DeclaringSyntaxReferences)
+            {
+                if (_compilation.ContainsSyntaxTree(reference.SyntaxTree))
+                    return true;
+            }
+
+            return GetMethodReturnQuantity(method).IsKnown ||
+                   (method.Parameters.Length == 1 && GetSymbolQuantity(method.Parameters[0]).IsKnown);
+        }
+
+        /// <summary>
+        ///     Reports QNT003 when the operand of a user-defined conversion does not match the quantity that the
+        ///     operator declares for its parameter.
+        /// </summary>
+        /// <remarks>
+        ///     The operator is a function with its own signature, so QNT008 does not apply. An unknown operand is a
+        ///     claim, as for a method argument.
+        /// </remarks>
+        private void ReportConversionOperand(
+            OperationAnalysisContext context, IConversionOperation operation, IParameterSymbol parameter)
+        {
+            var declared = GetSymbolQuantity(parameter);
+            var actual = Infer(operation.Operand);
+            if (!IsIncompatibleArgument(declared, actual))
+                return;
+
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.IncompatibleArgument,
+                    operation.Operand.Syntax.GetLocation(),
+                    actual.IsKnown ? null : AliasProperties("ParameterAliases", declared),
+                    Text(actual),
+                    parameter.Name,
+                    Text(declared),
+                    Difference(declared, actual, ValueFactor)));
         }
 
         /// <summary>
@@ -1090,8 +1153,21 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             switch (operation)
             {
                 case IConversionOperation conversion:
-                    return GetCastTarget(conversion) is { IsKnown: true } claimed
-                        ? claimed
+                    // An alias cast is a claim, also through a user-defined conversion. QNT008 reports a target that
+                    // disagrees with the operator return, so the cast is the only report. Without an alias target,
+                    // the operator's declared return is the quantity.
+                    if (GetCastTarget(conversion) is { IsKnown: true } claimed)
+                        return claimed;
+
+                    if (conversion.OperatorMethod is { } conversionMethod && IsQuantityConversion(conversionMethod))
+                    {
+                        var returned = GetMethodReturnQuantity(conversionMethod);
+                        if (returned.IsKnown)
+                            return returned;
+                    }
+
+                    return conversion.OperatorMethod is { } unitless && IsQuantityConversion(unitless)
+                        ? QuantityValue.Unknown
                         : Infer(conversion.Operand);
                 case IParenthesizedOperation parenthesized:
                     return Infer(parenthesized.Operand);
@@ -2207,7 +2283,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         break;
 
                     if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.Constructor
-                        or MethodKind.UserDefinedOperator))
+                        or MethodKind.UserDefinedOperator or MethodKind.Conversion))
                         break;
 
                     if (method.MethodKind != MethodKind.Constructor)
