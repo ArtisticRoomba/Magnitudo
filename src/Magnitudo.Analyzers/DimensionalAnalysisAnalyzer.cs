@@ -667,6 +667,14 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
+            if (operation.Parameter.RefKind == RefKind.None && ReportTupleLiteral(
+                    context,
+                    GetDeclaredTupleSyntax(operation.Parameter),
+                    operation.Value,
+                    Diagnostics.IncompatibleArgument,
+                    operation.Parameter.Name))
+                return;
+
             var declared = GetSymbolQuantity(operation.Parameter);
 
             switch (operation.Parameter.RefKind)
@@ -1779,11 +1787,17 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     return value.IsKnown ? value : QuantityValue.Unknown;
                 }
                 case SingleVariableDesignationSyntax designation when
-                    TryGetDeconstructionPath(designation, out var assignment, out var path):
+                    TryGetDeconstructionPath(designation, out var source, out var path):
                 {
-                    var value = semanticModel.GetOperation(assignment) is IDeconstructionAssignmentOperation operation
-                        ? InferTupleElement(operation.Value, path)
-                        : QuantityValue.Unknown;
+                    var value = source switch
+                    {
+                        AssignmentExpressionSyntax assignment when
+                            semanticModel.GetOperation(assignment) is IDeconstructionAssignmentOperation operation =>
+                            InferTupleElement(operation.Value, path),
+                        ForEachVariableStatementSyntax forEach => GetTupleTypeQuantity(
+                            GetForEachElementTuple(forEach, semanticModel), path, 0),
+                        _ => QuantityValue.Unknown
+                    };
 
                     return value.IsKnown ? value : QuantityValue.Unknown;
                 }
@@ -1796,17 +1810,17 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         ///     Finds the deconstruction that declares a <c>var</c> variable, and the position of the variable in it.
         /// </summary>
         /// <param name="designation">The variable, such as <c>d</c> in <c>var (d, t) = pair;</c>.</param>
-        /// <param name="assignment">The deconstruction assignment.</param>
+        /// <param name="source">The deconstruction assignment, or the <c>foreach</c> that deconstructs its element.</param>
         /// <param name="path">The tuple element indexes from the outside in. <c>var (a, (b, c))</c> gives 1, 0 for b.</param>
         /// <returns>
         ///     <see langword="false" /> when the variable is not <c>var</c>, so an explicit alias type applies, or
         ///     when it is not part of a deconstruction.
         /// </returns>
         private static bool TryGetDeconstructionPath(
-            SingleVariableDesignationSyntax designation, out AssignmentExpressionSyntax assignment,
+            SingleVariableDesignationSyntax designation, out SyntaxNode source,
             out List<int> path)
         {
-            assignment = null!;
+            source = null!;
             path = new List<int>();
             SyntaxNode child = designation;
             var declared = false;
@@ -1828,7 +1842,11 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         child = tuple;
                         continue;
                     case AssignmentExpressionSyntax { Left: var left } found when declared && left == child:
-                        assignment = found;
+                        source = found;
+                        path.Reverse();
+                        return true;
+                    case ForEachVariableStatementSyntax { Variable: var variable } loop when declared && variable == child:
+                        source = loop;
                         path.Reverse();
                         return true;
                     default:
@@ -1850,6 +1868,12 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         /// </remarks>
         internal void AnalyzeForEach(OperationAnalysisContext context)
         {
+            if (context.Operation is IForEachLoopOperation { Syntax: ForEachVariableStatementSyntax variableSyntax } deconstructing)
+            {
+                AnalyzeDeconstructingForEach(context, deconstructing, variableSyntax);
+                return;
+            }
+
             if (context.Operation is not IForEachLoopOperation { Syntax: ForEachStatementSyntax syntax } loop ||
                 IsVarType(syntax.Type))
                 return;
@@ -1873,6 +1897,37 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Text(value),
                     Text(target),
                     Difference(target, value, ValueFactor)));
+        }
+
+        /// <summary>
+        ///     Finds the element tuple type of the collection that a deconstructing <c>foreach</c> loops over.
+        /// </summary>
+        /// <returns>
+        ///     The tuple type as written, or <see langword="null" /> when the elements are not tuples, as in a
+        ///     dictionary of <c>KeyValuePair</c> entries.
+        /// </returns>
+        private TupleTypeSyntax? GetForEachElementTuple(ForEachVariableStatementSyntax syntax, SemanticModel semanticModel)
+        {
+            if (semanticModel.GetForEachStatementInfo(syntax).ElementType is not { IsTupleType: true })
+                return null;
+
+            return GetElementTupleSyntax(semanticModel.GetOperation(syntax.Expression));
+        }
+
+        /// <summary>
+        ///     Reports QNT002 for each explicitly typed variable of a deconstructing <c>foreach</c> whose
+        ///     quantity differs from the matching element of the collection.
+        /// </summary>
+        private void AnalyzeDeconstructingForEach(
+            OperationAnalysisContext context, IForEachLoopOperation loop, ForEachVariableStatementSyntax syntax)
+        {
+            var semanticModel = _semanticModels.GetOrAdd(syntax.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+            var elementTuple = GetForEachElementTuple(syntax, semanticModel);
+            if (elementTuple is null)
+                return;
+
+            CheckDeconstructionTarget(
+                context, loop.LoopControlVariable, path => GetTupleTypeQuantity(elementTuple, path, 0), new List<int>());
         }
 
         /// <summary>
@@ -1978,22 +2033,24 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         internal void AnalyzeDeconstruction(OperationAnalysisContext context)
         {
             var operation = (IDeconstructionAssignmentOperation)context.Operation;
-            CheckDeconstructionTarget(context, operation.Target, operation.Value, new List<int>());
+            CheckDeconstructionTarget(
+                context, operation.Target, path => InferTupleElement(operation.Value, path), new List<int>());
         }
 
         private void CheckDeconstructionTarget(
-            OperationAnalysisContext context, IOperation target, IOperation value, List<int> path)
+            OperationAnalysisContext context, IOperation target, Func<List<int>, QuantityValue> valueAt,
+            List<int> path)
         {
             switch (target)
             {
                 case IDeclarationExpressionOperation { Expression: ITupleOperation inner }:
-                    CheckDeconstructionTarget(context, inner, value, path);
+                    CheckDeconstructionTarget(context, inner, valueAt, path);
                     return;
                 case ITupleOperation tuple:
                     for (var i = 0; i < tuple.Elements.Length; i++)
                     {
                         path.Add(i);
-                        CheckDeconstructionTarget(context, tuple.Elements[i], value, path);
+                        CheckDeconstructionTarget(context, tuple.Elements[i], valueAt, path);
                         path.RemoveAt(path.Count - 1);
                     }
 
@@ -2006,7 +2063,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (!expected.IsKnown && !IsNumeric(target.Type))
                 return;
 
-            var actual = InferTupleElement(value, path);
+            var actual = valueAt(path);
             if (!IsIncompatibleAssignment(expected, actual))
                 return;
 
@@ -2020,23 +2077,39 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>
-        ///     Reports each element of a tuple literal whose quantity differs from the element of the target tuple
+        ///     Reports each element of a tuple value whose quantity differs from the element of the target tuple
         ///     type.
         /// </summary>
         /// <param name="context">The analysis context.</param>
         /// <param name="type">The target type as written, or <see langword="null" /> when it is not a tuple.</param>
-        /// <param name="value">The assigned or returned expression.</param>
-        /// <param name="descriptor">QNT002 for an assignment or initializer, QNT004 for a return.</param>
-        /// <returns><see langword="true" /> when the value is a tuple literal that this method checked.</returns>
+        /// <param name="value">The assigned, passed, or returned expression.</param>
+        /// <param name="descriptor">QNT002 for an assignment or initializer, QNT003 for an argument, QNT004 for a return.</param>
+        /// <param name="parameterName">The parameter name for QNT003, or <see langword="null" /> for the others.</param>
+        /// <returns>
+        ///     <see langword="true" /> when the value is a tuple that this method checked, so the caller skips the
+        ///     scalar check.
+        /// </returns>
         /// <remarks>
         ///     Only an element that names an alias is checked. A plain <c>float</c> element is not a claim here.
-        ///     The reports have no code fix, because the fix would have to retype one tuple element.
+        ///     A literal reports on the element. A variable or a call has no syntax for one element, so it reports
+        ///     once per mismatched position on the whole value. The reports have no code fix, because the fix would
+        ///     have to retype one tuple element.
         /// </remarks>
         private bool ReportTupleLiteral(
-            OperationAnalysisContext context, TupleTypeSyntax? type, IOperation value, DiagnosticDescriptor descriptor)
+            OperationAnalysisContext context, TupleTypeSyntax? type, IOperation value, DiagnosticDescriptor descriptor,
+            string? parameterName = null)
         {
-            if (type is null || Unwrap(value) is not ITupleOperation tuple)
+            if (type is null)
                 return false;
+
+            if (Unwrap(value) is not ITupleOperation tuple)
+            {
+                if (Unwrap(value)?.Type is not INamedTypeSymbol { IsTupleType: true })
+                    return false;
+
+                ReportTupleValue(context, type, value, descriptor, parameterName, new List<int>());
+                return true;
+            }
 
             for (var i = 0; i < tuple.Elements.Length && i < type.Elements.Count; i++)
             {
@@ -2044,9 +2117,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 var element = tuple.Elements[i];
                 if (elementType is TupleTypeSyntax nested)
                 {
-                    if (!ReportTupleLiteral(context, nested, element, descriptor))
-                        ReportTupleVariable(context, nested, GetTupleSyntax(element), element, descriptor);
-
+                    ReportTupleLiteral(context, nested, element, descriptor, parameterName);
                     continue;
                 }
 
@@ -2055,63 +2126,60 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 if (!expected.IsKnown || !IsIncompatibleAssignment(expected, actual))
                     continue;
 
-                context.ReportDiagnostic(
-                    Diagnostic.Create(
-                        descriptor,
-                        element.Syntax.GetLocation(),
-                        Text(actual),
-                        Text(expected),
-                        Difference(expected, actual, ValueFactor)));
+                ReportTupleElement(context, descriptor, parameterName, element.Syntax.GetLocation(), expected, actual);
             }
 
             return true;
         }
 
         /// <summary>
-        ///     Reports each position of a nested tuple that is not a literal, such as a variable or a call, whose
-        ///     declared quantity differs from the target tuple type.
+        ///     Reports each position of a tuple that is not a literal, such as a variable or a call, whose quantity
+        ///     differs from the target tuple type.
         /// </summary>
         /// <param name="context">The analysis context.</param>
         /// <param name="expected">The target tuple type as written.</param>
-        /// <param name="actual">The declared tuple type of the value, or <see langword="null" /> when it has none.</param>
-        /// <param name="element">The value expression, which locates the report.</param>
-        /// <param name="descriptor">QNT002 for an assignment or initializer, QNT004 for a return.</param>
+        /// <param name="value">The value expression, which locates the report.</param>
+        /// <param name="descriptor">See <see cref="ReportTupleLiteral" />.</param>
+        /// <param name="parameterName">See <see cref="ReportTupleLiteral" />.</param>
+        /// <param name="path">The element indexes of <paramref name="expected" /> inside the whole value.</param>
         /// <remarks>
-        ///     A position is checked only when both sides name an alias. The report covers the whole value,
-        ///     because a variable has no syntax for one of its elements.
+        ///     The value side comes from <see cref="InferTupleElement" />, so it covers declared tuple types and
+        ///     <c>var</c> tuple locals. A position is checked only when the target names an alias. An unknown value
+        ///     is a claim.
         /// </remarks>
-        private void ReportTupleVariable(
-            OperationAnalysisContext context, TupleTypeSyntax expected, TupleTypeSyntax? actual, IOperation element,
-            DiagnosticDescriptor descriptor)
+        private void ReportTupleValue(
+            OperationAnalysisContext context, TupleTypeSyntax expected, IOperation value,
+            DiagnosticDescriptor descriptor, string? parameterName, List<int> path)
         {
-            if (actual is null)
-                return;
-
-            for (var i = 0; i < expected.Elements.Count && i < actual.Elements.Count; i++)
+            for (var i = 0; i < expected.Elements.Count; i++)
             {
+                path.Add(i);
                 var expectedType = StripNullableAndRef(expected.Elements[i].Type);
-                var actualType = StripNullableAndRef(actual.Elements[i].Type);
                 if (expectedType is TupleTypeSyntax expectedNested)
                 {
-                    if (actualType is TupleTypeSyntax actualNested)
-                        ReportTupleVariable(context, expectedNested, actualNested, element, descriptor);
-
-                    continue;
+                    ReportTupleValue(context, expectedNested, value, descriptor, parameterName, path);
+                }
+                else
+                {
+                    var target = GetTypeSyntaxQuantity(expectedType);
+                    var actual = InferTupleElement(value, path);
+                    if (target.IsKnown && actual.IsKnown && IsIncompatibleAssignment(target, actual))
+                        ReportTupleElement(context, descriptor, parameterName, value.Syntax.GetLocation(), target, actual);
                 }
 
-                var target = GetTypeSyntaxQuantity(expectedType);
-                var value = GetTypeSyntaxQuantity(actualType);
-                if (!target.IsKnown || !value.IsKnown || !IsIncompatibleAssignment(target, value))
-                    continue;
-
-                context.ReportDiagnostic(
-                    Diagnostic.Create(
-                        descriptor,
-                        element.Syntax.GetLocation(),
-                        Text(value),
-                        Text(target),
-                        Difference(target, value, ValueFactor)));
+                path.RemoveAt(path.Count - 1);
             }
+        }
+
+        private void ReportTupleElement(
+            OperationAnalysisContext context, DiagnosticDescriptor descriptor, string? parameterName, Location location,
+            QuantityValue expected, QuantityValue actual)
+        {
+            var arguments = parameterName is null
+                ? new object?[] { Text(actual), Text(expected), Difference(expected, actual, ValueFactor) }
+                : new object?[] { Text(actual), parameterName, Text(expected), Difference(expected, actual, ValueFactor) };
+
+            context.ReportDiagnostic(Diagnostic.Create(descriptor, location, arguments));
         }
 
         /// <summary>
@@ -2128,18 +2196,33 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         /// <summary>
         ///     Reads the quantity of one element of a tuple expression.
         /// </summary>
-        /// <param name="value">A tuple literal, or an expression whose declared type is a tuple of aliases.</param>
+        /// <param name="value">
+        ///     A tuple literal, a <c>var</c> tuple local, or an expression whose declared type is a tuple of aliases.
+        /// </param>
         /// <param name="path">The element indexes from the outside in, one per nesting level.</param>
         /// <returns>The quantity, or <see cref="QuantityValue.Unknown" /> when the tuple has no declared aliases.</returns>
+        /// <remarks>
+        ///     A <c>var</c> tuple local has no written type. The method reads its initializer instead, so
+        ///     <c>var t = (distance, time);</c> gives <c>t.Item1</c> the quantity of <c>distance</c>.
+        /// </remarks>
         private QuantityValue InferTupleElement(IOperation? value, IReadOnlyList<int> path)
         {
-            value = UnwrapParentheses(value);
             if (path.Count == 0)
                 return QuantityValue.Unknown;
 
+            // `t.Item2.Item1` reads the first element of the second element of `t`.
+            value = UnwrapParentheses(value);
+            if (value is IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } tupleField &&
+                GetTupleElementIndex(tupleField.Field) is { } outer)
+                return InferTupleElement(tupleField.Instance, new[] { outer }.Concat(path).ToList());
+
             var depth = 0;
-            while (value is ITupleOperation tuple)
+            for (var guard = 0; guard < MaxTupleResolveDepth; guard++)
             {
+                value = ResolveVarTuple(value);
+                if (value is not ITupleOperation tuple)
+                    break;
+
                 if (path[depth] >= tuple.Elements.Length)
                     return QuantityValue.Unknown;
 
@@ -2147,12 +2230,24 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 if (depth == path.Count - 1)
                     return Infer(element);
 
-                value = UnwrapParentheses(element);
+                value = element;
                 depth++;
             }
 
-            var type = GetTupleSyntax(value);
-            for (; type is not null; depth++)
+            return GetTupleTypeQuantity(GetTupleSyntax(value), path, depth);
+        }
+
+        private const int MaxTupleResolveDepth = 16;
+
+        /// <summary>
+        ///     Reads the quantity at a position of a written tuple type.
+        /// </summary>
+        /// <param name="type">The tuple type as written, or <see langword="null" />.</param>
+        /// <param name="path">The element indexes from the outside in.</param>
+        /// <param name="depth">The index in <paramref name="path" /> that applies to <paramref name="type" />.</param>
+        private QuantityValue GetTupleTypeQuantity(TupleTypeSyntax? type, IReadOnlyList<int> path, int depth)
+        {
+            for (; type is not null && depth < path.Count; depth++)
             {
                 if (path[depth] >= type.Elements.Count)
                     return QuantityValue.Unknown;
@@ -2165,6 +2260,124 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             }
 
             return QuantityValue.Unknown;
+        }
+
+        /// <summary>
+        ///     Replaces a reference to a <c>var</c> tuple local with the initializer of the local.
+        /// </summary>
+        /// <remarks>
+        ///     A <c>var</c> local that was assigned after its declaration keeps the quantities of the initializer,
+        ///     like the scalar rule for <c>var x = length;</c>. Any other operation comes back unchanged.
+        /// </remarks>
+        private IOperation? ResolveVarTuple(IOperation? value)
+        {
+            for (var guard = 0; guard < MaxTupleResolveDepth; guard++)
+            {
+                value = UnwrapParentheses(value);
+                if (value is not ILocalReferenceOperation { Local: { Type.IsTupleType: true } local })
+                    return value;
+
+                var initializer = GetVarInitializer(local);
+                if (initializer is null)
+                    return value;
+
+                value = initializer;
+            }
+
+            return value;
+        }
+
+        /// <summary>
+        ///     Returns the initializer of a <c>var</c> local, or <see langword="null" /> for any other local.
+        /// </summary>
+        private IOperation? GetVarInitializer(ILocalSymbol local)
+        {
+            foreach (var syntaxReference in local.DeclaringSyntaxReferences)
+            {
+                if (!_compilation.ContainsSyntaxTree(syntaxReference.SyntaxTree))
+                    continue;
+
+                if (syntaxReference.GetSyntax() is not VariableDeclaratorSyntax
+                    {
+                        Parent: VariableDeclarationSyntax declaration, Initializer: { } initializer
+                    } || !IsVarType(declaration.Type))
+                    continue;
+
+                var semanticModel = _semanticModels.GetOrAdd(
+                    syntaxReference.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+
+                var expression = initializer.Value is RefExpressionSyntax reference
+                    ? reference.Expression
+                    : initializer.Value;
+
+                return semanticModel.GetOperation(expression);
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        ///     Finds the element tuple type, as written, of a collection expression.
+        /// </summary>
+        /// <param name="collection">An array or generic collection whose elements are tuples.</param>
+        /// <returns>
+        ///     The tuple type of the elements, or <see langword="null" /> when the collection does not write one.
+        /// </returns>
+        /// <remarks>
+        ///     A <c>var</c> local follows its initializer. A call to a method gives the element type that the
+        ///     return type writes.
+        /// </remarks>
+        private TupleTypeSyntax? GetElementTupleSyntax(IOperation? collection)
+        {
+            for (var guard = 0; guard < MaxTupleResolveDepth; guard++)
+            {
+                collection = Unwrap(collection);
+                switch (collection)
+                {
+                    case IArrayCreationOperation or IObjectCreationOperation:
+                    {
+                        var created = collection.Syntax switch
+                        {
+                            ArrayCreationExpressionSyntax array => array.Type.ElementType,
+                            ObjectCreationExpressionSyntax { Type: { } type } => GetElementType(type),
+                            _ => null
+                        };
+
+                        return StripNullableAndRef(created) as TupleTypeSyntax;
+                    }
+                    case ILocalReferenceOperation local when GetVarInitializer(local.Local) is { } initializer:
+                        collection = initializer;
+                        continue;
+                }
+
+                ISymbol? symbol = collection switch
+                {
+                    ILocalReferenceOperation local => local.Local,
+                    IParameterReferenceOperation parameter => parameter.Parameter,
+                    IFieldReferenceOperation field => field.Field,
+                    IPropertyReferenceOperation { Property.IsIndexer: false } property => property.Property,
+                    IInvocationOperation invocation => invocation.TargetMethod,
+                    _ => null
+                };
+
+                if (symbol is null)
+                    return null;
+
+                foreach (var reference in symbol.DeclaringSyntaxReferences)
+                {
+                    if (!_compilation.ContainsSyntaxTree(reference.SyntaxTree))
+                        continue;
+
+                    var declared = StripNullableAndRef(GetDeclaredType(reference.GetSyntax()));
+                    var element = declared is null ? null : StripNullableAndRef(GetElementType(declared));
+                    if (element is TupleTypeSyntax tuple)
+                        return tuple;
+                }
+
+                return null;
+            }
+
+            return null;
         }
 
         private static IOperation? UnwrapParentheses(IOperation? operation)

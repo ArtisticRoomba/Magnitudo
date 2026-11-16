@@ -62,6 +62,11 @@ Do not edit released sections by hand pretty please.
 - A lambda converted to a delegate that you declare with an alias return, such as `delegate Metre Measure();`, is now
   checked. `Measure m = () => time;` compiled before and now reports QNT004. Calls to such a delegate and to a
   conversion operator return a quantity now, so assignments from them can report QNT002.
+- A whole tuple is now checked element by element. `F(pair)` for `void F((Metre, Second) p)` with a
+  `(Second, Metre)` pair compiled before and now reports QNT003 per element. `(Metre, Second) a = b;`, `a = b;`, and
+  `return b;` report QNT002 or QNT004 the same way.
+- A `var` tuple local and a deconstructing `foreach` now have element quantities. `var t = (distance, time); Second s = t.Item1;`
+  compiled before and now reports QNT002, as does a mismatch in `foreach ((Second a, Metre b) in pairs)`.
 
 ### New features
 
@@ -132,6 +137,8 @@ Do not edit released sections by hand pretty please.
   `return` compare element quantities when both sides are known. A plain `float[]` stays silent.
 - A `foreach` variable has the quantity of its alias type. A `var` loop variable takes the element quantity of the
   collection.
+- A `var` tuple local takes the element quantities of its initializer. `var t = (distance, time);` makes `t.Item1` and
+  `var (a, b) = t;` a length and a time. `foreach (var (a, b) in pairs)` takes the element tuple of the collection.
 - The expanded form of a `params Metre[]` call checks each value as an argument. Passing a whole array keeps the
   collection rule.
 - A `yield return` in an iterator that returns `IEnumerable<Metre>`, `IEnumerator<Metre>`, or `IAsyncEnumerable<Metre>`

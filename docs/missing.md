@@ -37,11 +37,6 @@ reasons a mistake gets through.
 
 ## Constructs without a quantity
 
-- A tuple that has no written type. `var t = (distance, time);` has no quantity, so `t.Item1` is unknown. Write the
-  tuple type with aliases or deconstruct it.
-- `foreach (var (a, b) in pairs)`. A loop that deconstructs its element gives unknown variables.
-- A tuple passed as an argument, and a whole tuple assigned from another tuple. Only tuple literals and tuple
-  fields are checked.
 - A tuple element with a plain type, as in `(float, Metre) t = (pressure, length);`. Only an element that names an
   alias is checked.
 - A pattern nested in a property or positional pattern, such as `x is { Length: Metre m }`.

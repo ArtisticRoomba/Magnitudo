@@ -276,10 +276,12 @@ the lane rules. A `var` dictionary entry is a `KeyValuePair`, so it has no quant
 
 A tuple type written with aliases gives each element a quantity. `t.Distance`, `t.Item1`, and a field of a tuple
 returned by a method all read the declared tuple type of the symbol they come from. A `var` tuple has no written
-type, so its fields are unknown. A tuple literal that is assigned, used as an initializer, or returned is checked per
-element. The report goes on the element: QNT002 for an assignment and QNT004 for a `return`.
-A nested tuple that is a variable or a call result is compared with the target position by position. The report goes on the
-whole nested value. A position is checked only when both sides name an alias.
+type, so its fields take the quantities of its initializer. `var t = (distance, time);` makes `t.Item1` a length.
+A tuple literal that is assigned, used as an initializer, passed as an argument, or returned is checked per element.
+The report goes on the element: QNT002 for an assignment, QNT003 for an argument, and QNT004 for a `return`.
+A tuple that is a variable, a field, or a call result is compared with the target position by position. The report
+goes on the whole value, once for each mismatched position. A position is checked only when the target names an alias
+and the value has a known quantity there.
 
 ```csharp
 static (Metre Distance, Second Time) Pair(Metre d, Second t) => (t, d);   // QNT004 twice
@@ -292,6 +294,14 @@ with an alias tuple type:
 ```csharp
 var (d, t) = Pair(x, y);        // d is a length, t is a time
 (Second s, Metre m) = Pair(x, y);   // QNT002 twice
+```
+
+A `foreach` that deconstructs its element works the same way. The variables take the element tuple of the collection,
+as in `(Metre, Second)[] pairs`. An explicit alias that disagrees is QNT002:
+
+```csharp
+foreach (var (d, t) in pairs) { }              // d is a length, t is a time
+foreach ((Second s, Metre m) in pairs) { }     // QNT002 twice
 ```
 
 A declaration pattern takes the quantity of its alias, so `x is Metre m` makes `m` a length. If `x` has a known
