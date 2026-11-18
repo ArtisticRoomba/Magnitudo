@@ -92,7 +92,8 @@ A member that declares a different quantity than its base member gets [QNT010](d
 
 A delegate declaration works like a method signature. After `delegate Metre Scale(Second t);`, the call `scale(t)` or
 `scale.Invoke(t)` is a length, and `scale(distance)` is [QNT003](diagnostics.md#qnt003). `[return: Quantity("length")]`
-on the delegate does the same. `Func<Metre>` is a generic type from another assembly, so it carries no quantity.
+on the delegate does the same. A generic delegate such as `Func<Metre>` erases its alias in the symbol model. The analyzer
+reads the alias from the type as written, as [What each position accepts](#what-each-position-accepts) explains for lambdas.
 
 A user-defined conversion has the quantity of the operator's return type. After
 `public static implicit operator Metre(Span s) => s.Value;`, both `Metre m = span;` and `(Metre)span` are lengths.
@@ -248,8 +249,11 @@ works on two `Metre` locals.
 
 A `return` is checked against the function that contains it. A local function is checked like a method. A lambda is
 checked when it declares a return quantity, as in `Kelvin () => t`, or when it converts to a delegate that you declare
-with an alias return, as in `delegate Metre Measure();`. Otherwise its return type comes from a generic delegate such
-as `Func<Metre>`, where the alias is already erased. A method group is not checked.
+with an alias return, as in `delegate Metre Measure();`. A generic delegate erases its alias, so the analyzer reads the
+type argument as written. `Func<Kelvin> f = () => pressure;` is QNT004. The written type can be a local, a field, a
+property, an assignment target, or a parameter declared in source. A call such as `f()` has the quantity of that
+argument. An untyped lambda parameter takes the alias of the matching argument, so `m` in
+`Func<Metre, Second> f = m => ...` is a length. A method group is not checked.
 
 A `params Metre[]` parameter checks each value of the expanded call. `Sum(a, time)` reports QNT003 for `time`, and
 `Sum(raw)` reports it too, as for a scalar parameter. Passing a whole array, as in `Sum(heights)`, uses the collection

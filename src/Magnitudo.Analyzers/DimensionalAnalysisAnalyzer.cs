@@ -933,8 +933,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
             var expected = GetReturnStatementQuantity(function);
 
-            // A lambda that declares no quantity takes its return type from its delegate type. Only a source
-            // delegate declaration keeps the alias, so `Func<Metre>` stays unchecked.
+            // A lambda that declares no quantity takes its return type from its delegate type. A source delegate
+            // keeps the alias in its declaration. A generic delegate such as `Func<Metre>` keeps it in the type
+            // argument that the target wrote.
             if (isLambda && !expected.IsKnown)
                 expected = GetLambdaDelegateReturnQuantity(operation);
 
@@ -1215,6 +1216,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     var declared = GetMethodReturnQuantity(invocation.TargetMethod);
                     if (declared.IsKnown)
                         return declared;
+
+                    if (InferDelegateInvocation(invocation) is { IsKnown: true } delegateResult)
+                        return delegateResult;
 
                     if (LaneVectors.IsVectorMethod(invocation.TargetMethod))
                         return InferVectorInvocation(invocation);
@@ -1593,10 +1597,16 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         private QuantityValue GetSymbolQuantity(ISymbol symbol)
         {
             var declared = GetDeclaredQuantity(symbol, QuantityAttributeName, false);
-            if (declared.IsKnown || symbol is not ILocalSymbol local)
+            if (declared.IsKnown)
                 return declared;
 
-            return GetInferredLocalQuantity(local);
+            return symbol switch
+            {
+                ILocalSymbol local => GetInferredLocalQuantity(local),
+                IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } } lambdaParameter =>
+                    GetLambdaParameterQuantity(lambdaParameter),
+                _ => declared
+            };
         }
 
         // Holds the locals being inferred on the current thread. Inference can recurse through other `var`
@@ -2993,18 +3003,231 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         /// </summary>
         /// <remarks>
         ///     A lambda converted to a delegate type has an <see cref="IDelegateCreationOperation" /> parent. A
-        ///     method group is not checked.
+        ///     source delegate declaration can carry the alias in its return type. A generic delegate such as
+        ///     <c>Func&lt;Kelvin&gt;</c> carries it in the type argument that the target wrote, see
+        ///     <see cref="GetLambdaTargetType" />. A method group is not checked.
         /// </remarks>
         private QuantityValue GetLambdaDelegateReturnQuantity(IOperation operation)
         {
             for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
             {
-                if (parent is not IAnonymousFunctionOperation)
+                if (parent is not IAnonymousFunctionOperation lambda)
                     continue;
 
-                return parent.Parent is IDelegateCreationOperation { Type: INamedTypeSymbol { DelegateInvokeMethod: { } invoke } }
-                    ? GetMethodReturnQuantity(invoke)
-                    : QuantityValue.Unknown;
+                if (parent.Parent is not IDelegateCreationOperation { Type: INamedTypeSymbol { DelegateInvokeMethod: { } invoke } delegateType })
+                    return QuantityValue.Unknown;
+
+                var declared = GetMethodReturnQuantity(invoke);
+                return declared.IsKnown
+                    ? declared
+                    : GetDelegateReturnQuantity(GetLambdaTargetType(lambda), delegateType);
+            }
+
+            return QuantityValue.Unknown;
+        }
+
+        /// <summary>
+        ///     Reads the alias that a written generic delegate type puts in its return type argument.
+        /// </summary>
+        /// <param name="type">The written type, such as <c>Func&lt;Metre, Second&gt;</c>.</param>
+        /// <param name="delegateType">The delegate type that the value converts to.</param>
+        /// <returns>
+        ///     The quantity of the alias, or <see cref="QuantityValue.Unknown" /> when the delegate return type is not
+        ///     a type parameter or the written type is another delegate.
+        /// </returns>
+        private QuantityValue GetDelegateReturnQuantity(TypeSyntax? type, INamedTypeSymbol delegateType)
+        {
+            var returnType = delegateType.OriginalDefinition.DelegateInvokeMethod?.ReturnType;
+            return returnType is ITypeParameterSymbol parameter
+                ? GetDelegateTypeArgumentQuantity(type, delegateType, parameter)
+                : QuantityValue.Unknown;
+        }
+
+        /// <summary>
+        ///     Reads the alias that a written delegate type puts in the type argument for
+        ///     <paramref name="typeParameter" />.
+        /// </summary>
+        /// <param name="type">The written type, such as <c>Func&lt;Metre, Second&gt;</c>.</param>
+        /// <param name="delegateType">The delegate type that the value converts to.</param>
+        /// <param name="typeParameter">
+        ///     A type parameter in the signature of the delegate. It belongs either to the delegate or to a type
+        ///     that contains the delegate.
+        /// </param>
+        /// <remarks>
+        ///     <c>Outer&lt;Second&gt;.D&lt;Metre&gt;</c> has two argument lists. A type parameter of
+        ///     <c>Outer</c> takes its argument from the first list, so the ordinal alone does not identify an
+        ///     argument. The result is unknown when the written name does not spell out the owner's arguments, for
+        ///     example behind a <c>using</c> alias.
+        /// </remarks>
+        private QuantityValue GetDelegateTypeArgumentQuantity(
+            TypeSyntax? type, INamedTypeSymbol delegateType, ITypeParameterSymbol typeParameter)
+        {
+            type = StripNullableAndRef(type);
+            if (type is null ||
+                typeParameter.TypeParameterKind != TypeParameterKind.Type ||
+                typeParameter.ContainingSymbol is not INamedTypeSymbol owner ||
+                !_compilation.ContainsSyntaxTree(type.SyntaxTree))
+                return QuantityValue.Unknown;
+
+            var semanticModel = _semanticModels.GetOrAdd(type.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+            if (semanticModel.GetSymbolInfo(type).Symbol is not INamedTypeSymbol written ||
+                !SymbolEqualityComparer.Default.Equals(written.OriginalDefinition, delegateType.OriginalDefinition))
+                return QuantityValue.Unknown;
+
+            // Walk the written name and the containing types of the delegate from the inside out.
+            var level = delegateType.OriginalDefinition;
+            TypeSyntax? syntax = type;
+            while (level is not null && syntax is not null)
+            {
+                SimpleNameSyntax? name;
+                TypeSyntax? left = null;
+                switch (syntax)
+                {
+                    case QualifiedNameSyntax qualified:
+                        name = qualified.Right;
+                        left = qualified.Left;
+                        break;
+                    case AliasQualifiedNameSyntax aliasQualified:
+                        name = aliasQualified.Name;
+                        break;
+                    default:
+                        name = syntax as SimpleNameSyntax;
+                        break;
+                }
+
+                if (SymbolEqualityComparer.Default.Equals(level, owner))
+                {
+                    return name is GenericNameSyntax generic &&
+                           generic.TypeArgumentList.Arguments.Count == owner.TypeParameters.Length &&
+                           typeParameter.Ordinal < generic.TypeArgumentList.Arguments.Count
+                        ? GetTypeSyntaxQuantity(generic.TypeArgumentList.Arguments[typeParameter.Ordinal])
+                        : QuantityValue.Unknown;
+                }
+
+                level = level.ContainingType;
+                syntax = left;
+            }
+
+            return QuantityValue.Unknown;
+        }
+
+        /// <summary>
+        ///     Finds the written delegate type that a lambda converts to.
+        /// </summary>
+        /// <returns>
+        ///     The type syntax of the variable, field, property, or parameter that receives the lambda. It is
+        ///     <see langword="null" /> for any other target, such as a return value or a <c>var</c> declaration.
+        /// </returns>
+        private TypeSyntax? GetLambdaTargetType(IAnonymousFunctionOperation lambda)
+        {
+            IOperation? current = lambda.Parent;
+            if (current is not IDelegateCreationOperation creation)
+                return null;
+
+            current = creation.Parent;
+            while (current is IParenthesizedOperation)
+                current = current.Parent;
+
+            ISymbol? target = current switch
+            {
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => declarator.Symbol,
+                IFieldInitializerOperation { InitializedFields.Length: 1 } field => field.InitializedFields[0],
+                IPropertyInitializerOperation { InitializedProperties.Length: 1 } property =>
+                    property.InitializedProperties[0],
+                ISimpleAssignmentOperation { Target: { } assigned } => GetReferencedSymbol(assigned),
+                IArgumentOperation { Parameter: { } parameter } => parameter.OriginalDefinition,
+                _ => null
+            };
+
+            return target is null ? null : GetSymbolTypeSyntax(target);
+        }
+
+        private static ISymbol? GetReferencedSymbol(IOperation operation)
+        {
+            return operation switch
+            {
+                IFieldReferenceOperation field => field.Field,
+                IPropertyReferenceOperation { Property.IsIndexer: false } property => property.Property,
+                ILocalReferenceOperation local => local.Local,
+                IParameterReferenceOperation parameter => parameter.Parameter,
+                _ => null
+            };
+        }
+
+        private TypeSyntax? GetSymbolTypeSyntax(ISymbol symbol)
+        {
+            foreach (var reference in symbol.DeclaringSyntaxReferences)
+            {
+                if (_compilation.ContainsSyntaxTree(reference.SyntaxTree) && GetDeclaredType(reference.GetSyntax()) is { } type)
+                    return type;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        ///     Reads the quantity that a call through a delegate variable returns, such as <c>f()</c> for
+        ///     <c>Func&lt;Kelvin&gt; f</c>.
+        /// </summary>
+        private QuantityValue InferDelegateInvocation(IInvocationOperation invocation)
+        {
+            if (invocation.TargetMethod.MethodKind != MethodKind.DelegateInvoke ||
+                invocation.Instance is not { } instance ||
+                GetReferencedSymbol(instance) is not { } symbol ||
+                invocation.TargetMethod.ContainingType is not { } delegateType)
+                return QuantityValue.Unknown;
+
+            return GetDelegateReturnQuantity(GetSymbolTypeSyntax(symbol), delegateType);
+        }
+
+        /// <summary>
+        ///     Reads the quantity of an untyped lambda parameter from the delegate type that the lambda converts to.
+        /// </summary>
+        /// <remarks>
+        ///     <c>Func&lt;Metre, Second&gt; f = m =&gt; ...</c> gives <c>m</c> the quantity of <c>Metre</c>. The
+        ///     parameter type of the delegate must be a type parameter.
+        /// </remarks>
+        private QuantityValue GetLambdaParameterQuantity(IParameterSymbol parameter)
+        {
+            if (_lambdaParameters.TryGetValue(parameter, out var cached))
+                return cached;
+
+            var result = ReadLambdaParameterQuantity(parameter);
+            _lambdaParameters[parameter] = result;
+            return result;
+        }
+
+        // Caches the quantity of each untyped lambda parameter, including the common unknown answer. Each
+        // reference to the parameter would otherwise repeat the syntax walk and the semantic queries. Two threads
+        // can compute the same entry, and both get the same answer.
+        private readonly ConcurrentDictionary<IParameterSymbol, QuantityValue> _lambdaParameters =
+            new(SymbolEqualityComparer.Default);
+
+        private QuantityValue ReadLambdaParameterQuantity(IParameterSymbol parameter)
+        {
+            foreach (var reference in parameter.DeclaringSyntaxReferences)
+            {
+                if (!_compilation.ContainsSyntaxTree(reference.SyntaxTree) ||
+                    reference.GetSyntax() is not ParameterSyntax { Type: null } syntax ||
+                    syntax.Ancestors().OfType<LambdaExpressionSyntax>().FirstOrDefault() is not { } lambdaSyntax)
+                    continue;
+
+                var semanticModel = _semanticModels.GetOrAdd(
+                    reference.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+
+                if (semanticModel.GetOperation(lambdaSyntax) is not IAnonymousFunctionOperation
+                    {
+                        Parent: IDelegateCreationOperation { Type: INamedTypeSymbol { DelegateInvokeMethod: { } invoke } delegateType }
+                    } lambda ||
+                    parameter.Ordinal >= invoke.OriginalDefinition.Parameters.Length)
+                    continue;
+
+                if (invoke.OriginalDefinition.Parameters[parameter.Ordinal].Type is not ITypeParameterSymbol typeParameter)
+                    continue;
+
+                var quantity = GetDelegateTypeArgumentQuantity(GetLambdaTargetType(lambda), delegateType, typeParameter);
+                if (quantity.IsKnown)
+                    return quantity;
             }
 
             return QuantityValue.Unknown;

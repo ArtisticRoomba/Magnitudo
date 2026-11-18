@@ -41,8 +41,8 @@ reasons a mistake gets through.
   alias is checked.
 - Collections with a plain `float[]` on one side. `Metre[] xs = raw;` and `Plain(pascals)` pass, because only a known
   element quantity on both sides is compared.
-- Lambdas without a declared return quantity. `() => pressure` assigned to a `Func<Kelvin>` passes. A lambda assigned to
-  a delegate that you declare with an alias return is checked. A method group is not checked.
+- Lambdas whose delegate type does not name an alias. A lambda passed to `Func<T>` with a generic parameter, or
+  returned from a method, has no written alias to check against. A method group is not checked.
 - String concatenation. `"p=" + pressure + " T=" + temperature` is not a sum.
 
 ## Quantities from several interfaces

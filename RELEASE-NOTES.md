@@ -70,6 +70,11 @@ Do not edit released sections by hand pretty please.
 - A declaration pattern nested in a property or positional pattern is now checked against the matched member,
   `Deconstruct` parameter, or tuple element. `x is { Length: Second s }` compiled before when `Length` is a `Metre` and
   now reports QNT002. `{ Length: var m }` gives `m` the quantity of `Length`.
+- A lambda converted to a generic delegate is now checked against the alias in the written type argument.
+  `Func<Kelvin> f = () => pressure;` compiled before and now reports QNT004. This covers locals, fields, properties,
+  assignments, and source parameters. `f()` has the quantity of the argument. A lambda parameter takes the alias of the
+  matching argument, so `Func<Metre, Second> g = m => ...` makes `m` a length. A delegate nested in a generic type, such
+  as `Outer<Second>.D<Metre>`, reads the arguments of both type names.
 
 ### New features
 

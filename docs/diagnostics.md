@@ -211,8 +211,9 @@ match the product $[a][b]$.
 The analyzer reports this on a `return` statement or an expression body. Property getters are checked against the
 property. Async methods are checked against the `T` of `Task<T>`. Local functions and lambdas with a declared return
 quantity are checked against themselves, not the enclosing method. A lambda converted to a delegate that you declare
-with an alias return, as in `delegate Metre Measure();`, is checked against that return. Conversion operator bodies are
-checked like methods.
+with an alias return, as in `delegate Metre Measure();`, is checked against that return. A lambda converted to a generic
+delegate is checked against the alias that the type argument writes, as in `Func<Kelvin> f = () => pressure;`. Conversion
+operator bodies are checked like methods.
 
 Newton's second law gives $[F] = M\,L\,T^{-2}$. Dropping one factor of time:
 
@@ -388,7 +389,7 @@ indexers, and delegates. It also covers the return type of a delegate and the re
 conversion operator. It reports at the type in the declaration. A scalar alias, `Alias?`, and a lane vector such as
 `Vector<Pascal>` need `[Quantity]`. A collection of aliases, such as `Metre[]` or `List<Metre>`, needs
 `[ElementQuantity]`. A method return takes `[return: Quantity("pressure")]`. A generic type that holds no elements,
-such as `Func<Metre>` or `Lazy<Metre>`, is not reported, because the analyzer reads no quantity from it.
+such as `Func<Metre>` or `Lazy<Metre>`, is not reported, because no attribute can describe its type argument.
 
 The fix is to add the attribute that the message names. The code fix does this.
 

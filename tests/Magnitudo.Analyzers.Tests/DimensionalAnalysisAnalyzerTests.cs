@@ -911,7 +911,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task LambdaWithoutDeclaredReturnQuantityIsNotChecked()
+    public async Task LambdaReturnIsCheckedAgainstTheDelegateTypeArgument()
     {
         const string source = """
                               using System;
@@ -930,7 +930,9 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics, Is.Empty);
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT004 pressure", "QNT004 pressure" }));
     }
 
     [Test]
@@ -7163,6 +7165,270 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task LambdaReturnIsCheckedAgainstTheWrittenDelegateAlias()
+    {
+        const string source = """
+                              using System;
+
+                              internal sealed class Holder
+                              {
+                                  internal static Pascal Pressure;
+                                  internal Func<Kelvin> Field = () => Pressure;
+                                  internal Func<Kelvin> Prop { get; set; } = () => Pressure;
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void Use(Func<Metre, Kelvin> read) { }
+                                  private static void Plain(Func<float> read) { }
+
+                                  internal static void Run(Holder holder, Pascal pressure, Kelvin temperature)
+                                  {
+                                      Func<Kelvin> ok = () => temperature;
+                                      Func<Kelvin> bad = () => pressure;
+                                      Func<Kelvin> block = () => { return pressure; };
+                                      Func<Kelvin> literal = () => 0f;
+                                      Func<float> plain = () => pressure;
+                                      Use(m => pressure);
+                                      Plain(() => pressure);
+                                      holder.Field = () => pressure;
+                                      holder.Prop = () => temperature;
+                                      Action act = () => { };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[]
+            {
+                "QNT004 Pressure", "QNT004 Pressure", "QNT004 pressure", "QNT004 pressure",
+                "QNT004 pressure", "QNT004 pressure"
+            }));
+    }
+
+    [Test]
+    public async Task InvokingADelegateVariableHasTheWrittenAlias()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Func<Kelvin> read, Func<float> raw)
+                                  {
+                                      Kelvin ok = read();
+                                      Kelvin okInvoke = read.Invoke();
+                                      Metre bad = read();
+                                      Metre fine = raw();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 read()" }));
+    }
+
+    [Test]
+    public async Task LambdaParameterTakesTheWrittenDelegateAlias()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run()
+                                  {
+                                      Func<Metre, Second> good = m => 0f;
+                                      Func<Metre, float> bad = m =>
+                                      {
+                                          Second s = m;
+                                          Metre fine = m;
+                                          return 0f;
+                                      };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 m" }));
+    }
+
+    [Test]
+    public async Task LambdaParameterHasTheSameQuantityAtEveryUse()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre zero, Speed speed)
+                                  {
+                                      Func<Metre, Second> same = x => x > zero ? x / speed : x / speed;
+                                      Func<Metre, Metre> wrong = x => x > zero ? x / speed : x / speed;
+                                      Func<Metre, Metre> bad = x =>
+                                      {
+                                          Second a = x;
+                                          Second b = x;
+                                          Metre c = x;
+                                          return c;
+                                      };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog + "\nspeed | Speed | global::System.Single | length=1,time=-1");
+
+        Assert.That(
+            diagnostics.Select(SpanTextAndLine),
+            Is.EquivalentTo(new[] { "QNT004 x > zero ? x / speed : x / speed 7", "QNT002 x 10", "QNT002 x 11" }));
+    }
+
+    [Test]
+    public async Task UnknownLambdaParameterDoesNotLeakIntoAnotherLambda()
+    {
+        const string source = """
+                              using System;
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(float[] xs)
+                                  {
+                                      var plain = xs.Where(x => x > 0).ToArray();
+                                      Func<Metre, Metre> typed = x =>
+                                      {
+                                          Second leaked = x;
+                                          return x;
+                                      };
+                                      var again = xs.Where(x =>
+                                      {
+                                          Second fine = x;
+                                          Metre alsoFine = x;
+                                          return true;
+                                      }).ToArray();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(SpanTextAndLine),
+            Is.EquivalentTo(new[] { "QNT002 x 10" }));
+    }
+
+    [Test]
+    public async Task LambdaParametersWithOneNameKeepTheirOwnWrittenAlias()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void First()
+                                  {
+                                      Func<Metre, Metre> f = x => { Second bad = x; return x; };
+                                  }
+
+                                  internal static void Second2()
+                                  {
+                                      Func<Second, Second> g = x => { Metre bad = x; return x; };
+                                  }
+
+                                  internal static void Both()
+                                  {
+                                      Func<Metre, Metre> f = x => { Metre ok = x; return x; };
+                                      Func<Second, Second> g = x => { Second ok = x; return x; };
+                                      Func<Metre, Second> h = x => { Second bad = x; return 0f; };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(SpanTextAndLine),
+            Is.EquivalentTo(new[] { "QNT002 x 6", "QNT002 x 11", "QNT002 x 18" }));
+    }
+
+    [Test]
+    public async Task NestedLambdaParametersShadowTheOuterName()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run()
+                                  {
+                                      Func<Metre, Func<Second, Second>> f = x =>
+                                      {
+                                          Second outerBefore = x;
+                                          Func<Second, Second> g = x =>
+                                          {
+                                              Metre inner = x;
+                                              Second innerOk = x;
+                                              return x;
+                                          };
+                                          Second outerAfter = x;
+                                          Metre outerOk = x;
+                                          return g;
+                                      };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(SpanTextAndLine),
+            Is.EquivalentTo(new[] { "QNT002 x 8", "QNT002 x 11", "QNT002 x 15" }));
+    }
+
+    [Test]
+    public async Task LambdaParametersInSeparateTreesKeepTheirOwnQuantities()
+    {
+        const int count = 24;
+        var sources = new List<string>();
+        for (var index = 0; index < count; index++)
+        {
+            var body = (index % 3) switch
+            {
+                0 => "Func<Metre, Metre> f = x => { Second bad = x; Metre ok = x; return x; };",
+                1 => "Func<Second, Second> f = x => { Metre bad = x; Second ok = x; return x; };",
+                _ => "var f = new[] { 1f }.Where(x => { Second ok = x; Metre alsoOk = x; return x > 0; });"
+            };
+
+            sources.Add(
+                $$"""
+                  using System;
+                  using System.Linq;
+
+                  internal static class Physics{{index}}
+                  {
+                      internal static void Run() { {{body}} }
+                  }
+                  """);
+        }
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzeTrees(sources, Catalog);
+
+        var expected = Enumerable.Range(0, count).Where(index => index % 3 != 2).Select(index => $"T{index}.cs QNT002 x");
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{Path.GetFileName(diagnostic.Location.SourceTree!.FilePath)} {diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EquivalentTo(expected));
+    }
+
+    [Test]
     public async Task PatternsReadQuantityAttributesAndExtensionDeconstruct()
     {
         const string source = """
@@ -7219,6 +7485,44 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
             Is.EqualTo(new[] { "QNT002 Metre", "QNT002 Second", "QNT002 Metre", "QNT002 Second" }));
+    }
+
+    [Test]
+    public async Task DelegateTargetsCoverFieldsAssignmentsAndInvocations()
+    {
+        const string source = """
+                              using System;
+
+                              internal sealed class Holder
+                              {
+                                  internal Func<Kelvin> Read = () => default(Kelvin);
+                                  internal Func<Metre, Second> Convert { get; set; } = m => 0f;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Holder holder, Pascal pressure)
+                                  {
+                                      Kelvin ok = holder.Read();
+                                      Pascal bad = holder.Read();
+                                      Func<Metre, Second> local;
+                                      local = m =>
+                                      {
+                                          Second s = m;
+                                          return pressure;
+                                      };
+                                      var inferred = () => pressure;
+                                      Func<Kelvin> viaCast = (Func<Kelvin>)(() => pressure);
+                                      Func<Kelvin> viaTernary = pressure > 0f ? () => pressure : () => pressure;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 holder.Read()", "QNT002 m", "QNT004 pressure", "QNT004 pressure" }));
     }
 
     [Test]
@@ -7737,11 +8041,84 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Is.EqualTo(new[] { "QNT002 Metre", "QNT002 Metre", "QNT002 Second", "QNT002 Second" }));
     }
 
+    [Test]
+    public async Task ArgumentLambdaIsCheckedAgainstTheWrittenDelegateType()
+    {
+        const string source = """
+                              using System;
+
+                              internal delegate Metre Measure();
+
+                              internal static class Physics
+                              {
+                                  private static void Run(Func<Metre> f) { }
+                                  private static void Convert(Func<Metre, Second> f) { }
+                                  private static void Declared<T>(Func<T, Metre> f) { }
+                                  private static void Named(Measure m) { }
+                                  private static T Apply<T>(Func<T> f) => f();
+
+                                  internal static void Valid(Metre d, Second t)
+                                  {
+                                      Run(() => d);
+                                      Convert(m => t);
+                                      Declared((float x) => d);
+                                      Named(() => d);
+                                      float inferred = Apply(() => t);
+                                      Metre viaInference = Apply(() => d);
+                                  }
+
+                                  internal static void Invalid(Metre d, Second t)
+                                  {
+                                      Run(() => t);
+                                      Convert(m => { Second s = m; return t; });
+                                      Declared((float x) => t);
+                                      Named(() => t);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT004 t", "QNT002 m", "QNT004 t", "QNT004 t" }));
+    }
+
     private static Task<ImmutableArray<Diagnostic>> Analyze(
         string source, string catalog,
         params MetadataReference[] references)
     {
         return AnalyzeCore(source, catalog, false, references);
+    }
+
+    /// <summary>
+    ///     Runs the generator and the analyzer over several syntax trees of one compilation.
+    /// </summary>
+    /// <remarks>
+    ///     The trees are named <c>T0.cs</c>, <c>T1.cs</c>, and so on, in the order of <paramref name="sources" />.
+    /// </remarks>
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeTrees(IReadOnlyList<string> sources, string catalog)
+    {
+        var additionalText = new InMemoryAdditionalText("Test.magnitudo", catalog);
+        var options = new CSharpParseOptions(LanguageVersion.Latest);
+        var trees = sources.Select((text, index) => CSharpSyntaxTree.ParseText(text, options, $"T{index}.cs"));
+        var compilation = CreateCompilation(string.Empty).RemoveAllSyntaxTrees().AddSyntaxTrees(trees);
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new QuantityAliasGenerator().AsSourceGenerator()],
+            [additionalText],
+            options);
+
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
+        Assert.That(generatorDiagnostics, Is.Empty);
+        Assert.That(
+            output.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty);
+
+        var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(new DimensionalAnalysisAnalyzer());
+        return await output
+            .WithAnalyzers(analyzers, new AnalyzerOptions(ImmutableArray.Create<AdditionalText>(additionalText)))
+            .GetAnalyzerDiagnosticsAsync();
     }
 
     /// <summary>
@@ -8454,7 +8831,37 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         Assert.That(
             diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
-            Is.EqualTo(new[] { "QNT004 t", "QNT004 t" }));
+            Is.EqualTo(new[] { "QNT004 t", "QNT004 t", "QNT004 t" }));
+    }
+
+    [Test]
+    public async Task DelegateNestedInAGenericTypeReadsTheOuterTypeArguments()
+    {
+        const string source = """
+                              internal class Outer<A>
+                              {
+                                  internal delegate R D<R>(A a);
+                                  internal delegate A E();
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Metre h, Second t)
+                                  {
+                                      Outer<Second>.D<Metre> ok = a => h;
+                                      Outer<Second>.D<Metre> badReturn = a => a;
+                                      Outer<Second>.D<Metre> badParameter = a => h + a;
+                                      Outer<Metre>.E okOuter = () => h;
+                                      Outer<Metre>.E badOuter = () => t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT004 a", "QNT001 h + a", "QNT004 t" }));
     }
 
     [Test]
@@ -9791,6 +10198,11 @@ public sealed class DimensionalAnalysisAnalyzerTests
         var diagnostics = await Analyze(source, Catalog, library);
 
         Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    private static string SpanTextAndLine(Diagnostic diagnostic)
+    {
+        return $"{diagnostic.Id} {SpanText(diagnostic)} {diagnostic.Location.GetLineSpan().StartLinePosition.Line}";
     }
 
     private static string SpanText(Diagnostic diagnostic)
