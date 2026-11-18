@@ -7023,6 +7023,205 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task PropertyPatternDeclarationTakesTheMemberQuantity()
+    {
+        const string source = """
+                              internal sealed class Box
+                              {
+                                  internal Metre Length { get; init; }
+                                  internal float Raw { get; init; }
+                                  internal Inner Core { get; init; } = new Inner();
+                              }
+
+                              internal sealed class Inner
+                              {
+                                  internal Second Value { get; init; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Box x)
+                                  {
+                                      if (x is { Length: Metre ok }) { }
+                                      if (x is { Length: Second bad }) { }
+                                      if (x is { Raw: Second claim }) { }
+                                      if (x is { Core: { Value: Metre deep } }) { }
+                                      if (x is { Core.Value: Metre dotted }) { }
+                                      if (x is { Length: Metre and var both }) { }
+                                      if (x is { Length: var m })
+                                      {
+                                          Second s = m;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 Second", "QNT002 Metre", "QNT002 Metre", "QNT002 m" }));
+    }
+
+    [Test]
+    public async Task PropertyPatternInSwitchCasesIsChecked()
+    {
+        const string source = """
+                              internal sealed class Segment
+                              {
+                                  internal Second Start { get; init; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static float Run(object obj, Segment seg)
+                                  {
+                                      switch (seg)
+                                      {
+                                          case { Start: Metre bad }:
+                                              break;
+                                      }
+
+                                      if (obj is Segment { Start: Metre alsoBad }) { }
+                                      return seg switch { { Start: Metre worse } => 0f, _ => 1f };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 Metre", "QNT002 Metre", "QNT002 Metre" }));
+    }
+
+    [Test]
+    public async Task PositionalPatternTakesTheDeconstructAndTupleQuantities()
+    {
+        const string source = """
+                              internal readonly struct Pair
+                              {
+                                  internal void Deconstruct(out Metre length, out Second time)
+                                  {
+                                      length = default;
+                                      time = default;
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Pair pair, (Metre, Second) tuple, (float, float) raw)
+                                  {
+                                      if (pair is (Metre a, Second b)) { }
+                                      if (pair is (Second c, Metre d)) { }
+                                      if (tuple is (Metre e, Second f)) { }
+                                      if (tuple is (Second g, Metre h)) { }
+                                      if (raw is (Metre i, Second j)) { }
+                                      if (tuple is (var k, var l))
+                                      {
+                                          Second wrong = k;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[]
+            {
+                "QNT002 Second", "QNT002 Metre", "QNT002 Second", "QNT002 Metre", "QNT002 k"
+            }));
+    }
+
+    [Test]
+    public async Task NestedPositionalPatternIsChecked()
+    {
+        const string source = """
+                              internal sealed class Holder
+                              {
+                                  internal (Metre, (Second, Kelvin)) Data { get; init; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Holder holder, (Metre, (Second, Kelvin)) t)
+                                  {
+                                      if (t is (Metre a, (Second b, Kelvin c))) { }
+                                      if (t is (Metre d, (Kelvin e, Second f))) { }
+                                      if (holder is { Data: (Metre g, (Kelvin h, Second i)) }) { }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 Kelvin", "QNT002 Second", "QNT002 Kelvin", "QNT002 Second" }));
+    }
+
+    [Test]
+    public async Task PatternsReadQuantityAttributesAndExtensionDeconstruct()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              internal sealed class Reading
+                              {
+                                  [Quantity("temperature")] internal float Temp { get; init; }
+                                  internal Second Start { get; init; }
+                              }
+
+                              internal sealed class Plain
+                              {
+                                  internal void Deconstruct(out float a, out float b)
+                                  {
+                                      a = 0f;
+                                      b = 0f;
+                                  }
+                              }
+
+                              internal sealed class Ext { }
+
+                              internal static class ExtensionMethods
+                              {
+                                  internal static void Deconstruct(this Ext ext, out Metre length, out Second time)
+                                  {
+                                      length = default;
+                                      time = default;
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Reading r, Plain plain, Ext ext, object obj)
+                                  {
+                                      if (r is { Temp: Kelvin ok }) { }
+                                      if (r is { Temp: Metre bad }) { }
+                                      if (r is { Start: Second fine }) { }
+                                      if (plain is (Metre a, Second b)) { }
+                                      if (ext is (Metre c, Second d)) { }
+                                      if (ext is (Second e, Metre f)) { }
+                                      if (obj is Reading { Start: Second g }) { }
+                                      switch (ext)
+                                      {
+                                          case (Second h, Second i):
+                                              break;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 Metre", "QNT002 Second", "QNT002 Metre", "QNT002 Second" }));
+    }
+
+    [Test]
     public async Task ParamsArgumentsAreCheckedAgainstTheElementQuantity()
     {
         const string source = """
@@ -7499,6 +7698,43 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EquivalentTo(new[] { "QNT002 x", "QNT004 t", "QNT004 d.Width" }));
+    }
+
+    [Test]
+    public async Task DeclarationUnderNotAndAndPatternsKeepsTheInputQuantity()
+    {
+        const string source = """
+                              internal sealed class Box
+                              {
+                                  public Metre Length;
+                                  public Second Width;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre? l, Box box)
+                                  {
+                                      if (l is not Metre a) { return; }
+                                      if (l is (Metre b and > 0)) { }
+                                      if (box is { Length: Metre c } and { Width: > 0 }) { }
+                                      if (box is { Width: Second d and > 0 }) { }
+                                  }
+
+                                  internal static void Invalid(Second? t, Box box)
+                                  {
+                                      if (t is not Metre a) { return; }
+                                      if (t is (Metre b and > 0)) { }
+                                      if (box is { Length: Second c } and { Width: > 0 }) { }
+                                      if (box is { Length: (Second d and > 0) }) { }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 Metre", "QNT002 Metre", "QNT002 Second", "QNT002 Second" }));
     }
 
     private static Task<ImmutableArray<Diagnostic>> Analyze(

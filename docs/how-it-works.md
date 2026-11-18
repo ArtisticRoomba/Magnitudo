@@ -308,6 +308,16 @@ A declaration pattern takes the quantity of its alias, so `x is Metre m` makes `
 quantity that differs, the type in the pattern is QNT002. An unknown input, such as `object`, is a claim. `x is var m`
 takes the quantity of `x`. The same holds for `case Metre m:` and for the arms of a switch expression.
 
+C# allows a declaration under `and`, under parentheses, and under a top-level `not`. All of them pass the input to the
+declaration, so `nullableTime is not Metre m` and `x is (Metre m and > 0)` compare `Metre` with the quantity of `x`.
+Under `or` and a nested `not`, C# rejects the declaration.
+
+A nested pattern takes its input from the matched part. In a property pattern, the input is the property or field, so
+`x is { Length: Metre m }` compares `Metre` with the quantity of `Length`. `{ Core.Value: Metre v }` and
+`{ Core: { Value: Metre v } }` work the same way. In a positional pattern, the input is the `Deconstruct` out parameter
+or the tuple element, so `p is (Metre a, Second b)` checks `a` and `b` against `p`. A `var` pattern such as
+`{ Length: var m }` gives `m` the quantity of the member. A member without a quantity is a claim, like an `object` input.
+
 ## SIMD vectors carry the quantity of their lanes
 
 Vector arithmetic works lane by lane. `a + b` on two `Vector<float>` values is one addition per lane, so the whole

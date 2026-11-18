@@ -1782,8 +1782,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 }
                 case SingleVariableDesignationSyntax { Parent: VarPatternSyntax pattern }:
                 {
-                    var input = semanticModel.GetOperation(pattern) is { } operation ? GetPatternInput(operation) : null;
-                    var value = Infer(input);
+                    var value = semanticModel.GetOperation(pattern) is { } operation
+                        ? GetPatternInputQuantity(operation)
+                        : QuantityValue.Unknown;
                     return value.IsKnown ? value : QuantityValue.Unknown;
                 }
                 case SingleVariableDesignationSyntax designation when
@@ -1935,8 +1936,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         ///     <c>x</c>.
         /// </summary>
         /// <remarks>
-        ///     An unknown input is a claim, like a cast. A pattern nested in a property or positional pattern has
-        ///     no input value here, so it is not checked.
+        ///     An unknown input is a claim, like a cast. A pattern nested in a property or positional pattern takes
+        ///     the quantity of the matched member, <c>Deconstruct</c> parameter, or tuple element.
         /// </remarks>
         internal void AnalyzeDeclarationPattern(OperationAnalysisContext context)
         {
@@ -1945,10 +1946,10 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return;
 
             var target = GetTypeSyntaxQuantity(syntax.Type);
-            if (!target.IsKnown || GetPatternInput(pattern) is not { } input)
+            if (!target.IsKnown)
                 return;
 
-            var value = Infer(input);
+            var value = GetPatternInputQuantity(pattern);
             if (!AreIncompatible(target, value))
                 return;
 
@@ -1962,25 +1963,82 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>
-        ///     Returns the value that a pattern matches, or <see langword="null" /> when the pattern is nested.
+        ///     Returns the quantity of the value that a pattern matches.
         /// </summary>
+        /// <param name="pattern">A declaration pattern, a <c>var</c> pattern, or any pattern that can nest one.</param>
+        /// <returns>
+        ///     The quantity of the input value, of the matched member in a property pattern, of the
+        ///     <c>Deconstruct</c> parameter or tuple element in a positional pattern, or
+        ///     <see cref="QuantityValue.Unknown" />.
+        /// </returns>
         /// <remarks>
         ///     The pattern can be the right side of <c>is</c>, a <c>case</c> label, or a switch expression arm.
-        ///     An <c>and</c> pattern passes the input to both sides.
+        ///     An <c>and</c> pattern, an <c>or</c> pattern, and <c>not</c> pass the input to the pattern inside.
+        ///     Parentheses leave no operation. C# allows a declaration under <c>and</c> and under a top-level
+        ///     <c>not</c>, as in <c>nullableLength is not Metre m</c>.
         /// </remarks>
-        private static IOperation? GetPatternInput(IOperation pattern)
+        private QuantityValue GetPatternInputQuantity(IOperation pattern)
         {
-            var current = pattern.Parent;
-            while (current is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And })
-                current = current.Parent;
+            var parent = SkipTransparentPatterns(pattern, out var child);
+            if (GetPatternValue(parent) is { } value)
+                return Infer(value);
 
-            return current switch
+            if (parent is not IRecursivePatternOperation recursive ||
+                child is not IPatternOperation childPattern ||
+                recursive.DeconstructionSubpatterns.IndexOf(childPattern) is not (var index and >= 0))
+                return QuantityValue.Unknown;
+
+            if (recursive.DeconstructSymbol is IMethodSymbol deconstruct)
+            {
+                // An extension `Deconstruct` lists the receiver as its first parameter.
+                var offset = deconstruct.IsExtensionMethod ? 1 : 0;
+                return index + offset < deconstruct.Parameters.Length
+                    ? GetSymbolQuantity(deconstruct.Parameters[index + offset])
+                    : QuantityValue.Unknown;
+            }
+
+            // A tuple pattern reads the element of the matched tuple. A nested one adds an index to the path.
+            var path = new List<int> { index };
+            var holder = (IOperation)recursive;
+            while (true)
+            {
+                parent = SkipTransparentPatterns(holder, out child);
+                if (parent is IRecursivePatternOperation { DeconstructSymbol: null } outer &&
+                    child is IPatternOperation outerChild &&
+                    outer.DeconstructionSubpatterns.IndexOf(outerChild) is var outerIndex and >= 0)
+                {
+                    path.Insert(0, outerIndex);
+                    holder = outer;
+                    continue;
+                }
+
+                return GetPatternValue(parent) is { } root ? InferTupleElement(root, path) : QuantityValue.Unknown;
+            }
+        }
+
+        private static IOperation? SkipTransparentPatterns(IOperation pattern, out IOperation child)
+        {
+            child = pattern;
+            var parent = pattern.Parent;
+            while (parent is IBinaryPatternOperation or INegatedPatternOperation)
+            {
+                child = parent;
+                parent = parent.Parent;
+            }
+
+            return parent;
+        }
+
+        private static IOperation? GetPatternValue(IOperation? parent)
+        {
+            return parent switch
             {
                 IIsPatternOperation isPattern => isPattern.Value,
                 IPatternCaseClauseOperation { Parent: ISwitchCaseOperation { Parent: ISwitchOperation switchOperation } } =>
                     switchOperation.Value,
                 ISwitchExpressionArmOperation { Parent: ISwitchExpressionOperation switchExpression } =>
                     switchExpression.Value,
+                IPropertySubpatternOperation subpattern => subpattern.Member,
                 _ => null
             };
         }

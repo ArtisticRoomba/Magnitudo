@@ -67,6 +67,9 @@ Do not edit released sections by hand pretty please.
   `return b;` report QNT002 or QNT004 the same way.
 - A `var` tuple local and a deconstructing `foreach` now have element quantities. `var t = (distance, time); Second s = t.Item1;`
   compiled before and now reports QNT002, as does a mismatch in `foreach ((Second a, Metre b) in pairs)`.
+- A declaration pattern nested in a property or positional pattern is now checked against the matched member,
+  `Deconstruct` parameter, or tuple element. `x is { Length: Second s }` compiled before when `Length` is a `Metre` and
+  now reports QNT002. `{ Length: var m }` gives `m` the quantity of `Length`.
 
 ### New features
 
@@ -150,7 +153,7 @@ Do not edit released sections by hand pretty please.
 - A nested tuple variable in a tuple literal is checked against the target. `((Metre, Second), Metre) t = (pair, m);`
   now reports QNT002 or QNT004 when `pair` is a `(Second, Metre)`.
 - A declaration pattern such as `x is Metre m` or `case Metre m:` gives `m` the alias quantity. `x is var m` takes the
-  quantity of `x`.
+  quantity of `x`. A declaration under `not`, as in `value is not Metre m`, is checked against the quantity of `value`.
 
 ### Bugfixes
 

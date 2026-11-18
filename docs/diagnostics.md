@@ -118,6 +118,10 @@ The second case is a formula that produced a velocity. Change the target to `Met
 
 The code fix changes the declared type to a matching alias.
 
+A declaration pattern reports this too. That includes one nested in a property or positional pattern, as in
+`x is { Length: Second s }`, where the input is the quantity of `Length`. A declaration under `and`, parentheses, or
+`not` reports as well.
+
 `*=` and `/=` need a dimensionless right side, because anything else changes the target's dimension:
 
 ```csharp
