@@ -425,22 +425,14 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         /// <remarks>
         ///     The alias is erased in the symbol model, so this reads the written type of the cast. An implicit
         ///     conversion shares the syntax node of its operand and must not count, so only an explicit one does.
-        ///     <c>Kelvin?</c> has the quantity of <c>Kelvin</c>.
+        ///     <c>Kelvin?</c> has the quantity of <c>Kelvin</c>. <c>Vector&lt;Pascal&gt;</c> has the lane quantity.
         /// </remarks>
         private QuantityValue GetCastTarget(IConversionOperation operation)
         {
             if (operation.IsImplicit || operation.Syntax is not CastExpressionSyntax cast)
                 return QuantityValue.Unknown;
 
-            var type = StripNullableAndRef(cast.Type);
-            if (type is null || !_compilation.ContainsSyntaxTree(type.SyntaxTree))
-                return QuantityValue.Unknown;
-
-            var semanticModel = _semanticModels.GetOrAdd(type.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
-            var alias = semanticModel.GetAliasInfo(type);
-            return alias is not null && _catalog.TryGetAlias(alias.Name, out var definition)
-                ? QuantityValue.From(definition)
-                : QuantityValue.Unknown;
+            return GetTypeSyntaxQuantity(cast.Type);
         }
 
         private static bool IsThrow(IOperation? operation)

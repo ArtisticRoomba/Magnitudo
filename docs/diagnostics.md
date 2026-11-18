@@ -357,6 +357,9 @@ pass: `(Kelvin)raw`, `(Kelvin)293f`, `(Kelvin?)raw`, and `(Kelvin)temperature`. 
 kindless value, as in `(NewtonMetre)(force * distance)`. A cast to a kinded alias of another kind, such as
 `(NewtonMetre)energy`, is QNT008.
 
+A cast to a vector of an alias, such as `(Vector<Pascal>)v`, is a claim about the lane quantity. A known lane quantity
+that differs is QNT008.
+
 A cast through a user-defined conversion operator compares the cast target with the operator's return quantity. The
 operand is not part of that check. `(Second)span` is QNT008 when the operator returns `Metre`. The cast target is the
 claim for the expression, so `Second t = (Second)span;` reports only QNT008.

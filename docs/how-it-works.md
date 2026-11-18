@@ -145,7 +145,7 @@ $$
 | `a + b`, `a - b` | The common dimension | [QNT001](diagnostics.md#qnt001) if they differ |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Not a quantity | QNT001 if they differ |
 | `-a`, `+a`, `(a)`, casts to `float`, `double`, or a non-alias type | The operand's quantity | None |
-| `(Kelvin)a`, a cast to a catalog alias | The alias's quantity | [QNT008](diagnostics.md#qnt008) if `a` is known and differs |
+| `(Kelvin)a`, a cast to a catalog alias or a vector of one such as `(Vector<Pascal>)a` | The alias's quantity | [QNT008](diagnostics.md#qnt008) if `a` is known and differs |
 | `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown | QNT001 if both branches are known and differ |
 | `x switch { ... }` | The common dimension of the arms, otherwise unknown | QNT001 if two known arms differ. Arms that throw are skipped. |
 | `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double` | The common dimension. `Hypot` is never absolute. The others stay absolute when every known argument is absolute. | [QNT003](diagnostics.md#qnt003) if arguments differ |
@@ -230,7 +230,7 @@ so the analyzer reads it as a claim by the author. At a call site, a raw `float`
 A cast to an alias is a claim. It gives an unknown value or a literal the alias's quantity. A known value must already have
 the same dimension and a compatible kind, or the cast is [QNT008](diagnostics.md#qnt008). The cast can add a kind to a
 kindless value, as in `(NewtonMetre)(force * distance)`. Because the alias is erased, the analyzer reads the type as written in the
-cast.
+cast. A cast to a vector of an alias, such as `(Vector<Pascal>)v`, claims the lane quantity the same way.
 
 A known quantity cannot become unknown. `float x = pressure;` would drop the unit, so it is
 [QNT002](diagnostics.md#qnt002). `var x = pressure;` keeps the unit. A cast to `float` or `double` is transparent, so `float x = (float)pressure;` is also reported. Discards are

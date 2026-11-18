@@ -75,6 +75,8 @@ Do not edit released sections by hand pretty please.
   assignments, and source parameters. `f()` has the quantity of the argument. A lambda parameter takes the alias of the
   matching argument, so `Func<Metre, Second> g = m => ...` makes `m` a length. A delegate nested in a generic type, such
   as `Outer<Second>.D<Metre>`, reads the arguments of both type names.
+- A cast to a vector of an alias is now a quantity claim. `(Vector<Kelvin>)pressures` compiled before when
+  `pressures` is a `Vector<Pascal>` and now reports QNT008.
 
 ### New features
 

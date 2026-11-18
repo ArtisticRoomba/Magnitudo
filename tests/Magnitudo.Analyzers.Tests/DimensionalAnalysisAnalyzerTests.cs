@@ -7165,6 +7165,36 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task CastToLaneVectorAliasIsAQuantityClaim()
+    {
+        const string source = """
+                              using System.Numerics;
+                              using System.Runtime.Intrinsics;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Vector<float> raw, Vector<Pascal> pressure, Vector128<Metre> length)
+                                  {
+                                      Vector<Pascal> claimed = (Vector<Pascal>)raw;
+                                      Vector<Pascal> same = (Vector<Pascal>)pressure;
+                                      Vector<Kelvin> bad = (Vector<Kelvin>)pressure;
+                                      Vector128<Second> bad128 = (Vector128<Second>)length;
+                                      Vector<Metre> wrongTarget = (Vector<Pascal>)raw;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[]
+            {
+                "QNT008 (Vector<Kelvin>)pressure", "QNT008 (Vector128<Second>)length", "QNT002 (Vector<Pascal>)raw"
+            }));
+    }
+
+    [Test]
     public async Task LambdaReturnIsCheckedAgainstTheWrittenDelegateAlias()
     {
         const string source = """
