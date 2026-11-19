@@ -801,6 +801,313 @@ public sealed class CodeFixTests
     }
 
     [Test]
+    public async Task ShortRecordStaysOnOneLine()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public record Segment(Metre Start, Metre End);
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                using Magnitudo;
+
+                public record Segment([Quantity("length")] [property: Quantity("length")] Metre Start, Metre End);
+                """));
+    }
+
+    [Test]
+    public async Task LongRecordFixPutsEachParameterOnItsOwnLine()
+    {
+        const string source = """
+                              public record Segment(Metre Start, Metre End, Second Duration);
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                public record Segment(
+                    [Magnitudo.Quantity("length")] [property: Magnitudo.Quantity("length")] Metre Start,
+                    Metre End,
+                    Second Duration);
+                """));
+    }
+
+    [Test]
+    public async Task ReflowIndentsOneLevelBeyondTheDeclaration()
+    {
+        const string source = """
+                              namespace N
+                              {
+                                  public record Segment(Metre Start, Metre End, Second Duration);
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                namespace N
+                {
+                    public record Segment(
+                        [Magnitudo.Quantity("length")] [property: Magnitudo.Quantity("length")] Metre Start,
+                        Metre End,
+                        Second Duration);
+                }
+                """));
+    }
+
+    [Test]
+    public async Task ReflowKeepsTheLineEndingsAndTabsOfTheDocument()
+    {
+        const string source = "namespace N\r\n{\r\n\tpublic record Segment(Metre Start, Metre End, Second Duration);\r\n}";
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                "namespace N\r\n{\r\n\tpublic record Segment(\r\n" +
+                "\t\t[Magnitudo.Quantity(\"length\")] [property: Magnitudo.Quantity(\"length\")] Metre Start,\r\n" +
+                "\t\tMetre End,\r\n\t\tSecond Duration);\r\n}"));
+    }
+
+    [Test]
+    public async Task FixAllHonorsTheCancellationTokenOfTheContext()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public record Segment(Metre Start, Metre End);
+                              """;
+
+        var completed = await CodeFixTestHelper.FixAllDocument(
+            QuantityAttribute, source, "QNT009", "QNT009.AddAttribute", CancellationToken.None);
+
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        Assert.That(completed, Is.Not.Null);
+        Assert.CatchAsync<OperationCanceledException>(
+            () => CodeFixTestHelper.FixAllDocument(
+                QuantityAttribute, source, "QNT009", "QNT009.AddAttribute", cancellation.Token));
+    }
+
+    [Test]
+    public async Task ReflowKeepsSpacesInAFileWithoutTabs()
+    {
+        const string source = "namespace N\n{\n  public record Segment(Metre Start, Metre End, Second Duration);\n}";
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixedSource, Does.Not.Contain('\t'));
+            Assert.That(
+                fixedSource,
+                Is.EqualTo(
+                    "namespace N\n{\n  public record Segment(\n" +
+                    "      [Magnitudo.Quantity(\"length\")] [property: Magnitudo.Quantity(\"length\")] Metre Start,\n" +
+                    "      Metre End,\n      Second Duration);\n}"));
+        });
+    }
+
+    [Test]
+    public async Task ReflowUsesTabsWhenOnlyADistantLineIsTabIndented()
+    {
+        var filler = string.Concat(Enumerable.Repeat("// filler\n", 40));
+        var source = "internal class A\n{\n\tinternal void M() { }\n}\n\n" + filler +
+                     "public record Segment(Metre Start, Metre End, Second Duration);";
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Does.EndWith(
+                "public record Segment(\n" +
+                "\t[Magnitudo.Quantity(\"length\")] [property: Magnitudo.Quantity(\"length\")] Metre Start,\n" +
+                "\tMetre End,\n\tSecond Duration);"));
+    }
+
+    [Test]
+    public async Task FixAllReflowsTwoRecordsWithOneIndentUnit()
+    {
+        const string source =
+            "public record First(Metre Start, Metre End, Second Duration);\n" +
+            "namespace N\n{\n" +
+            "\tpublic record Second2(Metre Start, Metre End, Second Duration);\n" +
+            "}";
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(QuantityAttribute, source, "QNT009");
+
+        const string start = "[Magnitudo.Quantity(\"length\")] [property: Magnitudo.Quantity(\"length\")] Metre Start,";
+        const string end = "[Magnitudo.Quantity(\"length\")] [property: Magnitudo.Quantity(\"length\")] Metre End,";
+        const string duration = "[Magnitudo.Quantity(\"time\")] [property: Magnitudo.Quantity(\"time\")] Second Duration);";
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                "public record First(\n" +
+                $"\t{start}\n\t{end}\n\t{duration}\n" +
+                "namespace N\n{\n" +
+                "\tpublic record Second2(\n" +
+                $"\t\t{start}\n\t\t{end}\n\t\t{duration}\n" +
+                "}"));
+    }
+
+    [Test]
+    public async Task FixAllReflowsTwoRecordsInASpaceFileWithFourSpaces()
+    {
+        const string source =
+            "public record First(Metre Start, Metre End, Second Duration);\n" +
+            "namespace N\n{\n" +
+            "    public record Second2(Metre Start, Metre End, Second Duration);\n" +
+            "}";
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(QuantityAttribute, source, "QNT009");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixedSource, Does.Not.Contain('\t'));
+            Assert.That(fixedSource, Does.Contain("public record First(\n    [Magnitudo.Quantity"));
+            Assert.That(fixedSource, Does.Contain("    public record Second2(\n        [Magnitudo.Quantity"));
+        });
+    }
+
+    [TestCase("public const string S = @\"first\n\tsecond\";\n", TestName = "VerbatimString")]
+    [TestCase("public const string S = \"\"\"\n\tsecond\n\t\"\"\";\n", TestName = "RawString")]
+    public async Task TabAtTheStartOfAStringLiteralLineSwitchesTheFileToTabs(string literal)
+    {
+        var source = "public static class Text\n{\n    " + literal + "}\n\n" +
+                     "public record Segment(Metre Start, Metre End, Second Duration);";
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Does.EndWith(
+                "public record Segment(\n" +
+                "\t[Magnitudo.Quantity(\"length\")] [property: Magnitudo.Quantity(\"length\")] Metre Start,\n" +
+                "\tMetre End,\n\tSecond Duration);"));
+    }
+
+    [Test]
+    public async Task FixAllOnALongRecordReflowsOnceAndAddsEveryAttribute()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public record Segment(Metre Start, Metre End, Second Duration);
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                using Magnitudo;
+
+                public record Segment(
+                    [Quantity("length")] [property: Quantity("length")] Metre Start,
+                    [Quantity("length")] [property: Quantity("length")] Metre End,
+                    [Quantity("time")] [property: Quantity("time")] Second Duration);
+                """));
+    }
+
+    [Test]
+    public async Task FixAllAcrossRecordsAndMethodsFixesEachDeclaration()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public record Segment(Metre Start, Metre End, Second Duration);
+
+                              public record Mark(Kelvin Temperature);
+
+                              public record Pair(Metre A, Second B);
+
+                              public static class C
+                              {
+                                  public static Metre Scale(Metre length, Second time) => length;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                using Magnitudo;
+
+                public record Segment(
+                    [Quantity("length")] [property: Quantity("length")] Metre Start,
+                    [Quantity("length")] [property: Quantity("length")] Metre End,
+                    [Quantity("time")] [property: Quantity("time")] Second Duration);
+
+                public record Mark([Quantity("temperature")] [property: Quantity("temperature")] Kelvin Temperature);
+
+                public record Pair(
+                    [Quantity("length")] [property: Quantity("length")] Metre A,
+                    [Quantity("time")] [property: Quantity("time")] Second B);
+
+                public static class C
+                {
+                    [return: Quantity("length")]
+                    public static Metre Scale([Quantity("length")] Metre length, [Quantity("time")] Second time) => length;
+                }
+                """));
+    }
+
+    [Test]
+    public async Task MultilineRecordListKeepsItsLayout()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public record Segment(Metre Start,
+                                                    Metre End, Second Duration);
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                using Magnitudo;
+
+                public record Segment([Quantity("length")] [property: Quantity("length")] Metre Start,
+                                      [Quantity("length")] [property: Quantity("length")] Metre End, [Quantity("time")] [property: Quantity("time")] Second Duration);
+                """));
+    }
+
+    [Test]
+    public async Task FixAllInAProjectReflowsTheRecord()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public record Segment(Metre Start, Metre End, Second Duration);
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(
+            QuantityAttribute, source, "QNT009", "QNT009.AddAttribute", FixAllScope.Project);
+
+        Assert.That(fixedSource, Does.Contain("    [Quantity(\"time\")] [property: Quantity(\"time\")] Second Duration);"));
+    }
+
+    [Test]
     public async Task FixAllChangesEveryDeclaredTypeOfAnAlias()
     {
         const string source = """
@@ -920,6 +1227,39 @@ public sealed class CodeFixTests
                     }
                 }
                 """));
+    }
+
+    [Test]
+    public async Task RecordParameterKeepsTheSpaceAfterALeadingBlockComment()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public record Segment(/* start */ Metre StartPositionAlongTheRoad, Metre EndPositionAlongTheRoad, Second Duration);
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Does.Contain("/* start */ [Quantity(\"length\")] [property: Quantity(\"length\")] Metre StartPositionAlongTheRoad,"));
+    }
+
+    [Test]
+    public async Task FixAllOverManyDiagnosticsFixesEveryDeclaration()
+    {
+        const int count = 60;
+        var methods = string.Join("\n", Enumerable.Range(0, count).Select(i => $"    public static Pascal M{i}(Metre a{i}) => default;"));
+        var source = "public static class C\n{\n" + methods + "\n}";
+        var expected = "public static class C\n{\n" + string.Join(
+            "\n",
+            Enumerable.Range(0, count).Select(
+                i => $"    [return: Magnitudo.Quantity(\"pressure\")]\n    public static Pascal M{i}([Magnitudo.Quantity(\"length\")] Metre a{i}) => default;")) +
+            "\n}";
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(QuantityAttribute, source, "QNT009");
+
+        Assert.That(fixedSource.Replace("\r\n", "\n"), Is.EqualTo(expected.Replace("\r\n", "\n")));
     }
 
     [Test]

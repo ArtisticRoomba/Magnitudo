@@ -105,6 +105,8 @@ Do not edit released sections by hand pretty please.
   only aliases with the same storage type as the argument, and nothing for an argument written with `in` or `ref`.
 - The QNT009 code fix adds the attribute that the message names: `[Quantity]`, `[ElementQuantity]`, or
   `[return: Quantity]`. It writes the short name when the file has `using Magnitudo;`.
+- The QNT009 code fix puts each parameter of a positional record on its own line when the changed line is wider than
+  120 columns. Fix All adds the attributes of a record and reflows its list once.
 - QNT009 warns about public and protected fields, properties, indexers, method returns, and parameters that name an
   alias or a lane vector without an attribute. Other assemblies see only the erased primitive type. The message names
   the attribute and the catalog ID to add. Turn the rule off with `.editorconfig` for an application.

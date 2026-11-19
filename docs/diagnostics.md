@@ -475,6 +475,14 @@ The QNT003 cast adds parentheses when the argument is not a primary expression, 
 adds a new attribute list and never merges into an existing one. It writes `Quantity` when the file has
 `using Magnitudo;`, and `Magnitudo.Quantity` otherwise. It never adds a using directive.
 
+Two attributes on a record parameter make the line long. The QNT009 fix reflows a positional record when the list has
+two or more parameters and the changed line is wider than 120 columns. Each parameter moves to its own line, one level
+deeper than the declaration. The fix keeps the line endings and tabs of the document. A list that already spans several
+lines keeps its layout.
+
+Fix All adds every attribute of a document first. It then reflows each list once, so the fixes for separate parameters
+of one record do not conflict.
+
 The analyzer passes the aliases to the fix as diagnostic properties. QNT002 and QNT004 carry `ValueAliases`. QNT003
 carries `ParameterAliases` when the argument is unannotated. QNT002 and QNT004 carry `Collection` for a collection
 mismatch.

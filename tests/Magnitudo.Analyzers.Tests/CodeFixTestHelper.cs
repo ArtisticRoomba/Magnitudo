@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
@@ -79,6 +80,49 @@ internal static class CodeFixTestHelper
         var operations = await action!.GetOperationsAsync(CancellationToken.None);
         var apply = operations.OfType<ApplyChangesOperation>().Single();
         return (await apply.ChangedSolution.GetDocument(document.Id)!.GetTextAsync()).ToString();
+    }
+
+    /// <summary>
+    ///     Calls the document-level step of the Fix All provider with the given token in the context.
+    /// </summary>
+    /// <remarks>
+    ///     The Fix All framework checks the token before and after it calls the provider, so a full Fix All run
+    ///     throws for a cancelled token even when the provider ignores the token. This helper skips the framework.
+    ///     It calls the protected <c>FixAllAsync</c> method of the provider directly. The document is not parsed yet,
+    ///     so the provider must pass <see cref="FixAllContext.CancellationToken" /> on to observe the cancellation.
+    ///     The diagnostics come from an analyzed copy of the same text.
+    /// </remarks>
+    /// <param name="provider">The provider under test.</param>
+    /// <param name="source">The text of the test document.</param>
+    /// <param name="diagnosticId">The diagnostic to fix.</param>
+    /// <param name="equivalenceKey">The key of the action to apply everywhere.</param>
+    /// <param name="cancellationToken">The token of the Fix All context.</param>
+    /// <returns>The fixed document, or <see langword="null" /> when the provider makes no change.</returns>
+    internal static async Task<Document?> FixAllDocument(
+        CodeFixProvider provider, string source, string diagnosticId, string equivalenceKey,
+        CancellationToken cancellationToken)
+    {
+        var (_, diagnostics) = await Analyze(source);
+        var matching = diagnostics.Where(item => item.Id == diagnosticId).ToImmutableArray();
+
+        var workspace = new AdhocWorkspace();
+        var document = workspace.AddProject("CancelTest", LanguageNames.CSharp).AddDocument("Test.cs", source);
+        var fixAllContext = new FixAllContext(
+            document,
+            provider,
+            FixAllScope.Document,
+            equivalenceKey,
+            new[] { diagnosticId },
+            new FixedDiagnosticProvider(matching),
+            cancellationToken);
+
+        var method = typeof(DocumentBasedFixAllProvider).GetMethod(
+            "FixAllAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var task = (Task<Document?>)method.Invoke(
+            provider.GetFixAllProvider(), new object[] { fixAllContext, document, matching })!;
+
+        return await task;
     }
 
     private sealed class FixedDiagnosticProvider : FixAllContext.DiagnosticProvider
