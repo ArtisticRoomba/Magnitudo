@@ -8895,6 +8895,46 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task CallThroughAGenericDelegateChecksTheWrittenParameterAliases()
+    {
+        const string source = """
+                              using System;
+
+                              internal class Outer<A>
+                              {
+                                  internal delegate R D<R>(A a);
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(
+                                      Func<Metre, Second> f, Action<Pascal> act, Func<float, float> plain,
+                                      Outer<Second>.D<Metre> nested, Metre h, Second t, float raw)
+                                  {
+                                      Second ok = f(h);
+                                      Second okInvoke = f.Invoke(h);
+                                      act(default(Pascal));
+                                      Second bad = f(t);
+                                      act.Invoke(t);
+                                      f(raw);
+                                      plain(t);
+                                      Metre okNested = nested(t);
+                                      Metre badNested = nested(h);
+
+                                      Func<Metre, Second> local = m => t;
+                                      local(t);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT003 t", "QNT003 t", "QNT003 raw", "QNT003 h", "QNT003 t" }));
+    }
+
+    [Test]
     public async Task ConversionOperatorReturnIsAQuantity()
     {
         const string source = """
@@ -9024,6 +9064,29 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
             Is.EqualTo(new[] { "QNT002 s", "QNT002 (float)s" }));
+    }
+
+    [Test]
+    public async Task LiteralArgumentThroughAGenericDelegatePasses()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(Func<Metre, Second> f, float raw)
+                                  {
+                                      f(2f);
+                                      f(raw);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT003 raw" }));
     }
 
     [Test]

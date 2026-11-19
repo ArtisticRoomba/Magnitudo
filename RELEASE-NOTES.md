@@ -62,6 +62,8 @@ Do not edit released sections by hand pretty please.
 - A lambda converted to a delegate that you declare with an alias return, such as `delegate Metre Measure();`, is now
   checked. `Measure m = () => time;` compiled before and now reports QNT004. Calls to such a delegate and to a
   conversion operator return a quantity now, so assignments from them can report QNT002.
+- A call through a generic delegate now checks its arguments against the aliases in the written type. `f(time)` for
+  `Func<Metre, Second> f` compiled before and now reports QNT003, as does an unannotated argument such as `f(raw)`.
 - A whole tuple is now checked element by element. `F(pair)` for `void F((Metre, Second) p)` with a
   `(Second, Metre)` pair compiled before and now reports QNT003 per element. `(Metre, Second) a = b;`, `a = b;`, and
   `return b;` report QNT002 or QNT004 the same way.

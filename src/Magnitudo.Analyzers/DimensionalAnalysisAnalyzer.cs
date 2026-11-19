@@ -668,6 +668,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return;
 
             var declared = GetSymbolQuantity(operation.Parameter);
+            if (!declared.IsKnown)
+                declared = GetDelegateParameterQuantity(operation);
 
             switch (operation.Parameter.RefKind)
             {
@@ -3170,6 +3172,29 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return QuantityValue.Unknown;
 
             return GetDelegateReturnQuantity(GetSymbolTypeSyntax(symbol), delegateType);
+        }
+
+        /// <summary>
+        ///     Reads the quantity that a generic delegate type writes for the parameter of a call through it, such as
+        ///     the <c>Metre</c> of <c>f(h)</c> for <c>Func&lt;Metre, Second&gt; f</c>.
+        /// </summary>
+        /// <remarks>
+        ///     A source delegate declares its parameter quantities itself, so this applies only when the declaration
+        ///     gives none. The delegate parameter must be a type parameter, and the invoked value must be a local,
+        ///     field, property, or parameter with a written type.
+        /// </remarks>
+        private QuantityValue GetDelegateParameterQuantity(IArgumentOperation argument)
+        {
+            if (argument.Parameter is not
+                {
+                    ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.DelegateInvoke, ContainingType: { } delegateType }
+                } parameter ||
+                argument.Parent is not IInvocationOperation { Instance: { } instance } ||
+                parameter.OriginalDefinition.Type is not ITypeParameterSymbol typeParameter ||
+                GetReferencedSymbol(instance) is not { } symbol)
+                return QuantityValue.Unknown;
+
+            return GetDelegateTypeArgumentQuantity(GetSymbolTypeSyntax(symbol), delegateType, typeParameter);
         }
 
         /// <summary>

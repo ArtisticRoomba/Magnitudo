@@ -182,6 +182,9 @@ An unannotated argument fails here even though assignment accepts it.
 [How Magnitudo works](how-it-works.md#what-each-position-accepts) gives the reason. Annotate `raw` at its source, or
 cast it at the call, as in `SetTarget((Kelvin)raw)`. The code fix adds that cast. Literals such as `SetTarget(0f)` pass.
 
+A call through a generic delegate checks its arguments against the written type arguments. With
+`Func<Metre, Second> f`, `f(time)` is QNT003, as for a delegate that you declare.
+
 A collection argument compares element quantities. Passing a `Pascal[]` to a `Metre[]` or `ReadOnlySpan<Metre>`
 parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values'
 requires 'elements of length' (Metre)`, followed by the factor sentence. A `float[]` argument is silent.

@@ -252,7 +252,8 @@ checked when it declares a return quantity, as in `Kelvin () => t`, or when it c
 with an alias return, as in `delegate Metre Measure();`. A generic delegate erases its alias, so the analyzer reads the
 type argument as written. `Func<Kelvin> f = () => pressure;` is QNT004. The written type can be a local, a field, a
 property, an assignment target, or a parameter declared in source. A call such as `f()` has the quantity of that
-argument. An untyped lambda parameter takes the alias of the matching argument, so `m` in
+argument, and `f(time)` checks `time` against the alias written for the parameter, so a `Second` passed to
+`Func<Metre, Second>` is [QNT003](diagnostics.md#qnt003). An untyped lambda parameter takes the alias of the matching argument, so `m` in
 `Func<Metre, Second> f = m => ...` is a length. A method group is not checked.
 
 A `params Metre[]` parameter checks each value of the expanded call. `Sum(a, time)` reports QNT003 for `time`, and
