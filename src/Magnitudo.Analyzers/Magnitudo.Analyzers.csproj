@@ -35,14 +35,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <None Include="$(OutputPath)$(AssemblyName).dll"
-              Pack="true"
-              PackagePath="analyzers/dotnet/cs"
-              Visible="false"/>
-        <None Include="..\Magnitudo.CodeFixes\bin\$(Configuration)\$(TargetFramework)\Magnitudo.CodeFixes.dll"
-              Pack="true"
-              PackagePath="analyzers/dotnet/cs"
-              Visible="false"/>
         <None Include="Catalogs\SI.magnitudo"
               Pack="true"
               PackagePath="catalogs"/>
@@ -50,5 +42,27 @@
               Pack="true"
               PackagePath="build"/>
     </ItemGroup>
+
+    <PropertyGroup>
+        <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackAnalyzerAssemblies</TargetsForTfmSpecificContentInPackage>
+    </PropertyGroup>
+
+    <!--
+        IncludeBuildOutput is false, so the package needs explicit analyzer entries. This target asks MSBuild for the real
+        output paths, because a hardcoded bin\ path ships a stale DLL when ArtifactsPath or BaseOutputPath moves the output.
+    -->
+    <Target Name="PackAnalyzerAssemblies">
+        <MSBuild Projects="@(ProjectReference)" Targets="GetTargetPath" SkipNonexistentTargets="false">
+            <Output TaskParameter="TargetOutputs" ItemName="_CodeFixAssembly"/>
+        </MSBuild>
+        <Error Condition="'@(_CodeFixAssembly)' == '' Or !Exists('%(_CodeFixAssembly.FullPath)')"
+               Text="The code-fix assembly was not found at '@(_CodeFixAssembly)'. Build Magnitudo.CodeFixes before packing with --no-build."/>
+        <Error Condition="!Exists('$(TargetPath)')"
+               Text="The analyzer assembly was not found at '$(TargetPath)'. Build the project before packing with --no-build."/>
+        <ItemGroup>
+            <TfmSpecificPackageFile Include="$(TargetPath)" PackagePath="analyzers/dotnet/cs"/>
+            <TfmSpecificPackageFile Include="@(_CodeFixAssembly)" PackagePath="analyzers/dotnet/cs"/>
+        </ItemGroup>
+    </Target>
 
 </Project>
