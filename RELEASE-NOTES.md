@@ -79,6 +79,8 @@ Do not edit released sections by hand pretty please.
   as `Outer<Second>.D<Metre>`, reads the arguments of both type names.
 - A cast to a vector of an alias is now a quantity claim. `(Vector<Kelvin>)pressures` compiled before when
   `pressures` is a `Vector<Pascal>` and now reports QNT008.
+- A custom generic collection takes its element quantity from its `IEnumerable<T>` implementation. Before, it took
+  the last type argument. A `Bag<A, B>` that implements `IEnumerable<A>` now holds the quantity of `A`.
 
 ### New features
 

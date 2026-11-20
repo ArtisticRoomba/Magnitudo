@@ -8147,6 +8147,58 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Is.EqualTo(new[] { "QNT004 t", "QNT002 m", "QNT004 t", "QNT004 t" }));
     }
 
+    [Test]
+    public async Task CustomCollectionTakesItsElementFromTheEnumerableInterface()
+    {
+        const string source = """
+                              using System.Collections;
+                              using System.Collections.Generic;
+                              using System.Linq;
+
+                              internal sealed class Row { }
+
+                              internal sealed class Table<TKey, TValue> : IEnumerable<Row>
+                              {
+                                  public IEnumerator<Row> GetEnumerator() => throw null!;
+                                  IEnumerator IEnumerable.GetEnumerator() => throw null!;
+                              }
+
+                              internal sealed class Bag<TFirst, TSecond> : IEnumerable<TFirst>
+                              {
+                                  public IEnumerator<TFirst> GetEnumerator() => throw null!;
+                                  IEnumerator IEnumerable.GetEnumerator() => throw null!;
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void Times(IEnumerable<Second> values) { }
+
+                                  internal static void Valid(
+                                      Table<int, Metre> table, Bag<Second, Metre> bag, Dictionary<int, Second> byIndex)
+                                  {
+                                      Times(bag);
+                                      Times(byIndex.Values);
+                                      Second a = byIndex[1];
+                                      foreach (var row in table) { Second t = row.GetHashCode(); }
+                                      foreach (var item in bag) { Second t = item; }
+                                  }
+
+                                  internal static void Invalid(Bag<Metre, Second> bag, Dictionary<int, Metre> byIndex)
+                                  {
+                                      Times(bag);
+                                      Second a = byIndex[1];
+                                      foreach (var item in bag) { Second t = item; }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT003 bag", "QNT002 byIndex[1]", "QNT002 item" }));
+    }
+
     private static Task<ImmutableArray<Diagnostic>> Analyze(
         string source, string catalog,
         params MetadataReference[] references)

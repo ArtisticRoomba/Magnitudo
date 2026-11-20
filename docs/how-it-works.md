@@ -108,14 +108,20 @@ the conversions of `Half` and `Int128` keep the quantity of the operand, like a 
 `Metre?` carries the same quantity as `Metre`. A method declared as `Task<Metre>` returns a length. Its `return`
 statements are checked against `length`, and `await` on a call to it is a length.
 
-For arrays and collections the quantity belongs to the elements. The analyzer reads the array element type or the last
-generic type argument:
+For arrays and collections the quantity belongs to the elements. The analyzer reads the array element type, or the
+type argument that the collection enumerates:
 
 ```csharp
 Metre[] heights;                   // heights[0] is a length
 List<Metre> path;                  // path[3] is a length
 Dictionary<int, Metre> byIndex;    // byIndex[7] is a length
 ```
+
+The type argument comes from the `IEnumerable<T>` that the type implements. In
+`class Bag<TFirst, TSecond> : IEnumerable<TFirst>`, a `Bag<Metre, Second>` holds lengths. A dictionary entry is a
+`KeyValuePair` and a group is an `IGrouping`, and both keep their value in the last argument. A type that enumerates a
+fixed type, as in `class Table<TKey, TValue> : IEnumerable<Row>`, writes no alias, so its elements have no quantity.
+A type that is not enumerable, such as `Span<T>` or `Task<T>`, uses its last argument.
 
 A whole collection is checked by its element quantity. `Metre[] xs = pascals;`, a `Pascal[]` passed to a `Metre[]` or
 `ReadOnlySpan<Metre>` parameter, and a `return` of the wrong array are errors. This covers arrays, `Span<T>`,

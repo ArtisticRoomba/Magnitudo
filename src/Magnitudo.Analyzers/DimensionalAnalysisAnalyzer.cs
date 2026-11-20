@@ -1562,7 +1562,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 var created = operation.Syntax switch
                 {
                     ArrayCreationExpressionSyntax array => array.Type.ElementType,
-                    ObjectCreationExpressionSyntax { Type: { } type } => GetElementType(type),
+                    ObjectCreationExpressionSyntax { Type: { } type } => GetElementType(type, operation.Type),
                     _ => null
                 };
 
@@ -2401,7 +2401,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         var created = collection.Syntax switch
                         {
                             ArrayCreationExpressionSyntax array => array.Type.ElementType,
-                            ObjectCreationExpressionSyntax { Type: { } type } => GetElementType(type),
+                            ObjectCreationExpressionSyntax { Type: { } type } => GetElementType(type, collection.Type),
                             _ => null
                         };
 
@@ -2431,7 +2431,9 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         continue;
 
                     var declared = StripNullableAndRef(GetDeclaredType(reference.GetSyntax()));
-                    var element = declared is null ? null : StripNullableAndRef(GetElementType(declared));
+                    var element = declared is null
+                        ? null
+                        : StripNullableAndRef(GetElementType(declared, GetDeclaredSymbolType(symbol)));
                     if (element is TupleTypeSyntax tuple)
                         return tuple;
                 }
@@ -3315,7 +3317,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 // `Mole[]?` and `ref Mole[]` hold the same elements as `Mole[]`.
                 type = StripNullableAndRef(type);
                 if (element && type is not null)
-                    type = GetElementType(type);
+                    type = GetElementType(type, GetDeclaredSymbolType(symbol));
 
                 // `Metre?` and `ref Metre` have the same quantity as `Metre`.
                 type = StripNullableAndRef(type);
@@ -3422,18 +3424,108 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             return type;
         }
 
-        private static TypeSyntax? GetElementType(TypeSyntax type)
+        /// <summary>
+        ///     Returns the type that a declaration of <paramref name="symbol" /> has, including the return type of a
+        ///     method.
+        /// </summary>
+        private static ITypeSymbol? GetDeclaredSymbolType(ISymbol symbol)
         {
-            return type switch
+            return symbol is IMethodSymbol method ? method.ReturnType : GetSymbolType(symbol);
+        }
+
+        /// <summary>
+        ///     Returns the written element type of an array or a generic collection type.
+        /// </summary>
+        /// <param name="type">The type as written, such as <c>List&lt;Metre&gt;</c>.</param>
+        /// <param name="symbol">
+        ///     The type that <paramref name="type" /> names, or <see langword="null" /> when it is not available. The
+        ///     symbol picks the type argument. Without it the last argument counts.
+        /// </param>
+        /// <remarks>
+        ///     A type that implements <c>IEnumerable&lt;T&gt;</c> has the elements that <c>T</c> names. In
+        ///     <c>class Table&lt;TKey, TValue&gt; : IEnumerable&lt;TValue&gt;</c> the element is the second argument,
+        ///     and in <c>class Bag&lt;TA, TB&gt; : IEnumerable&lt;TA&gt;</c> it is the first. A dictionary entry is a
+        ///     <c>KeyValuePair</c> and a group is an <c>IGrouping</c>, and both keep their value in the last
+        ///     argument, so <c>Dictionary&lt;int, Metre&gt;</c> holds lengths. A type whose enumerable element is
+        ///     anything else, such as a fixed <c>Row</c>, writes no alias at the use site, so the result is
+        ///     <see langword="null" />. A type that is not enumerable, such as <c>Span&lt;T&gt;</c> or
+        ///     <c>Task&lt;T&gt;</c>, uses its last argument.
+        /// </remarks>
+        private static TypeSyntax? GetElementType(TypeSyntax type, ITypeSymbol? symbol)
+        {
+            if (type is ArrayTypeSyntax array)
+                return array.ElementType;
+
+            var generic = type switch
             {
-                ArrayTypeSyntax array => array.ElementType,
-                GenericNameSyntax generic when generic.TypeArgumentList.Arguments.Count > 0 =>
-                    generic.TypeArgumentList.Arguments[generic.TypeArgumentList.Arguments.Count - 1],
-                QualifiedNameSyntax { Right: GenericNameSyntax generic } when
-                    generic.TypeArgumentList.Arguments.Count > 0 =>
-                    generic.TypeArgumentList.Arguments[generic.TypeArgumentList.Arguments.Count - 1],
+                GenericNameSyntax name => name,
+                QualifiedNameSyntax { Right: GenericNameSyntax name } => name,
                 _ => null
             };
+
+            if (generic is null || generic.TypeArgumentList.Arguments.Count == 0)
+                return null;
+
+            var arguments = generic.TypeArgumentList.Arguments;
+            if (UnwrapNullable(symbol) is not INamedTypeSymbol named ||
+                named.TypeArguments.Length != arguments.Count)
+                return arguments[arguments.Count - 1];
+
+            return GetEnumerableElementIndex(named) switch
+            {
+                -1 => arguments[arguments.Count - 1],
+                var index and >= 0 => arguments[index],
+                _ => null
+            };
+        }
+
+        /// <summary>
+        ///     Finds which type argument of a generic type is the element of its <c>IEnumerable&lt;T&gt;</c>.
+        /// </summary>
+        /// <returns>
+        ///     The index of the argument. <c>-1</c> when the type is not enumerable. <c>-2</c> when the enumerable
+        ///     element is not one of the type's own arguments, or when the type enumerates two element types.
+        /// </returns>
+        private static int GetEnumerableElementIndex(INamedTypeSymbol type)
+        {
+            var definition = type.OriginalDefinition;
+            INamedTypeSymbol? enumerable = null;
+            var count = 0;
+            if (definition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
+            {
+                enumerable = definition;
+                count = 1;
+            }
+            else
+            {
+                foreach (var @interface in definition.AllInterfaces)
+                {
+                    if (@interface.OriginalDefinition.SpecialType != SpecialType.System_Collections_Generic_IEnumerable_T)
+                        continue;
+
+                    enumerable = @interface;
+                    count++;
+                }
+            }
+
+            if (enumerable is null)
+                return -1;
+
+            if (count > 1)
+                return -2;
+
+            var element = enumerable.TypeArguments[0];
+
+            // A dictionary entry and a group keep the value in the last argument.
+            if (element is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 2 } pair &&
+                pair.OriginalDefinition.Name is "KeyValuePair" or "IGrouping" &&
+                pair.ContainingNamespace?.ToDisplayString() is "System.Collections.Generic" or "System.Linq")
+                element = pair.TypeArguments[1];
+
+            return element is ITypeParameterSymbol parameter &&
+                   SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, definition)
+                ? parameter.Ordinal
+                : -2;
         }
 
         private static IOperation? Unwrap(IOperation? operation)
