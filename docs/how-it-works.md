@@ -128,6 +128,19 @@ A whole collection is checked by its element quantity. `Metre[] xs = pascals;`, 
 `Memory<T>`, and types that implement `IEnumerable<T>`. The analyzer reports only when both sides have a known element
 quantity, so a plain `float[]` is silent. A `Vector<Pascal>[]` has the element quantity of its lanes.
 
+A collection expression or an array initializer checks each element against the target, with the position of the
+target choosing the diagnostic. `Metre[] a = [length, time];` is [QNT002](diagnostics.md#qnt002), `Take([time])` is
+[QNT003](diagnostics.md#qnt003), and `return [time];` is [QNT004](diagnostics.md#qnt004). A spread element compares the
+element quantity of its source, so `[..seconds, length]` reports the spread. An unknown element is a claim, as in an
+assignment. The same holds for `new Metre[] { length, time }` and `Metre[] a = { time };`.
+
+An element of a plain numeric target follows the scalar rule. `float[] g = [length];` is QNT002 for the same reason
+that `float x = length;` is, and `return [length];` from a `float[]` method is QNT004. A plain `float[]` parameter
+accepts any element, as a `float` parameter does. A spread and a whole collection are not elements, so `float[] a = [..lengths];`
+and `float[] xs = lengths;` pass.
+A collection expression takes the element quantity of its target, so `foreach (var x in (Metre[])[a, b])` loops over
+lengths.
+
 An indexer that declares its own quantity, such as `public Metre this[int i]`, takes precedence over the element type.
 Across assemblies, use `[ElementQuantity("length")]` because the element alias is erased.
 

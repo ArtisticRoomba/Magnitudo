@@ -74,6 +74,17 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeDeconstruction, OperationKind.DeconstructionAssignment);
             startContext.RegisterOperationAction(analysis.AnalyzeDeclarationPattern, OperationKind.DeclarationPattern);
             startContext.RegisterOperationAction(analysis.AnalyzeYieldReturn, OperationKind.YieldReturn);
+            startContext.RegisterOperationAction(analysis.AnalyzeArrayInitializer, OperationKind.ArrayInitializer);
+
+            // Collection expressions need Roslyn 4.8. The analyzer compiles against an older Roslyn, so it
+            // registers the numeric kind only when the loaded compiler defines it.
+            if (Enum.IsDefined(typeof(OperationKind), QuantityAnalysis.CollectionExpressionKind))
+            {
+                startContext.RegisterOperationAction(
+                    analysis.AnalyzeCollectionExpression,
+                    (OperationKind)QuantityAnalysis.CollectionExpressionKind);
+            }
+
             startContext.RegisterSymbolAction(
                 analysis.AnalyzeExposedSymbol,
                 SymbolKind.Field,
@@ -891,6 +902,244 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     Difference(declared, actual, ValueFactor)));
         }
 
+        /// <summary>
+        ///     Reports each element of a collection expression whose quantity differs from the element quantity of
+        ///     the target, such as <c>Metre[] a = [length, time];</c>.
+        /// </summary>
+        /// <remarks>
+        ///     The target comes from the position of the expression, see <see cref="GetCollectionPosition" />. The
+        ///     expanded form of a <c>params</c> parameter is not checked here, because
+        ///     <see cref="AnalyzeArgument" /> reports it with the argument rule.
+        /// </remarks>
+        internal void AnalyzeCollectionExpression(OperationAnalysisContext context)
+        {
+            var operation = context.Operation;
+            if (operation.Parent is IArgumentOperation argument &&
+                (int)argument.ArgumentKind == ParamCollectionArgumentKind)
+                return;
+
+            var position = GetCollectionPosition(operation, context.ContainingSymbol);
+            position.Plain &= !position.Element.IsKnown && IsNumeric(GetCollectionElementType(operation.Type));
+            ReportCollectionElements(context, operation.Children, position);
+        }
+
+        /// <summary>
+        ///     Reports each element of an array initializer whose quantity differs from the element quantity of the
+        ///     array, such as <c>new Metre[] { length, time }</c> or <c>Metre[] a = { length, time };</c>.
+        /// </summary>
+        /// <remarks>
+        ///     The element quantity comes from the type that the creation writes. An implicit array, as in
+        ///     <c>new[] { length, time }</c>, writes none and is skipped. So is the array of a <c>params</c> call,
+        ///     which <see cref="AnalyzeArgument" /> checks, and an array with more than one dimension.
+        /// </remarks>
+        internal void AnalyzeArrayInitializer(OperationAnalysisContext context)
+        {
+            if (context.Operation.Parent is not IArrayCreationOperation creation)
+                return;
+
+            var position = GetCollectionPosition(creation, context.ContainingSymbol);
+            switch (creation.Syntax)
+            {
+                case ArrayCreationExpressionSyntax
+                {
+                    Type: { RankSpecifiers: { Count: 1 } ranks } arrayType
+                } when ranks[0].Rank == 1:
+                    position.Element = GetTypeSyntaxQuantity(
+                        arrayType.ElementType, (creation.Type as IArrayTypeSymbol)?.ElementType);
+
+                    break;
+                case InitializerExpressionSyntax when creation.Type is IArrayTypeSymbol { Rank: 1 }:
+                    break;
+                default:
+                    return;
+            }
+
+            position.Plain &= !position.Element.IsKnown && IsNumeric((creation.Type as IArrayTypeSymbol)?.ElementType);
+            ReportCollectionElements(context, context.Operation.Children, position);
+        }
+
+        /// <summary>
+        ///     Returns the element type of an array or collection target, or <see langword="null" /> when the type
+        ///     has no single element type.
+        /// </summary>
+        private static ITypeSymbol? GetCollectionElementType(ITypeSymbol? type)
+        {
+            type = UnwrapNullable(type);
+            if (type is IArrayTypeSymbol array)
+                return array.ElementType;
+
+            if (type is not INamedTypeSymbol { IsGenericType: true } named)
+                return null;
+
+            return GetEnumerableElementIndex(named) switch
+            {
+                -1 => named.TypeArguments[named.TypeArguments.Length - 1],
+                var index and >= 0 => named.TypeArguments[index],
+                _ => null
+            };
+        }
+
+        /// <summary>
+        ///     Describes the target that receives a collection expression or an array initializer.
+        /// </summary>
+        private struct CollectionPosition
+        {
+            /// <summary>
+            ///     The element quantity that the position expects, or unknown.
+            /// </summary>
+            internal QuantityValue Element;
+
+            /// <summary>
+            ///     QNT002, QNT003, or QNT004, depending on how the collection flows.
+            /// </summary>
+            internal DiagnosticDescriptor Descriptor;
+
+            /// <summary>
+            ///     The parameter name for QNT003, or <see langword="null" />.
+            /// </summary>
+            internal string? ParameterName;
+
+            /// <summary>
+            ///     <see langword="true" /> when an element without a known target quantity follows the scalar rule of
+            ///     this position. An argument position is never plain, because a plain parameter accepts any quantity.
+            /// </summary>
+            internal bool Plain;
+        }
+
+        /// <summary>
+        ///     Finds the declaration, parameter, return type, or assignment target that receives a collection.
+        /// </summary>
+        /// <param name="collection">A collection expression or an array creation.</param>
+        /// <param name="containingSymbol">The member that contains the expression, which gives the return type.</param>
+        /// <remarks>
+        ///     Conversions and parentheses are skipped. A cast such as <c>(Metre[])[a, b]</c> is the claim, so it
+        ///     takes precedence over the position. The element quantity is unknown for any other parent, for a
+        ///     lambda, and for an async method, which wraps the collection in a task.
+        /// </remarks>
+        private CollectionPosition GetCollectionPosition(IOperation collection, ISymbol? containingSymbol)
+        {
+            var position = new CollectionPosition
+            {
+                Element = QuantityValue.Unknown,
+                Descriptor = Diagnostics.IncompatibleAssignment
+            };
+
+            var current = collection.Parent;
+            while (current is IConversionOperation or IParenthesizedOperation)
+            {
+                if (current is IConversionOperation { Syntax: CastExpressionSyntax cast } castOperation)
+                {
+                    position.Element = GetCastElementQuantity(cast, castOperation.Type);
+                    return position;
+                }
+
+                current = current.Parent;
+            }
+
+            switch (current)
+            {
+                case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
+                    position.Element = GetSymbolElementQuantity(declarator.Symbol);
+                    position.Plain = true;
+                    break;
+                case IFieldInitializerOperation { InitializedFields.Length: 1 } field:
+                    position.Element = GetSymbolElementQuantity(field.InitializedFields[0]);
+                    position.Plain = true;
+                    break;
+                case IPropertyInitializerOperation { InitializedProperties.Length: 1 } property:
+                    position.Element = GetSymbolElementQuantity(property.InitializedProperties[0]);
+                    position.Plain = true;
+                    break;
+                case IArgumentOperation { Parameter: { } parameter }:
+                    position.Descriptor = Diagnostics.IncompatibleArgument;
+                    position.ParameterName = parameter.Name;
+                    position.Element = GetSymbolElementQuantity(parameter);
+                    break;
+                case IReturnOperation returned:
+                {
+                    position.Descriptor = Diagnostics.IncompatibleReturn;
+                    var function = GetEnclosingFunction(returned, out var isLambda) ??
+                                   containingSymbol as IMethodSymbol;
+
+                    if (function is not null && !isLambda && !function.IsAsync)
+                    {
+                        position.Element = GetMethodElementQuantity(function);
+                        position.Plain = true;
+                    }
+
+                    break;
+                }
+                case ISimpleAssignmentOperation assignment:
+                    position.Element = GetElementQuantity(assignment.Target, null);
+                    position.Plain = true;
+                    break;
+            }
+
+            return position;
+        }
+
+        /// <summary>
+        ///     Reads the element quantity that a cast to a collection type writes, such as the <c>Metre</c> of
+        ///     <c>(Metre[])[a, b]</c>.
+        /// </summary>
+        private QuantityValue GetCastElementQuantity(CastExpressionSyntax cast, ITypeSymbol? castType)
+        {
+            var type = StripNullableAndRef(cast.Type);
+            var element = type is null ? null : StripNullableAndRef(GetElementType(type, UnwrapNullable(castType)));
+            return GetTypeSyntaxQuantity(element);
+        }
+
+        /// <summary>
+        ///     Reports each element that conflicts with the expected element quantity of a collection.
+        /// </summary>
+        /// <remarks>
+        ///     A spread element compares the element quantity of its source. An unknown element is a claim, as in
+        ///     an assignment. An element of a plain numeric target follows the scalar rule, so
+        ///     <c>float[] a = [length];</c> is QNT002 like <c>float x = length;</c>. A spread into a plain target is a
+        ///     whole-collection flow and stays silent.
+        /// </remarks>
+        private void ReportCollectionElements(
+            OperationAnalysisContext context, IEnumerable<IOperation> elements, CollectionPosition position)
+        {
+            if (!position.Element.IsKnown && !position.Plain)
+                return;
+
+            foreach (var element in elements)
+            {
+                if ((int)element.Kind == SpreadKind)
+                {
+                    if (!position.Element.IsKnown)
+                        continue;
+
+                    var source = element.Children.FirstOrDefault();
+                    var spread = GetElementQuantity(source, null);
+                    if (source is null || !AreIncompatible(position.Element, spread))
+                        continue;
+
+                    ReportCollectionElement(
+                        context, position, source.Syntax.GetLocation(), ElementsText(spread), position.Element, spread);
+
+                    continue;
+                }
+
+                var actual = Infer(element);
+                if (IsIncompatibleAssignment(position.Element, actual))
+                    ReportCollectionElement(context, position, element.Syntax.GetLocation(), Text(actual), position.Element, actual);
+            }
+        }
+
+        private void ReportCollectionElement(
+            OperationAnalysisContext context, CollectionPosition position, Location location, string actualText,
+            QuantityValue expected, QuantityValue actual)
+        {
+            var difference = Difference(expected, actual, ValueFactor);
+            var arguments = position.ParameterName is null
+                ? new object?[] { actualText, Text(expected), difference }
+                : new object?[] { actualText, position.ParameterName, Text(expected), difference };
+
+            context.ReportDiagnostic(Diagnostic.Create(position.Descriptor, location, arguments));
+        }
+
         internal void AnalyzeReturn(OperationAnalysisContext context)
         {
             var operation = (IReturnOperation)context.Operation;
@@ -1561,6 +1810,11 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             {
                 return GetDeclaredQuantity(invocation.TargetMethod, ElementQuantityAttributeName, true, resultType);
             }
+
+            // `[a, b]` holds the elements of the type that it converts to. The position or cast that gives the
+            // target also names its alias.
+            if (operation is not null && (int)operation.Kind == CollectionExpressionKind)
+                return GetCollectionPosition(operation, null).Element;
 
             // `new Metre[3]` and `new List<Metre>()` hold the elements that the written type names.
             if (operation is IArrayCreationOperation or IObjectCreationOperation)

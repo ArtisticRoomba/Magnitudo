@@ -79,6 +79,10 @@ Do not edit released sections by hand pretty please.
   as `Outer<Second>.D<Metre>`, reads the arguments of both type names.
 - A cast to a vector of an alias is now a quantity claim. `(Vector<Kelvin>)pressures` compiled before when
   `pressures` is a `Vector<Pascal>` and now reports QNT008.
+- The elements of collection expressions and array initializers are now checked. `Metre[] a = [length, time];` and
+  `new Metre[] { length, time }` compiled before and now report QNT002. An argument reports QNT003, and a `return`
+  reports QNT004. An element aimed at a plain `float` follows the scalar rule, so `float[] g = [length];` reports
+  QNT002. Arguments, spreads, and whole collections such as `float[] xs = lengths;` still pass.
 - A custom generic collection takes its element quantity from its `IEnumerable<T>` implementation. Before, it took
   the last type argument. A `Bag<A, B>` that implements `IEnumerable<A>` now holds the quantity of `A`.
 

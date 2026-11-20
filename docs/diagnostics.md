@@ -162,6 +162,14 @@ Metre[] heights = pressures;
 
 The analyzer reports this only when both element quantities are known. A plain `float[]` on either side is silent.
 
+A collection expression, an array initializer, and a spread check each element against the target. The report goes on
+the element:
+
+```csharp
+Metre[] heights = [length, time];
+// error QNT002: Cannot assign 'time' (Second) to 'length' (Metre)
+```
+
 ## QNT003
 
 `Argument has quantity {0}, but parameter '{1}' requires {2}`
@@ -184,6 +192,8 @@ cast it at the call, as in `SetTarget((Kelvin)raw)`. The code fix adds that cast
 
 A call through a generic delegate checks its arguments against the written type arguments. With
 `Func<Metre, Second> f`, `f(time)` is QNT003, as for a delegate that you declare.
+
+A collection expression argument such as `Take([time])` reports on the element.
 
 A collection argument compares element quantities. Passing a `Pascal[]` to a `Metre[]` or `ReadOnlySpan<Metre>`
 parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values'
@@ -217,6 +227,8 @@ quantity are checked against themselves, not the enclosing method. A lambda conv
 with an alias return, as in `delegate Metre Measure();`, is checked against that return. A lambda converted to a generic
 delegate is checked against the alias that the type argument writes, as in `Func<Kelvin> f = () => pressure;`. Conversion
 operator bodies are checked like methods.
+
+A collection expression in a `return` reports on the element.
 
 Newton's second law gives $[F] = M\,L\,T^{-2}$. Dropping one factor of time:
 

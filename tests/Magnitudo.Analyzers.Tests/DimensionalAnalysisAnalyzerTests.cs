@@ -8068,6 +8068,108 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task CollectionExpressionElementsAreCheckedAgainstTheTarget()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void Take(Metre[] values) { }
+                                  private static void TakeSpan(ReadOnlySpan<Metre> values) { }
+                                  private static Metre[] Wrong(Second t) => [t];
+                                  private static List<Metre> WrongBlock(Second t) { return [t]; }
+                                  private static Metre[] Right(Metre l) => [l, 1f];
+
+                                  internal static void Valid(Metre l, float raw, Metre[] metres, float[] plain)
+                                  {
+                                      Metre[] a = [l, raw, 0f];
+                                      List<Metre> b = [l];
+                                      ReadOnlySpan<Metre> c = [..metres, l];
+                                      Metre[] empty = [];
+                                      Take([l, l]);
+                                      TakeSpan([..plain]);
+                                  }
+
+                                  internal static void Invalid(Metre l, Second t, Second[] others)
+                                  {
+                                      Metre[] a = [l, t];
+                                      List<Metre> b = [t];
+                                      ReadOnlySpan<Metre> c = [..others, l];
+                                      Metre[] d;
+                                      d = [t];
+                                      Take([t]);
+                                      TakeSpan([l, t]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT004 t", "QNT004 t", "QNT002 t", "QNT002 t", "QNT002 others", "QNT002 t", "QNT003 t",
+                    "QNT003 t"
+                }));
+    }
+
+    [Test]
+    public async Task CollectionExpressionTakesTheElementQuantityOfItsCast()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre a, Metre b)
+                                  {
+                                      foreach (var x in (Metre[])[a, b])
+                                      {
+                                          Second t = x;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 x" }));
+    }
+
+    [Test]
+    public async Task ArrayInitializerElementsAreCheckedAgainstTheArrayType()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre l, float raw)
+                                  {
+                                      Metre[] a = new Metre[] { l, raw, 1f };
+                                      Metre[] b = { l };
+                                      var c = new[] { l, raw };
+                                  }
+
+                                  internal static Metre[] Invalid(Metre l, Second t)
+                                  {
+                                      Metre[] a = new Metre[] { l, t };
+                                      Metre[] b = { t };
+                                      return new Metre[] { t };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 t", "QNT002 t", "QNT004 t" }));
+    }
+
+    [Test]
     public async Task DeclarationUnderNotAndAndPatternsKeepsTheInputQuantity()
     {
         const string source = """
@@ -8145,6 +8247,58 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT004 t", "QNT002 m", "QNT004 t", "QNT004 t" }));
+    }
+
+    [Test]
+    public async Task PlainCollectionElementFollowsTheScalarRule()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static float[] _field = [1f];
+                                  private static void Plain(float[] values) { }
+                                  private static float[] ReturnsLoose(Metre l) => [l];
+                                  private static List<float> ReturnsList(Metre l) { return [l]; }
+
+                                  internal static void Valid(Metre l, float raw, Metre[] metres, float[] floats)
+                                  {
+                                      float[] a = [raw, 1f, l / l];
+                                      float[] b = { raw };
+                                      float[] c = new float[] { raw, 2f };
+                                      float[] d = [..metres];
+                                      float[] e = metres;
+                                      Plain(metres);
+                                      Plain([l]);
+                                      Plain(new float[] { l });
+                                      Func<float[]> f = () => [l];
+                                      object[] o = [l];
+                                  }
+
+                                  internal static void Invalid(Metre l, Second t, float[] floats)
+                                  {
+                                      float[] g = [l, t];
+                                      float[] xs = { l };
+                                      float[] ys = new float[] { l };
+                                      List<float> list = [l];
+                                      floats = [t];
+                                      _field = new float[] { t };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT004 l", "QNT004 l", "QNT002 l", "QNT002 t", "QNT002 l", "QNT002 l", "QNT002 l", "QNT002 t",
+                    "QNT002 t"
+                }));
     }
 
     [Test]
