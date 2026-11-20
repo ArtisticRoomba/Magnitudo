@@ -69,6 +69,7 @@ internal sealed class UnitCatalog
         var conversionNames = new HashSet<string>(StringComparer.Ordinal);
         var aliases = new HashSet<string>(StringComparer.Ordinal);
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var failedIds = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var file in files.Where(file =>
                      file.Path.EndsWith(".magnitudo", StringComparison.OrdinalIgnoreCase)))
@@ -91,6 +92,7 @@ internal sealed class UnitCatalog
                         if (!conversionNames.Add(conversion.UnitName))
                             throw new FormatException($"Conversion unit '{conversion.UnitName}' is declared more than once.");
 
+                        conversion.Source = new LineSource(file.Path, text, lineIndex);
                         conversions.Add(conversion);
                     }
                     else
@@ -111,32 +113,39 @@ internal sealed class UnitCatalog
                 }
                 catch (FormatException exception)
                 {
+                    // A derived line that references this ID reports a skipped line, not an unknown ID.
+                    if (!IsConversionLine(line) && line.Split('|')[0].Trim() is { } failedId &&
+                        IsIdentifier(failedId) && !ids.Contains(failedId))
+                        failedIds.Add(failedId);
+
                     reportDiagnostic?.Invoke(CreateDiagnostic(new LineSource(file.Path, text, lineIndex), exception.Message));
                 }
             }
         }
 
-        var definitions = ResolveDefinitions(pending, reportDiagnostic);
+        var definitions = ResolveDefinitions(pending, failedIds, reportDiagnostic);
         if (definitions.Count == 0 && conversions.Count == 0)
             return Empty;
 
-        var catalog = new UnitCatalog(definitions, conversions);
-        if (reportDiagnostic is not null)
+        // A conversion needs a resolved quantity. The generator reads only the valid conversions, so an invalid one
+        // never reaches generated code.
+        var known = new HashSet<string>(definitions.Select(definition => definition.Id), StringComparer.Ordinal);
+        var valid = new List<UnitConversionDefinition>();
+        foreach (var conversion in conversions)
         {
-            foreach (var conversion in conversions)
+            if (known.Contains(conversion.QuantityId))
             {
-                if (!catalog.TryGetId(conversion.QuantityId, out _))
-                {
-                    reportDiagnostic(
-                        Diagnostic.Create(
-                            Diagnostics.InvalidCatalog,
-                            Location.None,
-                            $"Conversion '{conversion.UnitName}' references unknown quantity '{conversion.QuantityId}'."));
-                }
+                valid.Add(conversion);
+                continue;
             }
+
+            var reason = ids.Contains(conversion.QuantityId) || failedIds.Contains(conversion.QuantityId)
+                ? $"references quantity '{conversion.QuantityId}', which is skipped because its line has an error."
+                : $"references unknown quantity '{conversion.QuantityId}'.";
+            reportDiagnostic?.Invoke(CreateDiagnostic(conversion.Source!, $"Conversion '{conversion.UnitName}' {reason}"));
         }
 
-        return definitions.Count == 0 ? Empty : catalog;
+        return definitions.Count == 0 ? Empty : new UnitCatalog(definitions, valid);
     }
 
     private static Diagnostic CreateDiagnostic(LineSource source, string message)
@@ -157,13 +166,14 @@ internal sealed class UnitCatalog
     ///     that a later line or file declares.
     /// </summary>
     /// <param name="pending">The lines that passed the per-line checks, in catalog order.</param>
+    /// <param name="failedIds">The IDs of lines that failed the per-line checks.</param>
     /// <param name="reportDiagnostic">Receives QNT000 on each line that fails to resolve.</param>
     /// <returns>
     ///     The definitions in catalog order. A line that references an unknown ID, a cycle, an overflowing exponent, or
     ///     a skipped line is left out.
     /// </returns>
     private static List<QuantityDefinition> ResolveDefinitions(
-        List<PendingDefinition> pending, Action<Diagnostic>? reportDiagnostic)
+        List<PendingDefinition> pending, HashSet<string> failedIds, Action<Diagnostic>? reportDiagnostic)
     {
         var byId = pending.ToDictionary(definition => definition.Id, StringComparer.Ordinal);
         var results = new Dictionary<string, Resolution>(StringComparer.Ordinal);
@@ -172,7 +182,7 @@ internal sealed class UnitCatalog
 
         foreach (var definition in pending)
         {
-            var resolution = Resolve(definition.Id, byId, results, stack);
+            var resolution = Resolve(definition.Id, byId, failedIds, results, stack);
             if (resolution.Dimensions is null)
             {
                 reportDiagnostic?.Invoke(CreateDiagnostic(definition.Source!, resolution.Message!));
@@ -196,8 +206,8 @@ internal sealed class UnitCatalog
     ///     in the cycle reports the cycle. A line outside the cycle that references it reports the missing ID.
     /// </remarks>
     private static Resolution Resolve(
-        string id, Dictionary<string, PendingDefinition> byId, Dictionary<string, Resolution> results,
-        List<string> stack)
+        string id, Dictionary<string, PendingDefinition> byId, HashSet<string> failedIds,
+        Dictionary<string, Resolution> results, List<string> stack)
     {
         if (results.TryGetValue(id, out var cached))
             return cached;
@@ -210,7 +220,7 @@ internal sealed class UnitCatalog
         Resolution resolution;
         try
         {
-            var exponents = Evaluate(definition.Expression, id, byId, results, stack);
+            var exponents = Evaluate(definition.Expression, id, byId, failedIds, results, stack);
             resolution = new Resolution(new DimensionVector(exponents.ToImmutableSortedDictionary(StringComparer.Ordinal)), null, null);
         }
         catch (ResolveException exception)
@@ -227,7 +237,7 @@ internal sealed class UnitCatalog
 
     private static Dictionary<string, int> Evaluate(
         DimensionExpression expression, string owner, Dictionary<string, PendingDefinition> byId,
-        Dictionary<string, Resolution> results, List<string> stack)
+        HashSet<string> failedIds, Dictionary<string, Resolution> results, List<string> stack)
     {
         try
         {
@@ -236,10 +246,10 @@ internal sealed class UnitCatalog
                 case ExpressionOperator.One:
                     return new Dictionary<string, int>(StringComparer.Ordinal);
                 case ExpressionOperator.Reference:
-                    return EvaluateReference(expression.Id!, owner, byId, results, stack);
+                    return EvaluateReference(expression.Id!, owner, byId, failedIds, results, stack);
                 case ExpressionOperator.Power:
                 {
-                    var operand = Evaluate(expression.Left!, owner, byId, results, stack);
+                    var operand = Evaluate(expression.Left!, owner, byId, failedIds, results, stack);
                     var powered = new Dictionary<string, int>(StringComparer.Ordinal);
                     foreach (var pair in operand)
                     {
@@ -252,8 +262,8 @@ internal sealed class UnitCatalog
                 }
                 default:
                 {
-                    var left = Evaluate(expression.Left!, owner, byId, results, stack);
-                    var right = Evaluate(expression.Right!, owner, byId, results, stack);
+                    var left = Evaluate(expression.Left!, owner, byId, failedIds, results, stack);
+                    var right = Evaluate(expression.Right!, owner, byId, failedIds, results, stack);
                     int sign = expression.Operator == ExpressionOperator.Multiply ? 1 : -1;
                     foreach (var pair in right)
                     {
@@ -277,8 +287,12 @@ internal sealed class UnitCatalog
 
     private static Dictionary<string, int> EvaluateReference(
         string referenced, string owner, Dictionary<string, PendingDefinition> byId,
-        Dictionary<string, Resolution> results, List<string> stack)
+        HashSet<string> failedIds, Dictionary<string, Resolution> results, List<string> stack)
     {
+        if (failedIds.Contains(referenced) && !byId.ContainsKey(referenced))
+            throw new ResolveException(
+                $"Dimensions reference quantity '{referenced}', which is skipped because its line has an error.", null);
+
         if (!byId.ContainsKey(referenced))
             throw new ResolveException($"Dimensions reference unknown quantity '{referenced}'.", null);
 
@@ -291,7 +305,7 @@ internal sealed class UnitCatalog
                 members);
         }
 
-        var resolution = Resolve(referenced, byId, results, stack);
+        var resolution = Resolve(referenced, byId, failedIds, results, stack);
         if (resolution.Dimensions is not null)
             return resolution.Dimensions.ToExponentDictionary();
 
@@ -768,6 +782,11 @@ internal sealed class UnitConversionDefinition
     internal string StorageType { get; }
     internal double Scale { get; }
     internal double Offset { get; }
+
+    /// <summary>
+    ///     The catalog line of the conversion, so a late error can point at it.
+    /// </summary>
+    internal LineSource? Source { get; set; }
 }
 
 /// <summary>

@@ -4212,20 +4212,53 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public void ConversionToAnUnknownQuantityHasNoLocation()
+    public void ConversionToAnUnknownQuantityIsReportedOnItsLine()
     {
         ImmutableArray<Diagnostic> diagnostics = ParseCatalog(
             "length | Metre | global::System.Single | length=1\n" +
             "convert | nope | Inch | global::System.Single | 1 | 0");
 
         var diagnostic = diagnostics.Single();
+        var span = diagnostic.Location.GetLineSpan();
         Assert.Multiple(() =>
         {
             Assert.That(
                 diagnostic.GetMessage(),
                 Is.EqualTo("Invalid units catalog: Conversion 'Inch' references unknown quantity 'nope'."));
-            Assert.That(diagnostic.Location, Is.EqualTo(Location.None));
+            Assert.That(span.Path, Is.EqualTo("Test.magnitudo"));
+            Assert.That(span.StartLinePosition.Line, Is.EqualTo(1));
         });
+    }
+
+    [Test]
+    public void ConversionToAnUnknownQuantityIsNotGenerated()
+    {
+        var compilation = GenerateAliases(
+            CreateCompilation("internal static class C { }"),
+            "length | Metre | float | length=1\n" +
+            "convert | nope | Inch | float | 0.0254 | 0\n" +
+            "convert | length | Foot | float | 0.3048 | 0",
+            out _);
+
+        var source = GeneratedSource(compilation);
+        Assert.Multiple(() =>
+        {
+            Assert.That(source, Does.Not.Contain("\"nope\""));
+            Assert.That(source, Does.Not.Contain("Inch"));
+            Assert.That(source, Does.Contain("Foot"));
+        });
+    }
+
+    [Test]
+    public void ConversionToASkippedQuantityPointsAtTheSkippedLine()
+    {
+        Assert.That(
+            CatalogMessages("bad | Bad | float | length=1.5\nconvert | bad | Inch | float | 1 | 0"),
+            Is.EqualTo(new[]
+            {
+                "Invalid units catalog: Invalid dimension entry 'length=1.5'.",
+                "Invalid units catalog: Conversion 'Inch' references quantity 'bad', which is skipped because its line has an error."
+            }));
     }
 
     [Test]
@@ -9684,7 +9717,9 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.Multiple(() =>
         {
             Assert.That(diagnostics, Has.Length.EqualTo(2));
-            Assert.That(diagnostics[1].GetMessage(), Does.Contain("unknown quantity 'bad'"));
+            Assert.That(
+                diagnostics[1].GetMessage(),
+                Does.Contain("quantity 'bad', which is skipped because its line has an error"));
             Assert.That(
                 compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
                     .Select(diagnostic => diagnostic.GetMessage()),

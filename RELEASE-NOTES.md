@@ -173,6 +173,8 @@ Do not edit released sections by hand pretty please.
   `[property: Quantity("id")]` as well, and the fix adds both lists.
 - A `var` local keeps the element quantity of its initializer. `var xs = lengths; Second[] s = xs;` and
   `foreach (var x in xs) { Second t = x; }` compiled before and now report QNT002.
+- QNT000 for a conversion with an unknown quantity now reports the file and line of the `convert` line. The generator
+  no longer emits that conversion.
 
 ### Other
 

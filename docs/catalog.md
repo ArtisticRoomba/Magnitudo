@@ -371,10 +371,11 @@ loads. The analyzer reads the same catalog but stays silent, so each error appea
 | `convert \| a \| C \| float \| 1 \| 1e39` | `Conversion offset is outside the range of 'float'.` |
 | `convert \| a \| C \| global::System.Single \| 1` | `Expected 'convert \| quantity id \| unit name \| storage type \| scale \| offset'.` |
 | `convert \| nope \| C \| global::System.Single \| 1 \| 0` | `Conversion 'C' references unknown quantity 'nope'.` |
+| A `convert` line for a skipped quantity `bad` | `Conversion 'C' references quantity 'bad', which is skipped because its line has an error.` |
 | A second `convert` line for `C` | `Conversion unit 'C' is declared more than once.` |
 
-The unknown-reference errors of derived lines point at the offending line. The unknown-quantity error of a conversion has no file location. The parser finds it only after it reads the whole catalog. A catalog
-with only `convert` lines reports it for every conversion.
+The errors of derived lines and conversions point at the offending line. The generator skips a conversion that
+references an unknown quantity. A catalog with only `convert` lines reports it for every conversion.
 
 The parser does not check that a storage type exists. A typo such as `global::System.Singel` appears as an ordinary C#
 error in the generated file.
