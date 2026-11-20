@@ -666,7 +666,16 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (operation.ArgumentKind == ArgumentKind.ParamArray &&
                 operation.Value is IArrayCreationOperation { Initializer: { } initializer })
             {
-                AnalyzeParamsValues(context, operation.Parameter, initializer);
+                AnalyzeParamsValues(context, operation.Parameter, initializer.ElementValues);
+                return;
+            }
+
+            // A C# 13 `params ReadOnlySpan<Metre>` or `params List<Metre>` wraps the values in an implicit
+            // collection expression. Its children are the values.
+            if ((int)operation.ArgumentKind == ParamCollectionArgumentKind &&
+                (int)operation.Value.Kind == CollectionExpressionKind)
+            {
+                AnalyzeParamsValues(context, operation.Parameter, operation.Value.Children);
                 return;
             }
 
@@ -756,18 +765,22 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         ///     Checks each value of the expanded form of a <c>params</c> parameter against its element quantity.
         /// </summary>
         /// <remarks>
-        ///     An unknown value is QNT003, as for a scalar parameter. Passing a whole array uses the collection rule
-        ///     instead, because the compiler then builds no implicit array.
+        ///     An unknown value is QNT003, as for a scalar parameter. Passing a whole array or collection uses the
+        ///     collection rule instead, because the compiler then builds nothing implicit. The values come from the
+        ///     implicit array or the implicit collection expression of the call.
         /// </remarks>
         private void AnalyzeParamsValues(
-            OperationAnalysisContext context, IParameterSymbol parameter, IArrayInitializerOperation initializer)
+            OperationAnalysisContext context, IParameterSymbol parameter, IEnumerable<IOperation> values)
         {
             var declared = GetSymbolElementQuantity(parameter);
             if (!declared.IsKnown)
                 return;
 
-            foreach (var value in initializer.ElementValues)
+            foreach (var value in values)
             {
+                if ((int)value.Kind == SpreadKind)
+                    continue;
+
                 var actual = Infer(value);
                 if (!IsIncompatibleArgument(declared, actual))
                     continue;

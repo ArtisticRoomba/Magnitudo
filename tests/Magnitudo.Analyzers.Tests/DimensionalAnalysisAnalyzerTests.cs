@@ -8068,6 +8068,51 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ParamsCollectionArgumentsAreCheckedAgainstTheElementQuantity()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void Span(params ReadOnlySpan<Metre> values) { }
+                                  private static void Sequence(params IEnumerable<Metre> values) { }
+                                  private static void Many(params List<Metre> values) { }
+
+                                  internal static void Valid(Metre a, Metre b, Metre[] all)
+                                  {
+                                      Span(a, b);
+                                      Span();
+                                      Span(all);
+                                      Span(a, 1f);
+                                      Sequence(a, b);
+                                      Many(a, b);
+                                  }
+
+                                  internal static void Invalid(Metre a, Second t, float raw)
+                                  {
+                                      Span(a, t);
+                                      Span(raw);
+                                      Sequence(a, t);
+                                      Many(t, a);
+                                  }
+
+                                  internal static void Collections(Pascal[] pressures)
+                                  {
+                                      Span(pressures);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EquivalentTo(new[] { "QNT003 t", "QNT003 raw", "QNT003 t", "QNT003 t", "QNT003 pressures" }));
+    }
+
+    [Test]
     public async Task CollectionExpressionElementsAreCheckedAgainstTheTarget()
     {
         const string source = """

@@ -159,7 +159,8 @@ Do not edit released sections by hand pretty please.
   collection.
 - A `var` tuple local takes the element quantities of its initializer. `var t = (distance, time);` makes `t.Item1` and
   `var (a, b) = t;` a length and a time. `foreach (var (a, b) in pairs)` takes the element tuple of the collection.
-- The expanded form of a `params Metre[]` call checks each value as an argument. Passing a whole array keeps the
+- The expanded form of a `params` call checks each value as an argument. This covers `params Metre[]`,
+  `params ReadOnlySpan<Metre>`, `params IEnumerable<Metre>`, and `params List<Metre>`. Passing a whole array keeps the
   collection rule.
 - A `yield return` in an iterator that returns `IEnumerable<Metre>`, `IEnumerator<Metre>`, or `IAsyncEnumerable<Metre>`
   is checked with the `return` rules. `[return: ElementQuantity]` also sets the element quantity.

@@ -277,7 +277,8 @@ argument, and `f(time)` checks `time` against the alias written for the paramete
 
 A `params Metre[]` parameter checks each value of the expanded call. `Sum(a, time)` reports QNT003 for `time`, and
 `Sum(raw)` reports it too, as for a scalar parameter. Passing a whole array, as in `Sum(heights)`, uses the collection
-rule. A `yield return` follows the `return` rule against the element quantity of the iterator. The element quantity
+rule. The expanded form of a C# 13 `params` collection works the same way. That covers `params ReadOnlySpan<Metre>`,
+`params IEnumerable<Metre>`, and `params List<Metre>`. A `yield return` follows the `return` rule against the element quantity of the iterator. The element quantity
 comes from `IEnumerable<Metre>`, `IEnumerator<Metre>`, `IAsyncEnumerable<Metre>`, or `[return: ElementQuantity]`. An
 unknown value is a claim here, as in `return`, so `yield return raw;` passes.
 
