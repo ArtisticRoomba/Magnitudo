@@ -90,6 +90,12 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private sealed class QuantityAnalysis
     {
+        // `OperationKind.CollectionExpression`, `OperationKind.Spread`, and `ArgumentKind.ParamCollection` appeared in
+        // Roslyn 4.8 and 4.10. The numeric values let the analyzer read C# 12 and C# 13 code without referencing them.
+        internal const int CollectionExpressionKind = 127;
+        private const int SpreadKind = 128;
+        private const int ParamCollectionArgumentKind = 4;
+
         private const string QuantityAttributeName = "Magnitudo.QuantityAttribute";
         private const string ElementQuantityAttributeName = "Magnitudo.ElementQuantityAttribute";
         private readonly UnitCatalog _catalog;
