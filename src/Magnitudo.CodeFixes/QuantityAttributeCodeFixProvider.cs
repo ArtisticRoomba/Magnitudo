@@ -321,16 +321,23 @@ public sealed class QuantityAttributeCodeFixProvider : CodeFixProvider
             _ => default
         };
 
-        // A parameter keeps the attribute on its line. A member gets its own line at its own indentation.
+        // A parameter keeps the attribute on its line. A member that starts its line gets its own line at its own
+        // indentation. A member that shares a line with other code, as in `class C { float x; }`, keeps the attribute
+        // inline. With existing lists, the line break after the last list decides, because the first list starts
+        // its line even in `[Obsolete] public Pascal G;`.
+        var inline = declaration is ParameterSyntax ||
+                     (lists.Count > 0
+                         ? !EndsLine(lists[lists.Count - 1].GetLastToken())
+                         : !StartsOwnLine(firstToken));
         var indentation = leading.Reverse().TakeWhile(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia)).Take(1);
-        var separator = declaration is ParameterSyntax
+        var separator = inline
             ? SyntaxFactory.TriviaList(SyntaxFactory.Whitespace(" "))
             : SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(endOfLine));
 
         if (lists.Count > 0)
         {
             var added = additions.Select(
-                list => list.WithLeadingTrivia(declaration is ParameterSyntax ? default : SyntaxFactory.TriviaList(indentation))
+                list => list.WithLeadingTrivia(inline ? default : SyntaxFactory.TriviaList(indentation))
                     .WithTrailingTrivia(separator));
 
             return declaration switch
@@ -342,12 +349,12 @@ public sealed class QuantityAttributeCodeFixProvider : CodeFixProvider
 
         var fresh = additions.Select(
             (list, index) => (index == 0 ? list.WithLeadingTrivia(leading) : list.WithLeadingTrivia(
-                declaration is ParameterSyntax ? default : SyntaxFactory.TriviaList(indentation)))
+                inline ? default : SyntaxFactory.TriviaList(indentation)))
                 .WithTrailingTrivia(separator));
 
         var stripped = declaration.ReplaceToken(
             firstToken,
-            firstToken.WithLeadingTrivia(declaration is ParameterSyntax ? default : SyntaxFactory.TriviaList(indentation)));
+            firstToken.WithLeadingTrivia(inline ? default : SyntaxFactory.TriviaList(indentation)));
 
         var freshLists = SyntaxFactory.List(fresh);
         return stripped switch
@@ -355,6 +362,33 @@ public sealed class QuantityAttributeCodeFixProvider : CodeFixProvider
             ParameterSyntax parameter => parameter.WithAttributeLists(freshLists),
             _ => ((MemberDeclarationSyntax)stripped).WithAttributeLists(freshLists)
         };
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true" /> when a line break ends the trailing trivia of the token.
+    /// </summary>
+    private static bool EndsLine(SyntaxToken token)
+    {
+        return token.TrailingTrivia.LastOrDefault().IsKind(SyntaxKind.EndOfLineTrivia);
+    }
+
+    /// <summary>
+    ///     Returns <see langword="true" /> when only whitespace separates the token from the start of its line.
+    /// </summary>
+    private static bool StartsOwnLine(SyntaxToken token)
+    {
+        foreach (var trivia in token.LeadingTrivia.Reverse())
+        {
+            if (trivia.IsKind(SyntaxKind.WhitespaceTrivia))
+                continue;
+
+            // End-of-line trivia, line comments, documentation comments, and directives all end with a line break.
+            return trivia.ToFullString().EndsWith("\n", StringComparison.Ordinal);
+        }
+
+        var previous = token.GetPreviousToken();
+        return previous.IsKind(SyntaxKind.None) ||
+               previous.TrailingTrivia.LastOrDefault().IsKind(SyntaxKind.EndOfLineTrivia);
     }
 
     private static bool HasMagnitudoUsing(SyntaxNode root)

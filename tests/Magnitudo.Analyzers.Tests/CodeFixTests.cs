@@ -772,6 +772,161 @@ public sealed class CodeFixTests
     }
 
     [Test]
+    public async Task MemberWithAnInlineAttributeGetsTheNewOneInline()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  [System.Obsolete] public static Pascal G;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "    [System.Obsolete] public",
+                "    [System.Obsolete] [Quantity(\"pressure\")] public")));
+    }
+
+    [Test]
+    public async Task MemberWithSeveralInlineAttributesGetsTheNewOneAfterThem()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  [System.Obsolete] [System.CLSCompliant(true)] public static Pascal G;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "[System.CLSCompliant(true)] public",
+                "[System.CLSCompliant(true)] [Quantity(\"pressure\")] public")));
+    }
+
+    [Test]
+    public async Task MemberWithSeveralAttributeLinesGetsTheNewOneOnItsOwnLine()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  [System.Obsolete]
+                                  [System.CLSCompliant(true)]
+                                  public static Pascal G;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "[System.CLSCompliant(true)]\n",
+                "[System.CLSCompliant(true)]\n    [Quantity(\"pressure\")]\n")));
+    }
+
+    [Test]
+    public async Task AttributeLineWithATrailingCommentKeepsTheNewAttributeOnItsOwnLine()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  [System.Obsolete] // old
+                                  public static Pascal G;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "// old\n",
+                "// old\n    [Quantity(\"pressure\")]\n")));
+    }
+
+    [Test]
+    public async Task MemberBesideABraceWithAnAttributeKeepsTheNewOneInline()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public class C { [System.Obsolete] public Pascal G; }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(source.Replace(
+                "[System.Obsolete] public",
+                "[System.Obsolete] [Quantity(\"pressure\")] public")));
+    }
+
+    [Test]
+    public async Task FixAllKeepsEachExistingAttributeLayout()
+    {
+        const string source = """
+                              using Magnitudo;
+
+                              public static class C
+                              {
+                                  [System.Obsolete] public static Pascal A;
+
+                                  [System.Obsolete]
+                                  public static Pascal B;
+
+                                  [System.Obsolete]
+                                  [System.CLSCompliant(true)]
+                                  public static Pascal D;
+
+                                  [System.Obsolete] // old
+                                  public static Pascal E;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFixAll(QuantityAttribute, source, "QNT009");
+
+        Assert.That(
+            fixedSource,
+            Is.EqualTo(
+                """
+                using Magnitudo;
+
+                public static class C
+                {
+                    [System.Obsolete] [Quantity("pressure")] public static Pascal A;
+
+                    [System.Obsolete]
+                    [Quantity("pressure")]
+                    public static Pascal B;
+
+                    [System.Obsolete]
+                    [System.CLSCompliant(true)]
+                    [Quantity("pressure")]
+                    public static Pascal D;
+
+                    [System.Obsolete] // old
+                    [Quantity("pressure")]
+                    public static Pascal E;
+                }
+                """));
+    }
+
+    [Test]
     public async Task FixAllOnARecordFixesEveryParameter()
     {
         const string source = """
@@ -1243,6 +1398,31 @@ public sealed class CodeFixTests
         Assert.That(
             fixedSource,
             Does.Contain("/* start */ [Quantity(\"length\")] [property: Quantity(\"length\")] Metre StartPositionAlongTheRoad,"));
+    }
+
+    [Test]
+    public async Task MemberOnTheLineOfABraceGetsAnInlineAttribute()
+    {
+        const string source = "public class C { public Pascal P; }";
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(fixedSource, Is.EqualTo("public class C { [Magnitudo.Quantity(\"pressure\")] public Pascal P; }"));
+    }
+
+    [Test]
+    public async Task MemberAfterABlockCommentOnItsLineGetsAnInlineAttribute()
+    {
+        const string source = """
+                              public class C
+                              {
+                                  /* c */ public Pascal P;
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
+
+        Assert.That(fixedSource, Does.Contain("    /* c */ [Magnitudo.Quantity(\"pressure\")] public Pascal P;"));
     }
 
     [Test]
