@@ -45,7 +45,9 @@ reasons a mistake gets through.
 - Elements of a collection initializer, as in `new List<Metre> { length, time }`. Use a collection expression or an
   array initializer instead.
 - Lambdas whose delegate type does not name an alias. A lambda passed to `Func<T>` with a generic parameter, or
-  returned from a method, has no written alias to check against. A method group is not checked.
+  returned from a method, has no written alias to check against. `Apply<Metre>(() => time)` is not read either, because
+  the alias sits in the call and not in the signature.
+- A method group with a plain `float` return or parameter on either side. Both sides need a known quantity.
 - String concatenation. `"p=" + pressure + " T=" + temperature` is not a sum.
 
 ## Quantities from several interfaces

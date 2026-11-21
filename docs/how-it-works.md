@@ -273,7 +273,25 @@ type argument as written. `Func<Kelvin> f = () => pressure;` is QNT004. The writ
 property, an assignment target, or a parameter declared in source. A call such as `f()` has the quantity of that
 argument, and `f(time)` checks `time` against the alias written for the parameter, so a `Second` passed to
 `Func<Metre, Second>` is [QNT003](diagnostics.md#qnt003). An untyped lambda parameter takes the alias of the matching argument, so `m` in
-`Func<Metre, Second> f = m => ...` is a length. A method group is not checked.
+`Func<Metre, Second> f = m => ...` is a length.
+
+A lambda passed as an argument follows the parameter of the method in source. With `void Run(Func<Metre> f)`, the call
+`Run(() => time)` is QNT004 on `time`. A generic method such as `T Apply<T>(Func<T> f)` writes no alias, because the
+compiler infers `T` as `float`, so `Apply(() => time)` is silent. An alias written in the method signature still counts,
+as in `void Declared<T>(Func<T, Metre> f)`. A call that writes the argument, as in `Apply<Metre>(...)`, is not read.
+
+A method group is checked when it converts to a delegate with aliases, whether that is a declared delegate, `Func`, or
+`Action`. A return conflict is QNT004 and a parameter conflict is QNT003. Both go on the method group, because it has no
+returned expression. With `delegate Metre Measure();` and `Second GetTime()`, `Measure m = GetTime;` is QNT004. The
+delegate parameter is the argument and the method parameter is the requirement, so `Take t = F;` with `F(Second s)` and
+`delegate void Take(Metre m);` is QNT003. Both sides need a known quantity. A plain `float` method or delegate is silent.
+
+The messages name the method group. A return conflict reads "Method returns ..., but the delegate returns ...", and a
+parameter conflict reads "Delegate argument has quantity ..., but method parameter ... requires ...".
+
+A generic method group takes the alias from the type as written. `Func<Metre> f = Gen<Second>;` is QNT004 because the
+method group writes `Second` as the type argument. `Func<Metre> f = gs.Get;` reads `G<Second>` from the declaration of
+`gs`. An inferred argument writes no alias, so `list.Select(Id)` is silent.
 
 A `params Metre[]` parameter checks each value of the expanded call. `Sum(a, time)` reports QNT003 for `time`, and
 `Sum(raw)` reports it too, as for a scalar parameter. Passing a whole array, as in `Sum(heights)`, uses the collection

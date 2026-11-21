@@ -30,6 +30,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             Diagnostics.IncompatibleAssignment,
             Diagnostics.IncompatibleArgument,
             Diagnostics.IncompatibleReturn,
+            Diagnostics.IncompatibleMethodGroupArgument,
+            Diagnostics.IncompatibleMethodGroupReturn,
             Diagnostics.NonDimensionlessArgument,
             Diagnostics.UncheckedQuantity,
             Diagnostics.IncompatibleCast,
@@ -75,6 +77,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeDeclarationPattern, OperationKind.DeclarationPattern);
             startContext.RegisterOperationAction(analysis.AnalyzeYieldReturn, OperationKind.YieldReturn);
             startContext.RegisterOperationAction(analysis.AnalyzeArrayInitializer, OperationKind.ArrayInitializer);
+            startContext.RegisterOperationAction(analysis.AnalyzeDelegateCreation, OperationKind.DelegateCreation);
 
             // Collection expressions need Roslyn 4.8. The analyzer compiles against an older Roslyn, so it
             // registers the numeric kind only when the loaded compiler defines it.
@@ -1151,6 +1154,131 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 : new object?[] { actualText, position.ParameterName, Text(expected), difference };
 
             context.ReportDiagnostic(Diagnostic.Create(position.Descriptor, location, arguments));
+        }
+
+        /// <summary>
+        ///     Reports a method group whose return or parameter quantities conflict with the delegate it converts to,
+        ///     such as <c>Measure m = GetTime;</c> for <c>delegate Metre Measure();</c>.
+        /// </summary>
+        /// <remarks>
+        ///     The delegate side comes from a source delegate declaration or from the aliases that a generic delegate
+        ///     type writes, as for a lambda. A return conflict is QNT004 and a parameter conflict is QNT003, both on the
+        ///     method group. A lambda reports QNT004 on its returned expression, and a method group has no such
+        ///     expression. The delegate return is the value that the method returns, and the delegate parameter is
+        ///     the argument that the method receives. Both sides must have a known quantity, because a plain
+        ///     <c>float</c> on either side is not a claim.
+        /// </remarks>
+        internal void AnalyzeDelegateCreation(OperationAnalysisContext context)
+        {
+            var creation = (IDelegateCreationOperation)context.Operation;
+            if (creation.Target is not IMethodReferenceOperation reference ||
+                creation.Type is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } delegateType)
+                return;
+
+            var method = reference.Method;
+            var written = GetDelegateTargetType(creation);
+            var location = reference.Syntax.GetLocation();
+
+            var expectedReturn = GetMethodReturnQuantity(invoke);
+            if (!expectedReturn.IsKnown)
+                expectedReturn = GetDelegateReturnQuantity(written, delegateType);
+
+            var actualReturn = GetMethodReturnQuantity(method);
+            if (!actualReturn.IsKnown && method.OriginalDefinition.ReturnType is ITypeParameterSymbol returnParameter)
+                actualReturn = GetMethodGroupTypeArgumentQuantity(reference, returnParameter);
+
+            if (AreIncompatible(expectedReturn, actualReturn))
+            {
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        Diagnostics.IncompatibleMethodGroupReturn,
+                        location,
+                        Text(actualReturn),
+                        Text(expectedReturn),
+                        Difference(expectedReturn, actualReturn, ValueFactor)));
+            }
+
+            if (method.Parameters.Length != invoke.Parameters.Length)
+                return;
+
+            for (var i = 0; i < method.Parameters.Length; i++)
+            {
+                var parameter = method.Parameters[i];
+                if (parameter.RefKind != RefKind.None || invoke.Parameters[i].RefKind != RefKind.None)
+                    continue;
+
+                var expected = GetSymbolQuantity(parameter);
+                if (!expected.IsKnown &&
+                    method.OriginalDefinition.Parameters[i].Type is ITypeParameterSymbol parameterType)
+                    expected = GetMethodGroupTypeArgumentQuantity(reference, parameterType);
+
+                if (!expected.IsKnown)
+                    continue;
+
+                var supplied = GetSymbolQuantity(invoke.Parameters[i]);
+                if (!supplied.IsKnown &&
+                    invoke.OriginalDefinition.Parameters[i].Type is ITypeParameterSymbol typeParameter)
+                    supplied = GetDelegateTypeArgumentQuantity(written, delegateType, typeParameter);
+
+                if (!AreIncompatible(expected, supplied))
+                    continue;
+
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        Diagnostics.IncompatibleMethodGroupArgument,
+                        location,
+                        Text(supplied),
+                        parameter.Name,
+                        Text(expected),
+                        Difference(expected, supplied, ValueFactor)));
+            }
+        }
+
+        /// <summary>
+        ///     Reads the alias that was written for a type parameter of the method behind a method group.
+        /// </summary>
+        /// <param name="reference">The method group, such as <c>Gen&lt;Second&gt;</c> or <c>gs.Get</c>.</param>
+        /// <param name="typeParameter">A type parameter in the signature of the method.</param>
+        /// <remarks>
+        ///     Symbols erase the alias, so the quantity comes from syntax. A parameter of the method reads the explicit
+        ///     type argument list of the method group. A parameter of the containing type reads the declared type of
+        ///     the receiver, or the type that a static call writes. An inferred argument writes no alias, so the
+        ///     result is unknown.
+        /// </remarks>
+        private QuantityValue GetMethodGroupTypeArgumentQuantity(
+            IMethodReferenceOperation reference, ITypeParameterSymbol typeParameter)
+        {
+            if (typeParameter.TypeParameterKind == TypeParameterKind.Method)
+            {
+                var name = reference.Syntax switch
+                {
+                    GenericNameSyntax generic => generic,
+                    MemberAccessExpressionSyntax { Name: GenericNameSyntax generic } => generic,
+                    _ => null
+                };
+
+                return name is not null &&
+                       name.TypeArgumentList.Arguments.Count == reference.Method.OriginalDefinition.TypeParameters.Length &&
+                       typeParameter.Ordinal < name.TypeArgumentList.Arguments.Count
+                    ? GetTypeSyntaxQuantity(name.TypeArgumentList.Arguments[typeParameter.Ordinal])
+                    : QuantityValue.Unknown;
+            }
+
+            if (reference.Method.ContainingType is not { } owner)
+                return QuantityValue.Unknown;
+
+            TypeSyntax? written = null;
+            if (reference.Instance is { } instance)
+            {
+                if (GetReferencedSymbol(instance) is { } symbol)
+                    written = GetSymbolTypeSyntax(symbol);
+            }
+            else if (reference.Syntax is MemberAccessExpressionSyntax { Expression: TypeSyntax type })
+            {
+                written = type;
+            }
+
+            return GetDelegateTypeArgumentQuantity(written, owner, typeParameter);
         }
 
         internal void AnalyzeReturn(OperationAnalysisContext context)
@@ -3389,11 +3517,23 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         /// </returns>
         private TypeSyntax? GetLambdaTargetType(IAnonymousFunctionOperation lambda)
         {
-            IOperation? current = lambda.Parent;
-            if (current is not IDelegateCreationOperation creation)
-                return null;
+            return lambda.Parent is IDelegateCreationOperation creation ? GetDelegateTargetType(creation) : null;
+        }
 
-            current = creation.Parent;
+        /// <summary>
+        ///     Finds the written delegate type that a lambda or method group converts to.
+        /// </summary>
+        /// <returns>
+        ///     The type of <c>new Func&lt;Metre&gt;(Method)</c>, or the type syntax of the variable, field, property, or
+        ///     parameter that receives the delegate. It is <see langword="null" /> for any other target, such as a
+        ///     return value or a <c>var</c> declaration.
+        /// </returns>
+        private TypeSyntax? GetDelegateTargetType(IDelegateCreationOperation creation)
+        {
+            if (creation.Syntax is ObjectCreationExpressionSyntax { Type: { } written })
+                return written;
+
+            IOperation? current = creation.Parent;
             while (current is IParenthesizedOperation)
                 current = current.Parent;
 

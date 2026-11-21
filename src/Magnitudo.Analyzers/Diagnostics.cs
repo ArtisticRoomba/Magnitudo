@@ -54,6 +54,34 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         true);
 
+    /// <summary>
+    ///     QNT003 for a method group, where the delegate supplies the argument and the method receives it.
+    /// </summary>
+    /// <remarks>
+    ///     Shares the ID and title of <see cref="IncompatibleArgument" />. Only the message differs.
+    /// </remarks>
+    internal readonly static DiagnosticDescriptor IncompatibleMethodGroupArgument = new(
+        "QNT003",
+        "Incompatible argument quantity",
+        "Delegate argument has quantity {0}, but method parameter '{1}' requires {2}{3}",
+        Category,
+        DiagnosticSeverity.Error,
+        true);
+
+    /// <summary>
+    ///     QNT004 for a method group, which has no returned expression.
+    /// </summary>
+    /// <remarks>
+    ///     Shares the ID and title of <see cref="IncompatibleReturn" />. Only the message differs.
+    /// </remarks>
+    internal readonly static DiagnosticDescriptor IncompatibleMethodGroupReturn = new(
+        "QNT004",
+        "Incompatible return quantity",
+        "Method returns {0}, but the delegate returns {1}{2}",
+        Category,
+        DiagnosticSeverity.Error,
+        true);
+
     internal readonly static DiagnosticDescriptor InvalidConversionClass = new(
         "QNT005",
         "Invalid conversion class",

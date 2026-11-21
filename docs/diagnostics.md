@@ -195,7 +195,9 @@ A call through a generic delegate checks its arguments against the written type 
 
 The expanded form of a `params` array or `params` collection checks each value. That covers `params ReadOnlySpan<Metre>`,
 `params IEnumerable<Metre>`, and `params List<Metre>`. A collection expression argument such as `Take([time])` reports on
-the element.
+the element. A method group converted to a delegate reports here when a parameter of the method conflicts with the
+delegate parameter. With `delegate void Take(Metre m);` and `void F(Second s)`, `Take t = F;` is QNT003 on `F`.
+The message for a method group reads `Delegate argument has quantity {0}, but method parameter '{1}' requires {2}`.
 
 A collection argument compares element quantities. Passing a `Pascal[]` to a `Metre[]` or `ReadOnlySpan<Metre>`
 parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values'
@@ -227,10 +229,15 @@ The analyzer reports this on a `return` statement or an expression body. Propert
 property. Async methods are checked against the `T` of `Task<T>`. Local functions and lambdas with a declared return
 quantity are checked against themselves, not the enclosing method. A lambda converted to a delegate that you declare
 with an alias return, as in `delegate Metre Measure();`, is checked against that return. A lambda converted to a generic
-delegate is checked against the alias that the type argument writes, as in `Func<Kelvin> f = () => pressure;`. Conversion
+delegate is checked against the alias that the type argument writes, as in `Func<Kelvin> f = () => pressure;`. A lambda
+passed to a source method follows the parameter type, so `Run(() => time)` fails for `void Run(Func<Metre> f)`. Conversion
 operator bodies are checked like methods.
 
-A collection expression in a `return` reports on the element.
+A method group reports this when its return quantity conflicts with the delegate return. The report goes on the method
+group, because it has no returned expression. With `delegate Metre Measure();` and `Second GetTime()`, `Measure m = GetTime;`
+is QNT004. The message reads `Method returns {0}, but the delegate returns {1}`. A generic method group such as
+`Func<Metre> f = Gen<Second>;` or `gs.Get` for a `G<Second> gs` is checked from the aliases written in the source. A
+collection expression in a `return` reports on the element.
 
 Newton's second law gives $[F] = M\,L\,T^{-2}$. Dropping one factor of time:
 

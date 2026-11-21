@@ -79,6 +79,10 @@ Do not edit released sections by hand pretty please.
   as `Outer<Second>.D<Metre>`, reads the arguments of both type names.
 - A cast to a vector of an alias is now a quantity claim. `(Vector<Kelvin>)pressures` compiled before when
   `pressures` is a `Vector<Pascal>` and now reports QNT008.
+- A method group converted to a delegate with aliases is now checked. `Measure m = GetTime;` reports QNT004 when
+  `GetTime` returns `Second`. A conflict between a delegate parameter and a method parameter reports QNT003. Aliases
+  written as generic arguments count too, so `Func<Metre> f = Gen<Second>;` and `gs.Get` for a `G<Second> gs` report
+  QNT004. An inferred type argument is not checked.
 - The elements of collection expressions and array initializers are now checked. `Metre[] a = [length, time];` and
   `new Metre[] { length, time }` compiled before and now report QNT002. An argument reports QNT003, and a `return`
   reports QNT004. An element aimed at a plain `float` follows the scalar rule, so `float[] g = [length];` reports

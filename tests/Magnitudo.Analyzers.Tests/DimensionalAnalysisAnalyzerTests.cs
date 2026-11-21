@@ -8347,6 +8347,148 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task MethodGroupThroughGenericArgumentsIsCheckedFromWrittenAliases()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+                              using System.Linq;
+
+                              internal sealed class G<T>
+                              {
+                                  public T Get() => default!;
+                                  public void Put(T value) { }
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static T Gen<T>() => default!;
+                                  private static T Id<T>(T x) => x;
+                                  private static Metre IdMetre(Metre m) => m;
+                                  private static void Ap3(Func<Metre, Second> f) { }
+                                  private static void Ap4(Func<Metre, Metre> f) { }
+
+                                  internal static void Valid(G<Metre> gm, List<float> list)
+                                  {
+                                      Func<Metre> a = gm.Get;
+                                      Func<Metre> b = Gen<Metre>;
+                                      Func<Metre, Metre> c = Id<Metre>;
+                                      Action<Metre> d = Console.WriteLine;
+                                      Func<float, float> e = MathF.Sqrt;
+                                      var s = list.Select(Id);
+                                      Ap4(IdMetre);
+                                      Func<float> f = Gen<float>;
+                                      Func<Metre> g = Gen<Metre>;
+                                  }
+
+                                  internal static void Invalid(G<Second> gs)
+                                  {
+                                      Func<Metre> a = gs.Get;
+                                      Func<Metre> b = Gen<Second>;
+                                      Func<Metre, Metre> c = Id<Second>;
+                                      Ap3(IdMetre);
+                                      Action<Metre> d = gs.Put;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT004 gs.Get", "QNT004 Gen<Second>", "QNT004 Id<Second>", "QNT003 Id<Second>",
+                    "QNT004 IdMetre", "QNT003 gs.Put"
+                }));
+    }
+
+    [Test]
+    public async Task MethodGroupMessagesNameTheMethodAndTheDelegate()
+    {
+        const string source = """
+                              internal delegate Metre Measure();
+                              internal delegate void Take(Metre m);
+
+                              internal static class Physics
+                              {
+                                  private static Second GetTime() => 0f;
+                                  private static void UseTime(Second s) { }
+
+                                  internal static void Invalid()
+                                  {
+                                      Measure a = GetTime;
+                                      Take b = UseTime;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => item.GetMessage()),
+            Is.EqualTo(
+                new[]
+                {
+                    "Method returns 'time' (Second), but the delegate returns 'length' (Metre)",
+                    "Delegate argument has quantity 'length' (Metre), but method parameter 's' requires 'time' (Second)"
+                }));
+    }
+
+    [Test]
+    public async Task MethodGroupIsCheckedAgainstTheDelegateSignature()
+    {
+        const string source = """
+                              using System;
+
+                              internal delegate Metre Measure();
+                              internal delegate void Take(Metre m);
+
+                              internal static class Physics
+                              {
+                                  private static Second GetTime() => 0f;
+                                  private static Metre GetLength() => 0f;
+                                  private static float GetRaw() => 0f;
+                                  private static void UseTime(Second s) { }
+                                  private static void UseLength(Metre m) { }
+                                  private static void UseRaw(float f) { }
+                                  private static void Run(Func<Metre> f) { }
+                                  private static void Receive(Take t) { }
+
+                                  internal static void Valid()
+                                  {
+                                      Measure a = GetLength;
+                                      Measure b = GetRaw;
+                                      Func<float> c = GetTime;
+                                      Run(GetLength);
+                                      Take d = UseLength;
+                                      Take e = UseRaw;
+                                      Action<float> f = UseTime;
+                                      Receive(UseLength);
+                                  }
+
+                                  internal static void Invalid()
+                                  {
+                                      Measure a = GetTime;
+                                      Func<Metre> b = new Func<Metre>(GetTime);
+                                      Run(GetTime);
+                                      Take c = UseTime;
+                                      Action<Metre> d = UseTime;
+                                      Receive(UseTime);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[] { "QNT004 GetTime", "QNT004 GetTime", "QNT004 GetTime", "QNT003 UseTime", "QNT003 UseTime", "QNT003 UseTime" }));
+    }
+
+    [Test]
     public async Task CustomCollectionTakesItsElementFromTheEnumerableInterface()
     {
         const string source = """
