@@ -37,8 +37,6 @@ reasons a mistake gets through.
 
 ## Constructs without a quantity
 
-- A tuple element with a plain type, as in `(float, Metre) t = (pressure, length);`. Only an element that names an
-  alias is checked.
 - Whole collections with a plain `float[]` on one side. `Metre[] xs = raw;`, `float[] xs = lengths;`, and
   `Plain(pascals)` pass, because only a known element quantity on both sides is compared. An element follows the scalar
   rule, so `float[] xs = [length];` is QNT002.

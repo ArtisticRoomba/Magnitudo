@@ -323,8 +323,13 @@ type, so its fields take the quantities of its initializer. `var t = (distance, 
 A tuple literal that is assigned, used as an initializer, passed as an argument, or returned is checked per element.
 The report goes on the element: QNT002 for an assignment, QNT003 for an argument, and QNT004 for a `return`.
 A tuple that is a variable, a field, or a call result is compared with the target position by position. The report
-goes on the whole value, once for each mismatched position. A position is checked only when the target names an alias
-and the value has a known quantity there.
+goes on the whole value, once for each mismatched position. A position is checked only when the value has a known
+quantity there.
+
+A plain numeric element follows the scalar rule. `(Metre, float) t = (distance, time);` is QNT002 on `time`, for the
+same reason that `float x = time;` is, because the element drops the unit. A plain element is also QNT002 or QNT004 in
+an assignment, an initializer, or a `return`. It is silent as an argument, because a `float` parameter accepts any
+quantity. A dimensionless value, a literal, an unknown value, and an element of a non-numeric type such as `object` pass.
 
 ```csharp
 static (Metre Distance, Second Time) Pair(Metre d, Second t) => (t, d);   // QNT004 twice

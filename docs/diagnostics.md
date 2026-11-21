@@ -170,6 +170,9 @@ Metre[] heights = [length, time];
 // error QNT002: Cannot assign 'time' (Second) to 'length' (Metre)
 ```
 
+A plain element of a tuple type follows the scalar rule. `(Metre, float) t = (length, time);` is QNT002 on `time`,
+like `float raw = time;`.
+
 ## QNT003
 
 `Argument has quantity {0}, but parameter '{1}' requires {2}`

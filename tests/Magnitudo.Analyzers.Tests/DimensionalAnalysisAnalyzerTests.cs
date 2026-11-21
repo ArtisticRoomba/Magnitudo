@@ -3661,21 +3661,29 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task PlainTupleElementStaysUnchecked()
+    public async Task PlainTupleElementDropsTheUnitLikeAScalar()
     {
         const string source = """
                               internal static class Physics
                               {
-                                  internal static void Run(Pascal pressure, Metre length)
+                                  private static void Plain((float, float) value) { }
+
+                                  internal static void Run(Pascal pressure, Metre length, float raw)
                                   {
                                       (float, Metre) t = (pressure, length);
+                                      (Metre, float) ok = (length, raw);
+                                      (Metre, float) ratio = (length, length / length);
+                                      (Metre, object) boxed = (length, length);
+                                      Plain((pressure, length));
                                   }
                               }
                               """;
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.Empty);
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 pressure" }));
     }
 
     [Test]
@@ -6849,7 +6857,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                   {
                                       (Metre, Second) local = (d, t);
                                       field = (d, 3f);
-                                      (float, float) plain = (d, t);
+                                      (float, float) plain = (1f, 2f);
                                       return (d, t);
                                   }
 
@@ -8212,6 +8220,44 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT002 t", "QNT002 t", "QNT004 t" }));
+    }
+
+    [Test]
+    public async Task PlainTupleElementFollowsTheScalarRule()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void Take((Metre, float) value) { }
+
+                                  private static (Metre, float) Wrong(Metre d, Second t) => (d, t);
+                                  private static (Metre, float) Right(Metre d, float raw) => (d, raw);
+
+                                  internal static void Valid(Metre d, Second t, float raw)
+                                  {
+                                      (Metre, float) a = (d, raw);
+                                      (Metre, float) b = (d, 1f);
+                                      (Metre, float) c = (d, d / d);
+                                      Take((d, t));
+                                      float scalarArgument = raw;
+                                  }
+
+                                  internal static void Invalid(Metre d, Second t)
+                                  {
+                                      (Metre Distance, float Raw) a = (d, t);
+                                      (Metre, Second) pair = (d, t);
+                                      (Metre, float) b = pair;
+                                      (Metre, float) c;
+                                      c = (d, d);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT004 t", "QNT002 t", "QNT002 pair", "QNT002 d" }));
     }
 
     [Test]

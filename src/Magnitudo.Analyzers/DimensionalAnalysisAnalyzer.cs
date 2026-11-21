@@ -2553,8 +2553,8 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         ///     scalar check.
         /// </returns>
         /// <remarks>
-        ///     Only an element that names an alias is checked. A plain <c>float</c> element is not a claim here.
-        ///     A literal reports on the element. A variable or a call has no syntax for one element, so it reports
+        ///     An element that names an alias is checked against the value. A plain numeric element follows the scalar
+        ///     rule, see <see cref="IsIncompatibleTupleElement" />. A literal reports on the element. A variable or a call has no syntax for one element, so it reports
         ///     once per mismatched position on the whole value. The reports have no code fix, because the fix would
         ///     have to retype one tuple element.
         /// </remarks>
@@ -2586,7 +2586,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
                 var expected = GetTypeSyntaxQuantity(elementType);
                 var actual = Infer(element);
-                if (!expected.IsKnown || !IsIncompatibleAssignment(expected, actual))
+                if (!IsIncompatibleTupleElement(expected, actual, elementType, descriptor))
                     continue;
 
                 ReportTupleElement(context, descriptor, parameterName, element.Syntax.GetLocation(), expected, actual);
@@ -2626,12 +2626,44 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 {
                     var target = GetTypeSyntaxQuantity(expectedType);
                     var actual = InferTupleElement(value, path);
-                    if (target.IsKnown && actual.IsKnown && IsIncompatibleAssignment(target, actual))
+                    if (IsIncompatibleTupleElement(target, actual, expectedType, descriptor))
                         ReportTupleElement(context, descriptor, parameterName, value.Syntax.GetLocation(), target, actual);
                 }
 
                 path.RemoveAt(path.Count - 1);
             }
+        }
+
+        /// <summary>
+        ///     Decides whether a value conflicts with one element of a target tuple type.
+        /// </summary>
+        /// <param name="expected">The quantity of the alias that the element names, or unknown.</param>
+        /// <param name="actual">The quantity of the value at that position.</param>
+        /// <param name="elementType">The element type as written.</param>
+        /// <param name="descriptor">QNT002, QNT003, or QNT004, which tells the position.</param>
+        /// <remarks>
+        ///     A plain numeric element follows the scalar rule. <c>(Metre, float) t = (d, time);</c> is QNT002 for
+        ///     the same reason that <c>float x = time;</c> is, because the element drops the unit. An argument
+        ///     position is silent, because a plain <c>float</c> parameter accepts any quantity.
+        /// </remarks>
+        private bool IsIncompatibleTupleElement(
+            QuantityValue expected, QuantityValue actual, TypeSyntax? elementType, DiagnosticDescriptor descriptor)
+        {
+            if (expected.IsKnown)
+                return IsIncompatibleAssignment(expected, actual);
+
+            return descriptor != Diagnostics.IncompatibleArgument &&
+                   IsIncompatibleAssignment(expected, actual) &&
+                   IsNumericTypeSyntax(elementType);
+        }
+
+        private bool IsNumericTypeSyntax(TypeSyntax? type)
+        {
+            if (type is null || !_compilation.ContainsSyntaxTree(type.SyntaxTree))
+                return false;
+
+            var semanticModel = _semanticModels.GetOrAdd(type.SyntaxTree, tree => _compilation.GetSemanticModel(tree));
+            return IsNumeric(semanticModel.GetTypeInfo(type).Type);
         }
 
         private void ReportTupleElement(
