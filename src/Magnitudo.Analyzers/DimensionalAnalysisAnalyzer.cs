@@ -20,7 +20,7 @@ namespace Magnitudo.Analyzers;
 ///     from symbols.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
+public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
@@ -102,7 +102,7 @@ public sealed class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
     /// <summary>
     ///     Holds the per-compilation catalog and the inference rules for all registered operation actions.
     /// </summary>
-    private sealed class QuantityAnalysis
+    internal sealed partial class QuantityAnalysis
     {
         // `OperationKind.CollectionExpression`, `OperationKind.Spread`, and `ArgumentKind.ParamCollection` appeared in
         // Roslyn 4.8 and 4.10. The numeric values let the analyzer read C# 12 and C# 13 code without referencing them.

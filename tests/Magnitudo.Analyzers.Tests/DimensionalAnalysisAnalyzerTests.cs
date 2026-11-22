@@ -8617,6 +8617,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
             output.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
             Is.Empty);
 
+        InferenceSnapshot.Record(output, catalog);
         var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(new DimensionalAnalysisAnalyzer());
         return await output
             .WithAnalyzers(analyzers, new AnalyzerOptions(ImmutableArray.Create<AdditionalText>(additionalText)))
@@ -8653,6 +8654,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                     ImmutableDictionary<string, ReportDiagnostic>.Empty.Add("QNT007", ReportDiagnostic.Warn)));
         }
 
+        InferenceSnapshot.Record(compilation, catalog);
         var options = new AnalyzerOptions(ImmutableArray.Create<AdditionalText>(additionalText));
         var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(new DimensionalAnalysisAnalyzer());
         return await compilation.WithAnalyzers(analyzers, options).GetAnalyzerDiagnosticsAsync();

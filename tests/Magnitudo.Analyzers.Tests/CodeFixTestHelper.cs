@@ -205,6 +205,7 @@ internal static class CodeFixTestHelper
             project = project.AddDocument(Path.GetFileName(tree.FilePath), tree.GetText()).Project;
 
         var compilation = (await project.GetCompilationAsync())!;
+        InferenceSnapshot.Record(compilation, Catalog);
         var options = new AnalyzerOptions(ImmutableArray.Create<AdditionalText>(additionalText));
         var diagnostics = await compilation
             .WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new DimensionalAnalysisAnalyzer()), options)

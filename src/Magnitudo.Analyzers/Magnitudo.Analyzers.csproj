@@ -30,6 +30,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="Magnitudo.Analyzers.Tests"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <!-- The code fixes live in their own assembly, because an analyzer assembly must not reference Workspaces (RS1038). -->
         <ProjectReference Include="..\Magnitudo.CodeFixes\Magnitudo.CodeFixes.csproj" ReferenceOutputAssembly="false"/>
     </ItemGroup>
