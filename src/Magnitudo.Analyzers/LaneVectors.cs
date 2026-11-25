@@ -137,14 +137,10 @@ internal readonly struct VectorMethodRule
 /// </remarks>
 internal static class LaneVectors
 {
-    private static readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal)
-    {
-        "System.Numerics.Vector",
-        "System.Runtime.Intrinsics.Vector64",
-        "System.Runtime.Intrinsics.Vector128",
-        "System.Runtime.Intrinsics.Vector256",
-        "System.Runtime.Intrinsics.Vector512"
-    };
+    private static readonly string[] NumericsNamespace = { "System", "Numerics" };
+    private static readonly string[] IntrinsicsNamespace = { "System", "Runtime", "Intrinsics" };
+    private static readonly string[] InteropServicesNamespace = { "System", "Runtime", "InteropServices" };
+    private static readonly string[] CompilerServicesNamespace = { "System", "Runtime", "CompilerServices" };
 
     private static readonly Dictionary<string, VectorMethodRule> Rules = CreateRules();
 
@@ -163,13 +159,14 @@ internal static class LaneVectors
         if (type is not INamedTypeSymbol { TypeArguments.Length: 1 } named)
             return false;
 
+        // Every operator and call passes through here. The check compares names, and the metadata name goes first
+        // so that most types leave before the namespace walk.
         var definition = named.OriginalDefinition;
-        string ns = definition.ContainingNamespace.ToDisplayString();
-        bool isVector = ns switch
+        bool isVector = definition.MetadataName switch
         {
-            "System.Numerics" => definition.MetadataName == "Vector`1",
-            "System.Runtime.Intrinsics" => definition.MetadataName is
-                "Vector64`1" or "Vector128`1" or "Vector256`1" or "Vector512`1",
+            "Vector`1" => IsInNamespace(definition.ContainingNamespace, NumericsNamespace),
+            "Vector64`1" or "Vector128`1" or "Vector256`1" or "Vector512`1" =>
+                IsInNamespace(definition.ContainingNamespace, IntrinsicsNamespace),
             _ => false
         };
 
@@ -186,8 +183,43 @@ internal static class LaneVectors
     internal static bool IsVectorMethod(IMethodSymbol method)
     {
         var type = method.ContainingType;
-        return type is not null &&
-               (HelperTypes.Contains(type.OriginalDefinition.ToDisplayString()) || IsLaneVector(type));
+        return type is not null && (IsVectorHelper(type.OriginalDefinition) || IsLaneVector(type));
+    }
+
+    // The non-generic static classes `Vector`, `Vector64`, `Vector128`, `Vector256`, and `Vector512`.
+    private static bool IsVectorHelper(INamedTypeSymbol definition)
+    {
+        if (definition.ContainingType is not null)
+            return false;
+
+        return definition.MetadataName switch
+        {
+            "Vector" => IsInNamespace(definition.ContainingNamespace, NumericsNamespace),
+            "Vector64" or "Vector128" or "Vector256" or "Vector512" =>
+                IsInNamespace(definition.ContainingNamespace, IntrinsicsNamespace),
+            _ => false
+        };
+    }
+
+    // Matches a namespace by its name chain, outermost name first, so no display string is built.
+    internal static bool IsInNamespace(INamespaceSymbol? ns, string[] path)
+    {
+        for (int i = path.Length - 1; i >= 0; i--)
+        {
+            if (ns is null || ns.Name != path[i])
+                return false;
+
+            ns = ns.ContainingNamespace;
+        }
+
+        return ns is { IsGlobalNamespace: true };
+    }
+
+    // A non-generic type that is not nested.
+    private static bool IsPlainType(INamedTypeSymbol? type, string name, string[] path)
+    {
+        return type is { ContainingType: null } && type.MetadataName == name &&
+               IsInNamespace(type.ContainingNamespace, path);
     }
 
     /// <summary>
@@ -227,6 +259,25 @@ internal static class LaneVectors
     }
 
     /// <summary>
+    ///     Returns <see langword="true" /> for <see cref="Span{T}" />, <see cref="ReadOnlySpan{T}" />,
+    ///     <see cref="Memory{T}" />, and <see cref="ReadOnlyMemory{T}" />.
+    /// </summary>
+    internal static bool IsSpanOrMemory(INamedTypeSymbol type)
+    {
+        return IsInSystem(type) && type.Name is "Span" or "ReadOnlySpan" or "Memory" or "ReadOnlyMemory";
+    }
+
+    private static bool IsSpan(INamedTypeSymbol type)
+    {
+        return IsInSystem(type) && type.Name is "Span" or "ReadOnlySpan";
+    }
+
+    private static bool IsInSystem(INamedTypeSymbol type)
+    {
+        return type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true };
+    }
+
+    /// <summary>
     ///     Returns <see langword="true" /> for an array, <see cref="Span{T}" />, or <see cref="ReadOnlySpan{T}" />,
     ///     and gives its element type.
     /// </summary>
@@ -237,8 +288,7 @@ internal static class LaneVectors
             case IArrayTypeSymbol array:
                 element = array.ElementType;
                 return true;
-            case INamedTypeSymbol { TypeArguments.Length: 1 } named when
-                named.OriginalDefinition.ToDisplayString() is "System.Span<T>" or "System.ReadOnlySpan<T>":
+            case INamedTypeSymbol { TypeArguments.Length: 1 } named when IsSpan(named):
                 element = named.TypeArguments[0];
                 return true;
             default:
@@ -257,11 +307,11 @@ internal static class LaneVectors
     /// </remarks>
     internal static bool IsElementReference(IMethodSymbol method)
     {
-        string type = method.ContainingType.ToDisplayString();
-        return type switch
+        var type = method.ContainingType;
+        return method.Name switch
         {
-            "System.Runtime.InteropServices.MemoryMarshal" => method.Name is "GetArrayDataReference" or "GetReference",
-            "System.Runtime.CompilerServices.Unsafe" => method.Name == "Add",
+            "GetArrayDataReference" or "GetReference" => IsPlainType(type, "MemoryMarshal", InteropServicesNamespace),
+            "Add" => IsPlainType(type, "Unsafe", CompilerServicesNamespace),
             _ => false
         };
     }
@@ -273,7 +323,7 @@ internal static class LaneVectors
     internal static bool IsLaneCast(IMethodSymbol method)
     {
         if (method.Name != "Cast" ||
-            method.ContainingType.ToDisplayString() != "System.Runtime.InteropServices.MemoryMarshal" ||
+            !IsPlainType(method.ContainingType, "MemoryMarshal", InteropServicesNamespace) ||
             method.TypeArguments.Length != 2)
             return false;
 

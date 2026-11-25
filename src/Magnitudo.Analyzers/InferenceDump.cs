@@ -21,7 +21,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// </returns>
         internal IEnumerable<string> DumpInference(SyntaxTree tree, CancellationToken token)
         {
-            var model = _semanticModels.GetOrAdd(tree, t => _compilation.GetSemanticModel(t));
+            var model = GetSemanticModel(tree.GetRoot(token));
             var seen = new HashSet<IOperation>();
             var rows = new List<(int Start, string Kind, string Line)>();
 

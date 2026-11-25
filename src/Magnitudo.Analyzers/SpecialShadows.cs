@@ -1,0 +1,57 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace Magnitudo.Analyzers;
+
+public sealed partial class DimensionalAnalysisAnalyzer
+{
+    internal sealed partial class QuantityAnalysis
+    {
+        // `System.Range` marks a slice. `System.Index` marks one element.
+        private static bool IsRangeOperand(IOperation operation)
+        {
+            return operation.Type is
+            {
+                Name: "Range",
+                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+            };
+        }
+
+        // The operation of an implicit indexer reference or an inline array access has no interface in Roslyn 4.0.
+        // Its children are the instance and the index.
+        private static IOperation? GetFirstChild(IOperation operation)
+        {
+            foreach (var child in operation.Children)
+                return child;
+
+            return null;
+        }
+
+        private static IOperation? GetLastChild(IOperation operation)
+        {
+            IOperation? last = null;
+            foreach (var child in operation.Children)
+                last = child;
+
+            return last;
+        }
+
+        /// <summary>
+        ///     Returns the single instance field of the <c>[InlineArray]</c> struct that an access indexes.
+        /// </summary>
+        private static IFieldSymbol? GetInlineArrayField(IOperation access)
+        {
+            if (GetFirstChild(access)?.Type is not INamedTypeSymbol type)
+                return null;
+
+            foreach (var member in type.GetMembers())
+            {
+                if (member is IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } field)
+                    return field;
+            }
+
+            return null;
+        }
+    }
+}

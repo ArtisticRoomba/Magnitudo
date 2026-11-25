@@ -18,9 +18,10 @@ add `tick` or `currency` without changing Magnitudo.
 
 The analyzer compares exponent vectors, never names. `Kelvin` and `Kelvin64` match because both are `temperature=1`.
 Torque and energy also match unless the catalog gives them different kinds. A kind or the `affine` option refines
-compatibility without changing the dimension math. See [Kinds and absolute quantities](catalog.md#kinds-and-absolute-quantities).
-Two known quantities are compatible when their dimensions are equal and their kinds do not conflict. A product or a quotient
-drops the kind, except with a literal or a dimensionless factor.
+compatibility without changing the dimension math. See
+[Kinds and absolute quantities](catalog.md#kinds-and-absolute-quantities). Two known quantities are compatible when
+their dimensions are equal and their kinds do not conflict. A product or a quotient drops the kind, except with a
+literal or a dimensionless factor.
 
 ## Why aliases erase to primitives
 
@@ -69,8 +70,9 @@ static Kelvin Mean(Kelvin a, Kelvin b) => (a + b) / 2f;
 A `var` local takes the quantity of its initializer, so `var x = pressure;` is a pressure. The first initializer fixes
 the quantity, and later writes are checked against it like writes to a `Pascal` local. `x = time;` is
 [QNT002](diagnostics.md#qnt002) and `x *= 2f;` is fine. An initializer that is a literal or unknown leaves the local
-unknown, so `var y = 2f;` is not a claim. `out var p` takes the quantity of the `out` parameter. [Loops, tuples, and
-patterns](#loops-tuples-and-patterns) covers the other places that declare a variable.
+unknown, so `var y = 2f;` is not a claim. A trailing `!`, as in `var x = pressure!;`, changes nothing. `out var p` takes
+the quantity of the `out` parameter. [Loops, tuples, and patterns](#loops-tuples-and-patterns) covers the other places
+that declare a variable.
 
 A `var` collection keeps the element quantity of its initializer. After `var xs = lengths;`, the array `xs` holds
 lengths, `xs[0]` is a length, and `Second[] s = xs;` is [QNT002](diagnostics.md#qnt002). The same holds for
@@ -92,8 +94,8 @@ A member that declares a different quantity than its base member gets [QNT010](d
 
 A delegate declaration works like a method signature. After `delegate Metre Scale(Second t);`, the call `scale(t)` or
 `scale.Invoke(t)` is a length, and `scale(distance)` is [QNT003](diagnostics.md#qnt003). `[return: Quantity("length")]`
-on the delegate does the same. A generic delegate such as `Func<Metre>` erases its alias in the symbol model. The analyzer
-reads the alias from the type as written, as [What each position accepts](#what-each-position-accepts) explains for lambdas.
+on the delegate does the same. A generic delegate such as `Func<Metre>` erases its alias in the symbol model, so the
+analyzer reads the alias from the type as written.
 
 A user-defined conversion has the quantity of the operator's return type. After
 `public static implicit operator Metre(Span s) => s.Value;`, both `Metre m = span;` and `(Metre)span` are lengths.
@@ -123,24 +125,6 @@ The type argument comes from the `IEnumerable<T>` that the type implements. In
 fixed type, as in `class Table<TKey, TValue> : IEnumerable<Row>`, writes no alias, so its elements have no quantity.
 A type that is not enumerable, such as `Span<T>` or `Task<T>`, uses its last argument.
 
-A whole collection is checked by its element quantity. `Metre[] xs = pascals;`, a `Pascal[]` passed to a `Metre[]` or
-`ReadOnlySpan<Metre>` parameter, and a `return` of the wrong array are errors. This covers arrays, `Span<T>`,
-`Memory<T>`, and types that implement `IEnumerable<T>`. The analyzer reports only when both sides have a known element
-quantity, so a plain `float[]` is silent. A `Vector<Pascal>[]` has the element quantity of its lanes.
-
-A collection expression or an array initializer checks each element against the target, with the position of the
-target choosing the diagnostic. `Metre[] a = [length, time];` is [QNT002](diagnostics.md#qnt002), `Take([time])` is
-[QNT003](diagnostics.md#qnt003), and `return [time];` is [QNT004](diagnostics.md#qnt004). A spread element compares the
-element quantity of its source, so `[..seconds, length]` reports the spread. An unknown element is a claim, as in an
-assignment. The same holds for `new Metre[] { length, time }` and `Metre[] a = { time };`.
-
-An element of a plain numeric target follows the scalar rule. `float[] g = [length];` is QNT002 for the same reason
-that `float x = length;` is, and `return [length];` from a `float[]` method is QNT004. A plain `float[]` parameter
-accepts any element, as a `float` parameter does. A spread and a whole collection are not elements, so `float[] a = [..lengths];`
-and `float[] xs = lengths;` pass.
-A collection expression takes the element quantity of its target, so `foreach (var x in (Metre[])[a, b])` loops over
-lengths.
-
 An indexer that declares its own quantity, such as `public Metre this[int i]`, takes precedence over the element type.
 Across assemblies, use `[ElementQuantity("length")]` because the element alias is erased.
 
@@ -149,6 +133,28 @@ SIMD vectors are the exception. A `Vector<Metre>` is itself a length, as
 
 The generated conversion methods, such as `FromCelsius`, carry `[Quantity]` attributes. Their results and parameters
 are therefore known.
+
+## Quantities sit at positions
+
+A written type has a quantity at each position. Take `Func<Metre, (Second, float[])> f`:
+
+| Position | Quantity |
+| --- | --- |
+| The parameter of `f` | length |
+| The first element of the returned tuple | time |
+| The returned array and its elements | none |
+
+The compiler erases the aliases, so the analyzer reads them from the type as written.
+
+A generic type passes the alias of each type argument to its members. With `Box<Metre> box`, the property `T Item` is a
+length, so `Second s = box.Item;` is [QNT002](diagnostics.md#qnt002). With `List<Metre> xs`, the parameter of `Add` is a
+length, so `xs.Add(time)` is [QNT003](diagnostics.md#qnt003). The same holds for explicit method type arguments, as in
+`Apply<Metre>(time)`, and for members that a type inherits from a generic base or interface.
+
+Every flow compares the positions of the target with the positions of the value. The flows are assignments,
+initializers, arguments, returns, and conversions between delegates. A `Func<(Second, Metre)>` assigned to a
+`Func<(Metre, Second)>` reports once for each mismatched position.
+[What each position accepts](#what-each-position-accepts) gives the rule for each kind of position.
 
 ## How quantities combine
 
@@ -167,7 +173,7 @@ $$
 | `(Kelvin)a`, a cast to a catalog alias or a vector of one such as `(Vector<Pascal>)a` | The alias's quantity | [QNT008](diagnostics.md#qnt008) if `a` is known and differs |
 | `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown | QNT001 if both branches are known and differ |
 | `x switch { ... }` | The common dimension of the arms, otherwise unknown | QNT001 if two known arms differ. Arms that throw are skipped. |
-| `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double` | The common dimension. `Hypot` is never absolute. The others stay absolute when every known argument is absolute. | [QNT003](diagnostics.md#qnt003) if arguments differ |
+| `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double`. `MaxNumber`, `MinNumber`, `MaxMagnitudeNumber`, and `MinMagnitudeNumber` on `float` or `double` only. | The common dimension. `Hypot` is never absolute. The others stay absolute when every known argument is absolute. | [QNT003](diagnostics.md#qnt003) if arguments differ |
 | `CopySign(x, y)` on `Math`, `MathF`, `float`, or `double` | $[x]$ | None, because `y` only supplies a sign |
 | `Sqrt(x)` on `Math`, `MathF`, `float`, or `double` | $[x]^{1/2}$ when every exponent of $[x]$ is even, otherwise unknown | None |
 | `Cbrt(x)` | $[x]^{1/3}$ when every exponent is divisible by 3, otherwise unknown | None |
@@ -231,7 +237,10 @@ not in this group.
 
 ## What each position accepts
 
-Unknown values matter at declarations. The rules differ by position on purpose.
+Unknown values matter at declarations, so the rules differ by place on purpose. Two facts choose the rule. One is the
+place where the value flows. The other is the path from the root of the written type to the position.
+
+For the root of a type, the place decides:
 
 | Position | Target is known | Target is unknown |
 | --- | --- | --- |
@@ -244,16 +253,64 @@ Unknown values matter at declarations. The rules differ by position on purpose.
 
 An unknown value can be assigned to a quantity, but not passed as one. `Kelvin t = raw;` is how raw data gets its unit,
 so the analyzer reads it as a claim by the author. At a call site, a raw `float` is more often a missing annotation, so
-`Accept(raw)` is [QNT003](diagnostics.md#qnt003). A cast states the claim at the call site, so `Accept((Kelvin)raw)` passes.
-
-A cast to an alias is a claim. It gives an unknown value or a literal the alias's quantity. A known value must already have
-the same dimension and a compatible kind, or the cast is [QNT008](diagnostics.md#qnt008). The cast can add a kind to a
-kindless value, as in `(NewtonMetre)(force * distance)`. Because the alias is erased, the analyzer reads the type as written in the
-cast. A cast to a vector of an alias, such as `(Vector<Pascal>)v`, claims the lane quantity the same way.
+`Accept(raw)` is [QNT003](diagnostics.md#qnt003). A cast states the claim at the call site, so `Accept((Kelvin)raw)`
+passes.
 
 A known quantity cannot become unknown. `float x = pressure;` would drop the unit, so it is
-[QNT002](diagnostics.md#qnt002). `var x = pressure;` keeps the unit. A cast to `float` or `double` is transparent, so `float x = (float)pressure;` is also reported. Discards are
-exempt.
+[QNT002](diagnostics.md#qnt002). `var x = pressure;` keeps the unit. A cast to `float` or `double` is transparent, so
+`float x = (float)pressure;` is also reported. Discards are exempt.
+
+A cast to an alias is a claim. It gives an unknown value or a literal the alias's quantity. A known value must already
+have the same dimension and a compatible kind, or the cast is [QNT008](diagnostics.md#qnt008). The cast can add a kind
+to a kindless value, as in `(NewtonMetre)(force * distance)`. The analyzer reads the cast type as written, so a cast to
+`Vector<Pascal>` claims the lane quantity the same way.
+
+### Positions below the root
+
+A path from the root to a position crosses edges of two kinds. A value edge copies the value into a slot of the
+declared type. Tuple elements and the return of a delegate are value edges. A shared edge exposes storage of another
+type. Array elements, collection elements, and other type arguments are shared edges.
+
+A copy can drop a unit, so a value edge keeps the root rules. A shared edge is a view of the same storage, and plain
+`float[]` APIs are common. A shared edge therefore reports only when both sides have a known quantity.
+
+| Path to the position | Assignment, initializer, return | Argument |
+| --- | --- | --- |
+| The root | The assignment rule. A known value in a plain numeric target is an error. | The argument rule. Unknown is an error. |
+| Value edges only, or an element of a collection literal | The assignment rule. A known value in a plain numeric target is an error. | The target must be known. An unknown value passes. A plain target is silent. |
+| Any shared edge | Both sides must be known | Both sides must be known |
+
+```csharp
+(Metre, float) t = (length, time);   // QNT002 on time: the plain element drops the unit
+float[] g = [length];                // QNT002: an element of a literal follows the value rule
+float[] xs = lengths;                // passes: a shared edge with a plain side
+Metre[] ys = pascals;                // QNT002: both element quantities are known
+Func<float> f = GetLength;           // QNT004: the delegate return is a value edge
+```
+
+The position chooses the diagnostic. [QNT002](diagnostics.md#qnt002) is an assignment or initializer,
+[QNT003](diagnostics.md#qnt003) is an argument, and [QNT004](diagnostics.md#qnt004) is a return. A literal element and a
+tuple literal element report on the element. A spread follows the shared rule and reports on the spread, as in
+`[..seconds, length]`. Any other value reports on the whole value, once for each mismatched position.
+
+A method group has no returned expression, so it reports on the group. A return conflict is QNT004. A parameter
+conflict is QNT003 and needs a known quantity on both sides. The delegate parameter plays the argument, so the check
+swaps target and value there. With `delegate void Take(Metre m);` and `void F(Second s)`, `Take t = F;` is QNT003.
+
+Whole collections cover arrays, `Span<T>`, `Memory<T>`, and types that implement `IEnumerable<T>`. A `Vector<Pascal>[]`
+has the element quantity of its lanes. A collection expression takes the element quantity of its target, so
+`foreach (var x in (Metre[])[a, b])` loops over lengths. A nested collection expression follows the same rules at
+every level, as in `Metre[][] n = [[time]];`.
+
+### Other expressions that carry a shape
+
+- A lambda with a default value, such as `(Metre x = 5f) => x`, has a delegate type of its own. The analyzer keeps its
+  parameters and its return, so calling `f()` gives a length.
+- A slice has the shape of its receiver, so `Second[] s = lengths[1..3];` is QNT002.
+- An element of an `[InlineArray]` struct has the quantity of its field. `Second s = buf[0];` is QNT002 for a `Buf` of
+  lengths.
+
+### Operators and compound assignment
 
 `*=` and `/=` compute the new dimension and compare it with the target. Only a dimensionless factor or a literal keeps
 the target's dimension, so `distance *= time` is an error and `distance *= 2f` is not.
@@ -262,43 +319,44 @@ Compound assignment follows the same rule for an unannotated numeric target. `fl
 is [QNT002](diagnostics.md#qnt002) because `total` would drop the unit. `total *= pressure` and `total /= pressure` are
 errors for the same reason, and `total *= ratio` is not. String concatenation with `+=` is not checked.
 
-An `out` argument is checked in reverse: the caller's variable must accept the parameter's quantity. A `ref` argument
-is checked like a plain argument. An unannotated `ref float` or generic `ref T` accepts anything, so `Swap(ref a, ref b)`
-works on two `Metre` locals.
+### Returns, lambdas, and method groups
 
-A `return` is checked against the function that contains it. A local function is checked like a method. A lambda is
-checked when it declares a return quantity, as in `Kelvin () => t`, or when it converts to a delegate that you declare
-with an alias return, as in `delegate Metre Measure();`. A generic delegate erases its alias, so the analyzer reads the
-type argument as written. `Func<Kelvin> f = () => pressure;` is QNT004. The written type can be a local, a field, a
-property, an assignment target, or a parameter declared in source. A call such as `f()` has the quantity of that
-argument, and `f(time)` checks `time` against the alias written for the parameter, so a `Second` passed to
-`Func<Metre, Second>` is [QNT003](diagnostics.md#qnt003). An untyped lambda parameter takes the alias of the matching argument, so `m` in
-`Func<Metre, Second> f = m => ...` is a length.
+A `return` is checked against the function that contains it. A local function is checked like a method. An `async`
+method is checked against the awaited type, so `async Task<Metre[]> M() => seconds` reports like a synchronous one.
+
+A `yield return` follows the `return` rule against the element quantity of the iterator. That quantity comes from
+`IEnumerable<Metre>`, `IEnumerator<Metre>`, `IAsyncEnumerable<Metre>`, or `[return: ElementQuantity]`. An unknown value
+is a claim, so `yield return raw;` passes.
+
+A lambda is checked when it declares a return quantity, as in `Kelvin () => t`, or when it converts to a delegate with
+aliases. The delegate can be a declared type such as `delegate Metre Measure();`. It can also be a generic delegate
+whose type arguments write the aliases, as in `Func<Kelvin> f = () => pressure;`, which is QNT004. The written type can
+be a local, a field, a property, an assignment target, a parameter, a return type, an event, or a conditional branch.
+
+An untyped lambda parameter takes the alias of the matching delegate parameter. In `Func<Metre, Second> f = m => ...`,
+`m` is a length. In `Changed += v => ...` on an `event Action<Metre>`, `v` is a length. The same holds for a lambda
+inside another lambda. A call through the delegate checks its arguments, so `f(time)` is QNT003 and an unannotated
+`f(raw)` is too.
 
 A lambda passed as an argument follows the parameter of the method in source. With `void Run(Func<Metre> f)`, the call
 `Run(() => time)` is QNT004 on `time`. A generic method such as `T Apply<T>(Func<T> f)` writes no alias, because the
-compiler infers `T` as `float`, so `Apply(() => time)` is silent. An alias written in the method signature still counts,
-as in `void Declared<T>(Func<T, Metre> f)`. A call that writes the argument, as in `Apply<Metre>(...)`, is not read.
+compiler infers `T` as `float`, so `Apply(() => time)` is silent. An alias written in the method signature still
+counts, as in `void Declared<T>(Func<T, Metre> f)`.
 
-A method group is checked when it converts to a delegate with aliases, whether that is a declared delegate, `Func`, or
-`Action`. A return conflict is QNT004 and a parameter conflict is QNT003. Both go on the method group, because it has no
-returned expression. With `delegate Metre Measure();` and `Second GetTime()`, `Measure m = GetTime;` is QNT004. The
-delegate parameter is the argument and the method parameter is the requirement, so `Take t = F;` with `F(Second s)` and
-`delegate void Take(Metre m);` is QNT003. Both sides need a known quantity. A plain `float` method or delegate is silent.
+A method group takes the alias from the type as written. `Func<Metre> f = Gen<Second>;` is QNT004 because the group
+writes `Second` as the type argument. `Func<Metre> f = gs.Get;` reads `G<Second>` from the declaration of `gs`. An
+inferred type argument writes no alias, so `list.Select(Id)` is silent.
 
-The messages name the method group. A return conflict reads "Method returns ..., but the delegate returns ...", and a
-parameter conflict reads "Delegate argument has quantity ..., but method parameter ... requires ...".
+### Params, out, and ref arguments
 
-A generic method group takes the alias from the type as written. `Func<Metre> f = Gen<Second>;` is QNT004 because the
-method group writes `Second` as the type argument. `Func<Metre> f = gs.Get;` reads `G<Second>` from the declaration of
-`gs`. An inferred argument writes no alias, so `list.Select(Id)` is silent.
+A `params` parameter checks each value of the expanded call against its element. `Sum(a, time)` reports QNT003 for
+`time`, and `Sum(raw)` reports it too, as for a scalar parameter. Passing a whole array, as in `Sum(heights)`, uses
+the collection rule. The expanded form of a C# 13 `params` collection works the same way, including
+`params ReadOnlySpan<Metre>`.
 
-A `params Metre[]` parameter checks each value of the expanded call. `Sum(a, time)` reports QNT003 for `time`, and
-`Sum(raw)` reports it too, as for a scalar parameter. Passing a whole array, as in `Sum(heights)`, uses the collection
-rule. The expanded form of a C# 13 `params` collection works the same way. That covers `params ReadOnlySpan<Metre>`,
-`params IEnumerable<Metre>`, and `params List<Metre>`. A `yield return` follows the `return` rule against the element quantity of the iterator. The element quantity
-comes from `IEnumerable<Metre>`, `IEnumerator<Metre>`, `IAsyncEnumerable<Metre>`, or `[return: ElementQuantity]`. An
-unknown value is a claim here, as in `return`, so `yield return raw;` passes.
+An `out` argument is checked in reverse: the caller's variable must accept the parameter's quantity. A `ref` argument
+is checked like a plain argument. An unannotated `ref float` or generic `ref T` accepts anything, so `Swap(ref a, ref b)`
+works on two `Metre` locals.
 
 ## Loops, tuples, and patterns
 
@@ -315,21 +373,12 @@ foreach (float h in heights) { }               // QNT002: the loop variable drop
 ```
 
 The explicit type is compared with the element quantity like an initializer. A `Vector<Pascal>` loop variable follows
-the lane rules. A `var` dictionary entry is a `KeyValuePair`, so it has no quantity.
+the lane rules. A `var` dictionary entry is a `KeyValuePair`, so `kv.Value` has the value quantity.
 
 A tuple type written with aliases gives each element a quantity. `t.Distance`, `t.Item1`, and a field of a tuple
 returned by a method all read the declared tuple type of the symbol they come from. A `var` tuple has no written
 type, so its fields take the quantities of its initializer. `var t = (distance, time);` makes `t.Item1` a length.
-A tuple literal that is assigned, used as an initializer, passed as an argument, or returned is checked per element.
-The report goes on the element: QNT002 for an assignment, QNT003 for an argument, and QNT004 for a `return`.
-A tuple that is a variable, a field, or a call result is compared with the target position by position. The report
-goes on the whole value, once for each mismatched position. A position is checked only when the value has a known
-quantity there.
-
-A plain numeric element follows the scalar rule. `(Metre, float) t = (distance, time);` is QNT002 on `time`, for the
-same reason that `float x = time;` is, because the element drops the unit. A plain element is also QNT002 or QNT004 in
-an assignment, an initializer, or a `return`. It is silent as an argument, because a `float` parameter accepts any
-quantity. A dimensionless value, a literal, an unknown value, and an element of a non-numeric type such as `object` pass.
+[What each position accepts](#positions-below-the-root) explains which mismatches report and where.
 
 ```csharp
 static (Metre Distance, Second Time) Pair(Metre d, Second t) => (t, d);   // QNT004 twice
@@ -364,7 +413,11 @@ A nested pattern takes its input from the matched part. In a property pattern, t
 `x is { Length: Metre m }` compares `Metre` with the quantity of `Length`. `{ Core.Value: Metre v }` and
 `{ Core: { Value: Metre v } }` work the same way. In a positional pattern, the input is the `Deconstruct` out parameter
 or the tuple element, so `p is (Metre a, Second b)` checks `a` and `b` against `p`. A `var` pattern such as
-`{ Length: var m }` gives `m` the quantity of the member. A member without a quantity is a claim, like an `object` input.
+`{ Length: var m }` gives `m` the quantity of the member. A member without a quantity is a claim, like an `object`
+input.
+
+A property pattern on a generic input reads the member through the type arguments. With a `Box<Metre>`, the pattern
+`box is { Item: Second s }` is QNT002.
 
 ## SIMD vectors carry the quantity of their lanes
 

@@ -1,0 +1,714 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace Magnitudo.Analyzers;
+
+public sealed partial class DimensionalAnalysisAnalyzer
+{
+    internal sealed partial class QuantityAnalysis
+    {
+        /// <summary>
+        ///     Expresses <paramref name="value" /> as the generic type <paramref name="definition" />.
+        /// </summary>
+        /// <param name="value">A shadow, such as <c>List&lt;Metre&gt;</c>.</param>
+        /// <param name="definition">The target generic definition, such as <c>IEnumerable&lt;T&gt;</c>.</param>
+        /// <returns>
+        ///     A shadow of the base type or interface that matches <paramref name="definition" />, with the
+        ///     quantities of <paramref name="value" /> carried over. The result is <see cref="Shadow.Opaque" /> when
+        ///     <paramref name="value" /> does not derive from the definition, or when it implements the definition
+        ///     more than once.
+        /// </returns>
+        /// <remarks>
+        ///     A base type or interface of a definition is written in terms of the type parameters of that
+        ///     definition. The method builds a template from it and replaces each parameter with the matching child of
+        ///     <paramref name="value" />. The template does not recurse into the children, so a type such as
+        ///     <c>Node&lt;T&gt; : IEnumerable&lt;Node&lt;T&gt;&gt;</c> ends after one step. The type of the result is the
+        ///     erased base type or interface of the type of <paramref name="value" />. An array aligns to the
+        ///     single-dimension collection and span types, and the result holds the element as its only child. Its
+        ///     type is <see langword="null" /> when the compiler cannot construct the target for the element.
+        /// </remarks>
+        internal Shadow AsDefinition(Shadow value, INamedTypeSymbol definition)
+        {
+            definition = definition.OriginalDefinition;
+            switch (value.Kind)
+            {
+                case ShadowKind.Array:
+                    return ArrayAsDefinition(value, definition);
+                case ShadowKind.Named or ShadowKind.Leaf when value.Type is INamedTypeSymbol named:
+                {
+                    if (named.IsTupleType && named.TupleUnderlyingType is { } underlying)
+                        named = underlying;
+
+                    var valueDefinition = named.OriginalDefinition;
+                    if (SymbolEqualityComparer.Default.Equals(valueDefinition, definition))
+                        return value;
+
+                    var parameters = AllTypeParameters(valueDefinition);
+                    if (value.Children.Length != parameters.Count)
+                        return Shadow.Opaque;
+
+                    var template = FindBase(valueDefinition, definition, out var ambiguous);
+                    if (ambiguous || template is null)
+                        return Shadow.Opaque;
+
+                    FindBase(named, definition, out _, out var constructed);
+
+                    var projected = Substitute(
+                        FromSymbol(template),
+                        parameter =>
+                        {
+                            var index = IndexOf(parameters, parameter);
+                            return index < 0 ? null : value.Children[index];
+                        });
+
+                    return projected.Kind == ShadowKind.Named
+                        ? Shadow.Named(constructed ?? projected.Type, projected.Children)
+                        : projected;
+                }
+                default:
+                    return Shadow.Opaque;
+            }
+        }
+
+        /// <summary>
+        ///     Rebuilds a template and replaces its type parameters.
+        /// </summary>
+        /// <param name="template">The shadow to copy.</param>
+        /// <param name="map">
+        ///     Returns the replacement for a type parameter, or <see langword="null" /> to keep the parameter.
+        /// </param>
+        /// <remarks>
+        ///     Only <see cref="ShadowKind.TypeParameter" /> nodes change, so a known leaf in the template wins. The
+        ///     copy keeps the type symbols of the template, which still name the type parameters.
+        /// </remarks>
+        internal Shadow Substitute(Shadow template, Func<ITypeParameterSymbol, Shadow?> map)
+        {
+            switch (template.Kind)
+            {
+                case ShadowKind.TypeParameter:
+                    return template.Type is ITypeParameterSymbol parameter && map(parameter) is { } replacement
+                        ? replacement
+                        : template;
+                case ShadowKind.Array or ShadowKind.Named or ShadowKind.Pointer or ShadowKind.FunctionPointer:
+                    return template.MapChildren(child => Substitute(child, map));
+                default:
+                    return template;
+            }
+        }
+
+        /// <summary>
+        ///     Returns the shadow that <paramref name="receiver" /> gives to a type parameter of a named type.
+        /// </summary>
+        /// <param name="receiver">The shadow of a value, such as <c>K&lt;int, Second&gt;</c>.</param>
+        /// <param name="parameter">A type parameter of a type that the receiver derives from, or of its own type.</param>
+        /// <returns>
+        ///     The child at the position of the parameter, or <see cref="Shadow.Opaque" /> when the receiver does not
+        ///     give one.
+        /// </returns>
+        /// <remarks>
+        ///     A receiver of <c>K&lt;A, B&gt; : G&lt;B&gt;</c> answers a parameter of <c>G&lt;T&gt;</c> from its second
+        ///     child. A parameter of a type that contains the receiver type, as <c>Outer&lt;T&gt;.Inner&lt;U&gt;</c>,
+        ///     reads the first child.
+        /// </remarks>
+        internal Shadow TypeArgument(Shadow receiver, ITypeParameterSymbol parameter)
+        {
+            if (parameter.TypeParameterKind != TypeParameterKind.Type ||
+                parameter.ContainingSymbol is not INamedTypeSymbol owner)
+                return Shadow.Opaque;
+
+            if (receiver.Type is INamedTypeSymbol { IsTupleType: false } own &&
+                receiver.Kind is ShadowKind.Named or ShadowKind.Leaf)
+            {
+                var ownParameters = AllTypeParameters(own.OriginalDefinition);
+                var ownIndex = IndexOf(ownParameters, parameter);
+                if (ownIndex >= 0)
+                    return ownIndex < receiver.Children.Length && receiver.Children.Length == ownParameters.Count
+                        ? receiver.Children[ownIndex]
+                        : Shadow.Opaque;
+            }
+
+            var aligned = AsDefinition(receiver, owner);
+            var parameters = AllTypeParameters(owner.OriginalDefinition);
+            var index = IndexOf(parameters, parameter);
+            return aligned.Kind == ShadowKind.Named && index >= 0 && aligned.Children.Length == parameters.Count
+                ? aligned.Children[index]
+                : Shadow.Opaque;
+        }
+
+        /// <summary>
+        ///     Returns the shadow of a member reached through <paramref name="receiver" />.
+        /// </summary>
+        /// <param name="receiver">The shadow of the value that holds the member.</param>
+        /// <param name="member">
+        ///     A field, property (including an indexer), event, method, or parameter. A method gives its return
+        ///     type. A parameter gives its own type.
+        /// </param>
+        /// <param name="methodTypeArguments">
+        ///     The shadows of the type arguments of a generic method, in order, or the default array.
+        /// </param>
+        /// <remarks>
+        ///     The template is the declared shadow of the original definition, or the structure of its type when no
+        ///     source declaration writes one. Each type parameter of the containing types comes from the receiver.
+        ///     A parameter of the method comes from <paramref name="methodTypeArguments" />. A parameter with no
+        ///     answer stays a <see cref="ShadowKind.TypeParameter" /> node.
+        /// </remarks>
+        internal Shadow MemberShadow(
+            Shadow receiver, ISymbol member, ImmutableArray<Shadow> methodTypeArguments = default)
+        {
+            var definition = member.OriginalDefinition;
+            var template = GetSyntaxShadow(definition);
+            if (template.Kind == ShadowKind.Opaque)
+            {
+                template = FromSymbol(definition switch
+                {
+                    IFieldSymbol field => field.Type,
+                    IPropertySymbol property => property.Type,
+                    IEventSymbol @event => @event.Type,
+                    IMethodSymbol returning => returning.ReturnType,
+                    IParameterSymbol parameter => parameter.Type,
+                    _ => null
+                });
+            }
+
+            var method = definition as IMethodSymbol ?? (definition as IParameterSymbol)?.ContainingSymbol as IMethodSymbol;
+            return Substitute(
+                template,
+                parameter =>
+                {
+                    Shadow? result = null;
+                    if (parameter.TypeParameterKind == TypeParameterKind.Type)
+                        result = TypeArgument(receiver, parameter);
+                    else if (parameter.TypeParameterKind == TypeParameterKind.Method &&
+                             !methodTypeArguments.IsDefault &&
+                             method is not null &&
+                             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, method.OriginalDefinition) &&
+                             parameter.Ordinal < methodTypeArguments.Length)
+                        result = methodTypeArguments[parameter.Ordinal];
+
+                    return result is { Kind: not ShadowKind.Opaque } ? result : null;
+                });
+        }
+
+        /// <summary>
+        ///     Returns the shadow of a member reached through <paramref name="receiver" />, with the quantities from
+        ///     its attributes and its bases.
+        /// </summary>
+        /// <remarks>
+        ///     <see cref="MemberShadow" /> reads only the written type of the member. This form adds the quantity
+        ///     from <c>[Quantity]</c>, <c>[ElementQuantity]</c>, and inheritance, as the checks of a symbol see it.
+        /// </remarks>
+        internal Shadow DeclaredMemberShadow(
+            Shadow receiver, ISymbol member, ImmutableArray<Shadow> methodTypeArguments = default)
+        {
+            var shadow = MemberShadow(receiver, member, methodTypeArguments);
+            return OverlayDeclared(shadow, member);
+        }
+
+        /// <summary>
+        ///     Reads the type arguments that a call or a method group writes for its generic method.
+        /// </summary>
+        /// <param name="syntax">
+        ///     An invocation, a method group, or the name of a method, such as <c>x.Apply&lt;Metre&gt;(1)</c>.
+        /// </param>
+        /// <param name="method">
+        ///     The method, or <see langword="null" />. Its type arguments give the erased types, and the written
+        ///     count must match its type parameters.
+        /// </param>
+        /// <returns>One shadow per written argument, or the default array when the call writes none.</returns>
+        internal ImmutableArray<Shadow> WrittenMethodTypeArguments(SyntaxNode? syntax, IMethodSymbol? method = null)
+        {
+            var generic = GetWrittenGenericName(syntax);
+            if (generic is null || !_compilation.ContainsSyntaxTree(generic.SyntaxTree))
+                return default;
+
+            var arguments = generic.TypeArgumentList.Arguments;
+            if (method is not null && method.TypeArguments.Length != arguments.Count)
+                return default;
+
+            var builder = ImmutableArray.CreateBuilder<Shadow>(arguments.Count);
+            for (var i = 0; i < arguments.Count; i++)
+                builder.Add(ReadType(arguments[i], method?.TypeArguments[i]));
+
+            return builder.MoveToImmutable();
+        }
+
+        /// <summary>
+        ///     Builds a shadow of an operation from its declarations, for use as a receiver.
+        /// </summary>
+        /// <remarks>
+        ///     This covers references to locals, parameters, fields, properties, and events, calls, object and array
+        ///     creation (a target-typed <c>new(...)</c> takes its target), assignments, <c>default(T)</c>, conditional
+        ///     access, <c>this</c> and <c>base</c>, and the implicit receiver of an initializer. Any other operation
+        ///     gives <see cref="Shadow.Opaque" />. A <c>var</c> local follows its initializer.
+        /// </remarks>
+        internal Shadow ShadowOf(IOperation? operation)
+        {
+            return ShadowOfCore(operation, out _);
+        }
+
+        /// <summary>
+        ///     Builds the shadow of an operation and reports whether its root quantity came from <see cref="Infer" />.
+        /// </summary>
+        /// <param name="operation">The operation, as for <see cref="ShadowOf" />.</param>
+        /// <param name="rootInferred">
+        ///     <see langword="true" /> when the result already holds the inferred quantities, as a leaf with
+        ///     <c>Infer(operation)</c> or as a shadow built from inferred parts. A caller can then skip
+        ///     <see cref="Infer" /> and the element overlay.
+        /// </param>
+        private Shadow ShadowOfCore(IOperation? operation, out bool rootInferred)
+        {
+            rootInferred = false;
+            var original = operation;
+            operation = UnwrapShadowOperation(operation);
+            switch (operation)
+            {
+                case ILocalReferenceOperation local:
+                    return BindingShadow(local.Local);
+                case IDeclarationExpressionOperation { Expression: ILocalReferenceOperation { IsDeclaration: true } declared }:
+                    // `out Metre[] xs` declares a local, and the argument has its shadow.
+                    return BindingShadow(declared.Local);
+                case IParameterReferenceOperation parameter:
+                    return ParameterShadow(parameter.Parameter);
+                case IFieldReferenceOperation field:
+                {
+                    // A tuple field reads the element of the tuple value, also past `Item7` and through `Rest`.
+                    if (field.Field.ContainingType.IsTupleType && field.Instance is { } tuple &&
+                        TupleFieldShadow(ShadowOf(tuple), field.Field) is { Kind: not ShadowKind.Opaque } element)
+                        return element;
+
+                    return MemberReferenceShadow(field.Field, field.Instance, field.Syntax);
+                }
+                case IPropertyReferenceOperation { Property.IsIndexer: false } property:
+                    return MemberReferenceShadow(property.Property, property.Instance, property.Syntax);
+                case IEventReferenceOperation @event:
+                    return MemberReferenceShadow(@event.Event, @event.Instance, @event.Syntax);
+                case IConditionalAccessInstanceOperation:
+                    return FindConditionalAccess(operation) is { } access ? ShadowOf(access.Operation) : Shadow.Opaque;
+                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }:
+                {
+                    for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
+                    {
+                        switch (parent)
+                        {
+                            case IObjectCreationOperation creation:
+                                return ShadowOf(creation);
+                            case IWithOperation with:
+                                return ShadowOf(with.Operand);
+                        }
+                    }
+
+                    return Shadow.Opaque;
+                }
+                case IInvocationOperation invocation:
+                {
+                    var method = invocation.TargetMethod;
+
+                    var receiver = MethodReceiver(invocation.Instance, invocation.Syntax, method);
+
+                    return MemberShadow(receiver, method, WrittenMethodTypeArguments(invocation.Syntax, method));
+                }
+                case IArrayElementReferenceOperation { Indices.Length: 1 } slice when IsRangeOperand(slice.Indices[0]):
+                    return InferredShadow(slice.ArrayReference);
+                case { } indexer when (int)indexer.Kind == ImplicitIndexerReferenceKind &&
+                                      GetLastChild(indexer) is { } index && IsRangeOperand(index):
+                    return GetFirstChild(indexer) is { } sliced ? InferredShadow(sliced) : Shadow.Opaque;
+                case { } inline when (int)inline.Kind == InlineArrayAccessKind:
+                    return GetInlineArrayField(inline) is { } inlineField
+                        ? MemberReferenceShadow(inlineField, GetFirstChild(inline), inline.Syntax)
+                        : Shadow.Opaque;
+                case IObjectCreationOperation creation:
+                    return creation.Syntax is ObjectCreationExpressionSyntax { Type: { } createdType }
+                        ? ReadType(createdType, creation.Type)
+                        : FromSymbol(creation.Type);
+                case IArrayCreationOperation array:
+                    return ArrayCreationShadow(array);
+                case { } literal when (int)literal.Kind == CollectionExpressionKind:
+                {
+                    var target = TargetShadow(literal);
+                    return DeclaredOrStructure(target, literal.Type);
+                }
+                case ITupleOperation tuple:
+                {
+                    // A target-typed literal such as `(1, null)` has no natural type. The conversion gives it.
+                    var tupleType = tuple.Type as INamedTypeSymbol ??
+                                    (original?.Type is INamedTypeSymbol { IsTupleType: true } converted ? converted : null);
+
+                    return tupleType is null
+                        ? Shadow.Opaque
+                        : NestTuple(tuple.Elements.Length, i => ElementShadow(tuple.Elements[i]), tupleType);
+                }
+                default:
+                {
+                    // An expression with no structure of its own is a leaf. Infer calls ShadowOf on the operation it
+                    // infers only for kinds that an earlier case of this switch handles, so this call ends the
+                    // recursion. A guard on such a case must match the guard in Infer.
+                    if (original is null || !IsLeafType(original.Type))
+                        return Shadow.Opaque;
+
+                    rootInferred = true;
+                    return Shadow.Leaf(UnwrapNullable(original.Type), Infer(original));
+                }
+            }
+        }
+
+        // `new Metre[] { ... }` writes its type. `new[] { a, b }` has the element of its first element with a known
+        // root. An initializer such as `Metre[] a = { ... }` takes the shadow of its target.
+        private Shadow ArrayCreationShadow(IArrayCreationOperation array)
+        {
+            switch (array.Syntax)
+            {
+                case ArrayCreationExpressionSyntax { Type: { } arrayType }:
+                    return ReadType(arrayType, array.Type);
+                case ImplicitArrayCreationExpressionSyntax when array.Initializer is { } initializer &&
+                                                                 array.Type is IArrayTypeSymbol arrayTypeSymbol:
+                {
+                    var elements = new List<IOperation>();
+                    CollectArrayElements(initializer, elements);
+                    var fallback = FromSymbol(arrayTypeSymbol.ElementType);
+                    var element = fallback;
+                    foreach (var value in elements)
+                    {
+                        if (IsTargetTypedLiteral(value))
+                            continue;
+
+                        var candidate = ShadowOfCore(value, out var rootInferred);
+                        if (candidate.Kind == ShadowKind.Leaf && !rootInferred && Infer(value) is { IsKnown: true } inferred)
+                            candidate = candidate.WithQuantity(inferred);
+
+                        if (candidate.Kind == ShadowKind.Opaque ||
+                            candidate.Kind == ShadowKind.Leaf && !candidate.Quantity.IsKnown)
+                            continue;
+
+                        element = candidate.WithOrigin(null);
+                        break;
+                    }
+
+                    return Shadow.Array(arrayTypeSymbol, element);
+                }
+                case InitializerExpressionSyntax when array.Initializer is not null:
+                {
+                    var target = TargetShadow(array);
+                    return DeclaredOrStructure(target, array.Type);
+                }
+                default:
+                    return FromSymbol(array.Type);
+            }
+        }
+
+        // A tuple of eight or more elements nests the rest as the eighth type argument of ValueTuple. The nested part
+        // starts at element `start` and takes its symbol from the eighth type argument of the outer symbol.
+        private static Shadow NestTuple(
+            int count, Func<int, Shadow> element, INamedTypeSymbol? symbol, int start = 0)
+        {
+            var children = ImmutableArray.CreateBuilder<Shadow>();
+            var own = Math.Min(7, count - start);
+            for (var i = 0; i < own; i++)
+                children.Add(element(start + i));
+
+            if (count - start > 7)
+            {
+                var rest = symbol is { TypeArguments.Length: 8 } ? symbol.TypeArguments[7] as INamedTypeSymbol : null;
+                children.Add(NestTuple(count, element, rest, start + 7));
+            }
+
+            return Shadow.Named(symbol, children.ToImmutable());
+        }
+
+        // A tuple element reports at its own syntax, and Infer knows more than the declaration of a variable.
+        private Shadow ElementShadow(IOperation element)
+        {
+            var shadow = ShadowOfCore(element, out var rootInferred);
+            if (shadow.Kind == ShadowKind.Leaf && !rootInferred && Infer(element) is { IsKnown: true } inferred)
+                shadow = shadow.WithQuantity(inferred);
+
+            return shadow.WithOrigin(element);
+        }
+
+        /// <summary>
+        ///     Returns the shadow of one element of a collection shadow.
+        /// </summary>
+        /// <param name="shadow">
+        ///     The shadow of an array, span, memory, enumerable, or lane vector.
+        /// </param>
+        /// <remarks>
+        ///     This is the structural element, so a dictionary gives its <c>KeyValuePair</c>. Use
+        ///     <see cref="LegacyElementOf" /> for the element quantity that the collection rules compare.
+        /// </remarks>
+        internal Shadow ElementOf(Shadow shadow)
+        {
+            switch (shadow.Kind)
+            {
+                case ShadowKind.Array:
+                    return shadow.Children[0];
+                case ShadowKind.Leaf:
+                    if (LaneVectors.TryGetLaneType(shadow.Type, out var lane))
+                        return Shadow.Leaf(lane, shadow.Quantity);
+
+                    // A type with no type arguments can still enumerate, as in `class Lengths : List<Metre>`.
+                    return shadow.Type is INamedTypeSymbol { SpecialType: SpecialType.None }
+                        ? EnumerableElement(shadow)
+                        : Shadow.Opaque;
+                case ShadowKind.Named when shadow.Type is INamedTypeSymbol named:
+                    return LaneVectors.IsSpanOrMemory(named)
+                        ? shadow.Children.Length == 1 ? shadow.Children[0] : Shadow.Opaque
+                        : EnumerableElement(shadow);
+                default:
+                    return Shadow.Opaque;
+            }
+        }
+
+        // The type argument of the `IEnumerable<T>` that a shadow implements.
+        private Shadow EnumerableElement(Shadow shadow)
+        {
+            var aligned = AsDefinition(
+                shadow, _compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T));
+
+            return aligned.Kind == ShadowKind.Named && aligned.Children.Length == 1
+                ? aligned.Children[0]
+                : Shadow.Opaque;
+        }
+
+        /// <summary>
+        ///     Returns the shadow of the return value or of one parameter of a delegate's <c>Invoke</c> method.
+        /// </summary>
+        /// <param name="delegateShadow">The shadow of the delegate value, such as <c>Func&lt;Metre, Second&gt;</c>.</param>
+        /// <param name="delegateType">The delegate type, or any constructed form of it.</param>
+        /// <param name="returnPart"><see langword="true" /> for the return value.</param>
+        /// <param name="parameterOrdinal">The zero-based parameter when <paramref name="returnPart" /> is false.</param>
+        internal Shadow DelegateInvokeShadow(
+            Shadow delegateShadow, INamedTypeSymbol delegateType, bool returnPart, int parameterOrdinal = 0)
+        {
+            if (delegateType.OriginalDefinition.DelegateInvokeMethod is not { } invoke)
+                return Shadow.Opaque;
+
+            if (returnPart)
+                return MemberShadow(delegateShadow, invoke);
+
+            return parameterOrdinal >= 0 && parameterOrdinal < invoke.Parameters.Length
+                ? MemberShadow(delegateShadow, invoke.Parameters[parameterOrdinal])
+                : Shadow.Opaque;
+        }
+
+        /// <summary>
+        ///     Decides whether <see cref="MemberShadow" /> can read the receiver for a member.
+        /// </summary>
+        /// <remarks>
+        ///     Only a type parameter of a containing type reads the receiver. Callers pass
+        ///     <see cref="Shadow.Opaque" /> for any other member, so the instance chain is not walked.
+        /// </remarks>
+        private static bool ReadsReceiver(ISymbol member)
+        {
+            for (var container = member.ContainingType; container is not null; container = container.ContainingType)
+            {
+                if (container.TypeParameters.Length > 0)
+                    return true;
+            }
+
+            return false;
+        }
+
+        // A reference inside a generic type reads the receiver. Any other reference uses its own declaration.
+        private Shadow MemberReferenceShadow(ISymbol member, IOperation? instance, SyntaxNode? syntax)
+        {
+            if (!ReadsReceiver(member))
+                return GetSyntaxShadow(member);
+
+            var receiver = instance is null && member.IsStatic
+                ? StaticReceiver(GetReceiverSyntax(syntax), member.ContainingType)
+                : ShadowOf(instance);
+
+            return MemberShadow(receiver, member);
+        }
+
+        // The `?.` that owns a placeholder: `values?[0]` indexes a placeholder for the receiver of the `?`.
+        private static IConditionalAccessOperation? FindConditionalAccess(IOperation placeholder)
+        {
+            for (var parent = placeholder.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is IConditionalAccessOperation access)
+                    return access;
+            }
+
+            return null;
+        }
+
+        private static IOperation? UnwrapShadowOperation(IOperation? operation)
+        {
+            while (true)
+            {
+                switch (operation)
+                {
+                    case IConversionOperation { Conversion.IsUserDefined: false } conversion:
+                        operation = conversion.Operand;
+                        continue;
+                    case IParenthesizedOperation parenthesized:
+                        operation = parenthesized.Operand;
+                        continue;
+                    case IConversionOperation:
+                        return null;
+                    default:
+                        return operation;
+                }
+            }
+        }
+
+        private static GenericNameSyntax? GetWrittenGenericName(SyntaxNode? syntax)
+        {
+            return syntax switch
+            {
+                InvocationExpressionSyntax invocation => GetWrittenGenericName(invocation.Expression),
+                GenericNameSyntax generic => generic,
+                MemberAccessExpressionSyntax { Name: GenericNameSyntax generic } => generic,
+                MemberBindingExpressionSyntax { Name: GenericNameSyntax generic } => generic,
+                _ => null
+            };
+        }
+
+        // The expression before the dot of `Type.M()` or `x.M()`.
+        internal static ExpressionSyntax? GetReceiverSyntax(SyntaxNode? syntax)
+        {
+            return syntax switch
+            {
+                InvocationExpressionSyntax invocation => GetReceiverSyntax(invocation.Expression),
+                MemberAccessExpressionSyntax access => access.Expression,
+                _ => null
+            };
+        }
+
+        /// <summary>
+        ///     Returns the shadow of the receiver of a call or method group: the instance, or the written type of a static
+        ///     member.
+        /// </summary>
+        /// <remarks>
+        ///     The result is <see cref="Shadow.Opaque" /> when the method has no generic containing type, because
+        ///     <see cref="MemberShadow" /> would not read it.
+        /// </remarks>
+        private Shadow MethodReceiver(IOperation? instance, SyntaxNode? syntax, IMethodSymbol method)
+        {
+            if (!ReadsReceiver(method))
+                return Shadow.Opaque;
+
+            return instance is not null
+                ? ShadowOf(instance)
+                : StaticReceiver(GetReceiverSyntax(syntax), method.ContainingType);
+        }
+
+        /// <summary>
+        ///     Reads a receiver that is written as a type, such as the <c>K&lt;int, Second&gt;</c> of a static call.
+        /// </summary>
+        /// <returns>
+        ///     The shadow of the written type, or the structure of <paramref name="containing" /> when the
+        ///     expression is not a type.
+        /// </returns>
+        internal Shadow StaticReceiver(SyntaxNode? expression, INamedTypeSymbol? containing)
+        {
+            if (expression is TypeSyntax type && _compilation.ContainsSyntaxTree(type.SyntaxTree) &&
+                GetSemanticModel(type).GetSymbolInfo(type).Symbol is INamedTypeSymbol)
+                return ReadType(type, containing);
+
+            return FromSymbol(containing);
+        }
+
+        private Shadow ArrayAsDefinition(Shadow value, INamedTypeSymbol definition)
+        {
+            if (value.Type is not IArrayTypeSymbol { Rank: 1 } array || definition.TypeParameters.Length != 1 ||
+                !IsArrayCompatible(definition))
+                return Shadow.Opaque;
+
+            INamedTypeSymbol? constructed = null;
+            try
+            {
+                constructed = definition.Construct(array.ElementType);
+            }
+            catch (ArgumentException)
+            {
+            }
+
+            return Shadow.Named(constructed, ImmutableArray.Create(value.Children[0]));
+        }
+
+        private static bool IsArrayCompatible(INamedTypeSymbol definition)
+        {
+            switch (definition.SpecialType)
+            {
+                case SpecialType.System_Collections_Generic_IEnumerable_T:
+                case SpecialType.System_Collections_Generic_ICollection_T:
+                case SpecialType.System_Collections_Generic_IList_T:
+                case SpecialType.System_Collections_Generic_IReadOnlyCollection_T:
+                case SpecialType.System_Collections_Generic_IReadOnlyList_T:
+                    return true;
+            }
+
+            return LaneVectors.IsSpanOrMemory(definition);
+        }
+
+        // Finds the base type or interface of `type` whose definition is `target`. A class has at most one match
+        // in its base chain. An interface target with two constructions is ambiguous.
+        private static INamedTypeSymbol? FindBase(INamedTypeSymbol type, INamedTypeSymbol target, out bool ambiguous)
+        {
+            FindBase(type, target, out ambiguous, out var found);
+            return found;
+        }
+
+        private static void FindBase(
+            INamedTypeSymbol type, INamedTypeSymbol target, out bool ambiguous, out INamedTypeSymbol? found)
+        {
+            ambiguous = false;
+            found = null;
+            for (var baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(baseType.OriginalDefinition, target))
+                {
+                    found = baseType;
+                    return;
+                }
+            }
+
+            foreach (var @interface in type.AllInterfaces)
+            {
+                if (!SymbolEqualityComparer.Default.Equals(@interface.OriginalDefinition, target))
+                    continue;
+
+                if (found is not null)
+                {
+                    ambiguous = true;
+                    found = null;
+                    return;
+                }
+
+                found = @interface;
+            }
+        }
+
+        // The type parameters of a definition and its containing types, outermost type first.
+        private static List<ITypeParameterSymbol> AllTypeParameters(INamedTypeSymbol definition)
+        {
+            var list = new List<ITypeParameterSymbol>();
+            Collect(definition.OriginalDefinition);
+            return list;
+
+            void Collect(INamedTypeSymbol type)
+            {
+                if (type.ContainingType is { } container)
+                    Collect(container);
+
+                list.AddRange(type.TypeParameters);
+            }
+        }
+
+        private static int IndexOf(List<ITypeParameterSymbol> parameters, ITypeParameterSymbol parameter)
+        {
+            for (var i = 0; i < parameters.Count; i++)
+            {
+                if (SymbolEqualityComparer.Default.Equals(parameters[i].OriginalDefinition, parameter.OriginalDefinition))
+                    return i;
+            }
+
+            return -1;
+        }
+    }
+}

@@ -64,6 +64,25 @@ Do not edit released sections by hand pretty please.
   QNT002. Arguments, spreads, and whole collections such as `float[] xs = lengths;` still pass.
 - A custom generic collection takes its element quantity from its `IEnumerable<T>` implementation. Before, it took
   the last type argument. A `Bag<A, B>` that implements `IEnumerable<A>` now holds the quantity of `A`.
+- Members of generic types take the alias of the type argument. `Second s = box.Item;` for `Box<Metre> box`,
+  `xs.Add(time)` for `List<Metre> xs`, `new List<Metre> { time }`, `new Box<Metre>(time)`, and `Apply<Metre>(time)` now
+  report QNT002 or QNT003. A raw `float` passed to such a parameter, as in `xs.Add(raw)`, reports QNT003 like any other
+  argument. A `var` loop variable over a dictionary is a `KeyValuePair`, so `kv.Value` has the value quantity.
+- Assignments, initializers, arguments, and returns compare every position of the written type. A
+  `Func<(Second, Metre)>` assigned to a `Func<(Metre, Second)>`, a `List<Second[]>` assigned to a `List<Metre[]>`, and
+  a `Dictionary<Metre, Second>` passed as a `Dictionary<Second, Metre>` now report. An `async` method that returns a
+  collection or a tuple is checked against the awaited type.
+- Collection literals are checked at every level and in every form. `Metre[][] n = [[time]];`,
+  `Metre[,] m = { { time } };`, `yield return [time];`, and the branches of `flag ? [time] : [length]` now report on
+  the element.
+- A property pattern on a generic input projects the member, so `box is { Item: Second s }` on a `Box<Metre>` reports
+  QNT002.
+- An untyped lambda parameter takes its quantity from the delegate that receives the lambda. This covers arguments,
+  returns, event handlers, conditional branches, and nested lambdas. The return of a lambda in those slots is checked
+  too.
+- A slice has the shape of its receiver. `Second[] s = lengths[1..3];` and `Span<Second> t = span[1..];` compiled before
+  and now report QNT002. An element of an `[InlineArray]` struct has the quantity of its field, so `Second s = buf[0];`
+  reports QNT002.
 
 ### New features
 
@@ -173,13 +192,23 @@ Do not edit released sections by hand pretty please.
 - A `yield return` in an iterator that returns `IEnumerable<Metre>`, `IEnumerator<Metre>`, or `IAsyncEnumerable<Metre>`
   is checked with the `return` rules. `[return: ElementQuantity]` also sets the element quantity.
 
+- A delegate call, a method group, or a member reached through a generic receiver takes the alias that the receiver
+  type writes. `Changed?.Invoke(time)` on an `event Action<Metre>`, `Make()(time)`, and `Func<Second> f = k.Get;` for
+  `K<int, Metre> k` with `class K<A, B> : G<B>` now report QNT003 or QNT004.
+
 ### Bugfixes
 
 - QNT000 for a conversion with an unknown quantity now reports the file and line of the `convert` line. The generator
   no longer emits that conversion.
+- A `var` local keeps the quantity of an initializer that ends in `!`. `var f = lengths.First()!;` and `var c = m!;`
+  no longer report a false QNT002 or QNT003.
 
 ### Other
 
+- A mismatch below the root now names its position. A delegate reads `'return of length'` or
+  `'parameter #1 of length'`, and another generic type reads `'type argument T of length'`. These positions read
+  `'elements of length'` before. The message of a collection element, a tuple element, and the root is the same. The
+  value of a dictionary reads `'type argument TValue of length'`.
 - The docs are rewritten and expanded. This covers the catalog, diagnostics, gotchas, how-it-works, missing, and install
   pages, and the README.
 
@@ -187,6 +216,8 @@ Do not edit released sections by hand pretty please.
 
 - New tests cover the code fixes, Fix All cancellation, lambda parameter caching, and tab detection.
 - The analyzer caches lambda parameter quantities and scans once for tab indentation.
+- The analyzer reads written types into trees with one quantity per type position. Generic substitution through
+  base types and interfaces replaces the separate readers for delegates and method groups.
 
 ## 0.4.0-beta.1
 
@@ -228,7 +259,8 @@ Do not edit released sections by hand pretty please.
 
 ### Bugfixes
 
-- Arrays and collections declared nullable, such as `Mole[]?` or `List<Metre>?`, keep their element quantity. Null-conditional indexing (`values?[0]`) keeps it too.
+- Arrays and collections declared nullable, such as `Mole[]?` or `List<Metre>?`, keep their element quantity.
+  Null-conditional indexing (`values?[0]`) keeps it too.
 
 ## 0.3.0-beta.2
 
