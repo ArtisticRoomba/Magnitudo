@@ -511,11 +511,21 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     difference));
         }
 
+        // A boxed number is not converted, so `object o = length;` drops no unit. A numeric target does.
+        private static bool IsBoxingTarget(ITypeSymbol? type)
+        {
+            return type is { TypeKind: TypeKind.Dynamic or TypeKind.Interface } or
+            {
+                SpecialType: SpecialType.System_Object or SpecialType.System_ValueType or SpecialType.System_Enum
+            };
+        }
+
         private static bool BreaksAssignmentRule(FlowSite site, FlowPath path, Shadow target, Shadow value)
         {
             return path switch
             {
-                FlowPath.Root => IsIncompatibleAssignment(target.Quantity, value.Quantity),
+                FlowPath.Root => IsIncompatibleAssignment(target.Quantity, value.Quantity) &&
+                                 (target.Quantity.IsKnown || !IsBoxingTarget(target.Type)),
                 FlowPath.ValueOnly => IsIncompatibleAssignment(target.Quantity, value.Quantity) &&
                                       (target.Quantity.IsKnown || site.AllowPlain && target.IsPlain),
                 _ => AreIncompatible(target.Quantity, value.Quantity)

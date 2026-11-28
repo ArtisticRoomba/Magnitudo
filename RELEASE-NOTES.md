@@ -206,6 +206,8 @@ Do not edit released sections by hand pretty please.
   no longer emits that conversion.
 - A `var` local keeps the quantity of an initializer that ends in `!`. `var f = lengths.First()!;` and `var c = m!;`
   no longer report a false QNT002 or QNT003.
+- A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and
+  `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
 
 ### Other
 

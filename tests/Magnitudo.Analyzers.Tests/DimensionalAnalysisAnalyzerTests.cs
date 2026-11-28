@@ -11734,6 +11734,56 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task BoxingAKnownQuantityDropsNoUnit()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static object s_field = default(Metre);
+                                  private static void Take(object value) { }
+                                  private static void TakeNumber(double value) { }
+
+                                  private static object Boxed(Metre length) => length;
+                                  private static object BoxedBlock(Metre length) { return length; }
+                                  private static IComparable BoxedInterface(Metre length) => length;
+                                  private static IComparable<float> BoxedGeneric(Metre length) => length;
+
+                                  internal static void Valid(Metre length, Second time)
+                                  {
+                                      object a = length;
+                                      IComparable b = length;
+                                      dynamic c = length;
+                                      ValueType d = length;
+                                      IFormattable e = length;
+                                      IComparable<float> f = length;
+                                      a = time;
+                                      s_field = length;
+                                      Take(length);
+                                      object[] g = [length];
+                                      (Metre, object) h = (length, length);
+                                  }
+
+                                  internal static void Invalid(Metre length)
+                                  {
+                                      float a = length;
+                                      double b = length;
+                                      TakeNumber(length);
+                                  }
+
+                                  private static float ReturnsPlain(Metre length) => length;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 length", "QNT002 length", "QNT004 length" }));
+    }
+
+    [Test]
     public void AnalyzerReferencesRoslynFourZero()
     {
         var floor = new Version(4, 0, 0, 0);

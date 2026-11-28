@@ -43,6 +43,7 @@ reasons a mistake gets through.
 - A method group parameter with a plain `float` on either side. Both sides need a known quantity.
 - A downcast to a generic type that is not a base of the value. The analyzer cannot map the type arguments.
 - Checks inside generic bodies. `T` is unknown there, as in `Vector<T>` helpers and generic math.
+- A `dynamic` value. `dynamic d = length;` is silent, and later reads of `d` have no quantity.
 - Flow-sensitive quantities. The first initializer fixes a `var` local, and later writes do not change it.
 - String concatenation. `"p=" + pressure + " T=" + temperature` is not a sum.
 

@@ -288,6 +288,11 @@ Metre[] ys = pascals;                // QNT002: both element quantities are know
 Func<float> f = GetLength;           // QNT004: the delegate return is a value edge
 ```
 
+A target that is not a number accepts a known value. `object o = length;`, `IComparable c = length;`,
+`dynamic d = length;`, and `return length;` from an `object` method are silent. The number is boxed and not converted,
+so no unit is lost. `double d = length;` is still [QNT002](diagnostics.md#qnt002), because a numeric target is a plain
+number.
+
 The position chooses the diagnostic. [QNT002](diagnostics.md#qnt002) is an assignment or initializer,
 [QNT003](diagnostics.md#qnt003) is an argument, and [QNT004](diagnostics.md#qnt004) is a return. A literal element and a
 tuple literal element report on the element. A spread follows the shared rule and reports on the spread, as in
