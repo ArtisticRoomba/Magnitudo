@@ -216,5 +216,20 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
             return operation;
         }
+
+        /// <summary>
+        ///     Replaces each plain numeric leaf with <see cref="Shadow.Opaque" />.
+        /// </summary>
+        /// <remarks>
+        ///     A shadow that the analyzer derives from a type it could not read has plain leaves everywhere. They are
+        ///     no claim that the target drops a unit, so a check that must not guess drops them.
+        /// </remarks>
+        internal Shadow DropPlain(Shadow shadow)
+        {
+            if (shadow.IsPlain)
+                return Shadow.Opaque;
+
+            return shadow.Kind == ShadowKind.Leaf ? shadow : shadow.MapChildren(DropPlain);
+        }
     }
 }

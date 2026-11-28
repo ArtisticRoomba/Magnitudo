@@ -121,6 +121,47 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 : null;
         }
 
+        /// <summary>
+        ///     Decides whether the declaration of the slot that receives a delegate writes a type.
+        /// </summary>
+        /// <remarks>
+        ///     A written delegate type keeps its plain leaves, because they claim that a unit is dropped. A slot that
+        ///     the analyzer derived from a type it did not read, such as a return value or a metadata parameter, gives
+        ///     no such claim.
+        /// </remarks>
+        private bool IsWrittenDelegateSlot(IDelegateCreationOperation creation)
+        {
+            if (creation.Syntax is ObjectCreationExpressionSyntax { Type: not null })
+                return true;
+
+            IOperation? current = creation.Parent;
+            while (current is IParenthesizedOperation)
+                current = current.Parent;
+
+            ISymbol? symbol = current switch
+            {
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => declarator.Symbol,
+                IFieldInitializerOperation { InitializedFields.Length: 1 } field => field.InitializedFields[0],
+                IPropertyInitializerOperation { InitializedProperties.Length: 1 } property =>
+                    property.InitializedProperties[0],
+                ISimpleAssignmentOperation { Target: { } assigned } => assigned switch
+                {
+                    IFieldReferenceOperation field => field.Field,
+                    IPropertyReferenceOperation { Property.IsIndexer: false } property => property.Property,
+                    ILocalReferenceOperation local => local.Local,
+                    IParameterReferenceOperation parameter => parameter.Parameter,
+                    _ => null
+                },
+                IArgumentOperation { Parameter: { } parameter } => parameter.OriginalDefinition,
+                _ => null
+            };
+
+            if (symbol is null)
+                return false;
+
+            return GetWrittenType(symbol) is not null;
+        }
+
         // A lambda or method group fills a slot with its own checks, so the whole delegate is not a value to compare.
         private static bool IsDelegateLiteral(IOperation? operation)
         {

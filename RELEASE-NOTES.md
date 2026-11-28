@@ -76,6 +76,9 @@ Do not edit released sections by hand pretty please.
 - Collection literals are checked at every level and in every form. `Metre[][] n = [[time]];`,
   `Metre[,] m = { { time } };`, `yield return [time];`, and the branches of `flag ? [time] : [length]` now report on
   the element.
+- A method group whose method returns a quantity into a delegate that returns a plain `float` now reports QNT004, as
+  `float x = length;` reports QNT002. `Func<float> f = GetLength;` compiled before. A tuple return is compared per
+  element.
 - A property pattern on a generic input projects the member, so `box is { Item: Second s }` on a `Box<Metre>` reports
   QNT002.
 - An untyped lambda parameter takes its quantity from the delegate that receives the lambda. This covers arguments,

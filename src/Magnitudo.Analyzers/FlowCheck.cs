@@ -528,7 +528,11 @@ public sealed partial class DimensionalAnalysisAnalyzer
         {
             var expected = target.Quantity;
             var actual = value.Quantity;
-            if (!AreIncompatible(expected, actual))
+            var incompatible = site.Position == FlowPosition.MethodGroupReturn && path != FlowPath.Shared
+                ? actual.IsKnown && IsIncompatibleAssignment(expected, actual) && (expected.IsKnown || target.IsPlain)
+                : AreIncompatible(expected, actual);
+
+            if (!incompatible)
                 return;
 
             var sharedEdge = path == FlowPath.Shared ? edge : (FlowEdge?)null;

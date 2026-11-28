@@ -8414,6 +8414,46 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task MethodGroupReturnFollowsThePlainRuleAndComparesTuplesByPosition()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static Metre GetMetre() => 0f;
+                                  private static (Metre, Second) GetMetreSecond() => (0f, 0f);
+                                  private static (Second, Metre) GetSecondMetre() => (0f, 0f);
+
+                                  internal static void Valid()
+                                  {
+                                      Func<Metre> a = GetMetre;
+                                      Func<(Metre, Second)> b = GetMetreSecond;
+                                      var d = GetMetre;
+                                  }
+
+                                  internal static void Invalid()
+                                  {
+                                      Func<float> f = GetMetre;
+                                      Func<(float, float)> c = GetMetreSecond;
+                                      Func<(Metre, Second)> g = GetSecondMetre;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}").ToArray(),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT004 GetMetre", "QNT004 GetMetreSecond", "QNT004 GetMetreSecond", "QNT004 GetSecondMetre",
+                    "QNT004 GetSecondMetre"
+                }));
+    }
+
+    [Test]
     public async Task GenericTypeMismatchNamesTheTypeArgumentUnlessItIsAnElement()
     {
         const string source = """
@@ -8996,7 +9036,6 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                   {
                                       Measure a = GetLength;
                                       Measure b = GetRaw;
-                                      Func<float> c = GetTime;
                                       Run(GetLength);
                                       Take d = UseLength;
                                       Take e = UseRaw;
@@ -9009,6 +9048,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                       Measure a = GetTime;
                                       Func<Metre> b = new Func<Metre>(GetTime);
                                       Run(GetTime);
+                                      Func<float> plain = GetTime;
                                       Take c = UseTime;
                                       Action<Metre> d = UseTime;
                                       Receive(UseTime);
@@ -9021,7 +9061,11 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(
-                new[] { "QNT004 GetTime", "QNT004 GetTime", "QNT004 GetTime", "QNT003 UseTime", "QNT003 UseTime", "QNT003 UseTime" }));
+                new[]
+                {
+                    "QNT004 GetTime", "QNT004 GetTime", "QNT004 GetTime", "QNT004 GetTime", "QNT003 UseTime",
+                    "QNT003 UseTime", "QNT003 UseTime"
+                }));
     }
 
     [Test]
