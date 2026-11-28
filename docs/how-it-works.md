@@ -325,8 +325,9 @@ A `return` is checked against the function that contains it. A local function is
 method is checked against the awaited type, so `async Task<Metre[]> M() => seconds` reports like a synchronous one.
 
 A `yield return` follows the `return` rule against the element quantity of the iterator. That quantity comes from
-`IEnumerable<Metre>`, `IEnumerator<Metre>`, `IAsyncEnumerable<Metre>`, or `[return: ElementQuantity]`. An unknown value
-is a claim, so `yield return raw;` passes.
+`IEnumerable<Metre>`, `IEnumerator<Metre>`, `IAsyncEnumerable<Metre>`, or `[return: ElementQuantity]`. The plain rule
+applies, so `yield return length;` in an `IEnumerable<float>` iterator is QNT004. An unknown value is a claim, so
+`yield return raw;` passes.
 
 A lambda is checked when it declares a return quantity, as in `Kelvin () => t`, or when it converts to a delegate with
 aliases. The delegate can be a declared type such as `delegate Metre Measure();`. It can also be a generic delegate

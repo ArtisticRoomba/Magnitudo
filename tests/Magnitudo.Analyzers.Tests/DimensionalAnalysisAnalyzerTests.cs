@@ -7675,7 +7675,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics.Count(item => item.Id == "QNT004"), Is.EqualTo(3));
+        Assert.That(diagnostics.Count(item => item.Id == "QNT004"), Is.EqualTo(4));
         Assert.That(diagnostics.Select(item => item.Id).Distinct(), Is.EquivalentTo(new[] { "QNT004" }));
     }
 
@@ -9176,6 +9176,28 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT004 s" }));
+    }
+
+    [Test]
+    public async Task YieldReturnIntoAPlainEnumerableDropsTheUnit()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal sealed class Physics
+                              {
+                                  internal IEnumerable<float> Gen(Metre m)
+                                  {
+                                      yield return m;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT004 m" }));
     }
 
     [Test]

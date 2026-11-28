@@ -399,14 +399,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
             if (operation.ReturnedValue is null)
                 return;
 
-            // An iterator of plain `float` states no quantity, so a value of any quantity is not a mismatch.
-            var target = YieldTarget(operation, context.ContainingSymbol as IMethodSymbol);
-            if (target.IsPlain)
-                return;
-
             Compare(
                 context,
-                target,
+                YieldTarget(operation, context.ContainingSymbol as IMethodSymbol),
                 ValueShadow(operation.ReturnedValue),
                 FlowPosition.Return,
                 operation.ReturnedValue,

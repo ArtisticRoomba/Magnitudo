@@ -71,7 +71,8 @@ Do not edit released sections by hand pretty please.
 - Assignments, initializers, arguments, and returns compare every position of the written type. A
   `Func<(Second, Metre)>` assigned to a `Func<(Metre, Second)>`, a `List<Second[]>` assigned to a `List<Metre[]>`, and
   a `Dictionary<Metre, Second>` passed as a `Dictionary<Second, Metre>` now report. An `async` method that returns a
-  collection or a tuple is checked against the awaited type.
+  collection or a tuple is checked against the awaited type. A `yield return` of a length in an `IEnumerable<float>`
+  iterator reports QNT004, like `return length;` from a `float` method.
 - Collection literals are checked at every level and in every form. `Metre[][] n = [[time]];`,
   `Metre[,] m = { { time } };`, `yield return [time];`, and the branches of `flag ? [time] : [length]` now report on
   the element.
