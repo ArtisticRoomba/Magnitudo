@@ -47,7 +47,7 @@ The analyzer gives every expression one of three states:
 | State | Source | Shown in messages as |
 | --- | --- | --- |
 | Known | A declared quantity, or one derived from known operands | The exponents, e.g. `length^1 time^-1`, or `dimensionless`, then the matching aliases in parentheses |
-| Literal | A numeric literal, `default`, or a discard | `numeric literal` |
+| Literal | A numeric literal, a constant of a primitive numeric type such as `float.NaN` or `int.MaxValue`, `default`, or a discard | `numeric literal` |
 | Unknown | Plain `float`, a `var` local with an unknown initializer, and anything the analyzer cannot follow | `unannotated scalar` |
 
 A literal adopts the quantity of whatever it meets, so `distance * 2f + 1f` is a length. An unknown value never causes

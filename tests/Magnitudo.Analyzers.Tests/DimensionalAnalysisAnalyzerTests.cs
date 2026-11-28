@@ -11703,6 +11703,48 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Is.EqualTo(new[] { "QNT002 buf[0]", "QNT002 buf[0] = time" }));
     }
 
+    [Test]
+    public async Task ConstantsOfPrimitiveNumericTypesAreLiterals()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void Accept(Metre m) { }
+
+                                  internal static void Run(Metre length, List<Metre> xs)
+                                  {
+                                      Accept(float.NaN);
+                                      xs.Add(float.PositiveInfinity);
+                                      Metre m = length + float.Epsilon;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task LiteralConstantFactorKeepsTheDimension()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length)
+                                  {
+                                      Second s = length * float.MaxValue;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
     private const string AddCatalog = """
                                       count | Count | global::System.Int32 | count=1
                                       length | Metre | global::System.Single | length=1

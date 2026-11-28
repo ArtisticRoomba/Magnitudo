@@ -749,6 +749,18 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>
+        ///     Tells whether a type is a primitive numeric type that declares constants such as <c>NaN</c>.
+        /// </summary>
+        /// <remarks>
+        ///     <c>System.Half</c> has no special type, so it is matched by name and namespace.
+        /// </remarks>
+        private static bool IsPrimitiveNumericType(INamedTypeSymbol type)
+        {
+            return type.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_Double ||
+                   type is { Name: "Half", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
+        }
+
+        /// <summary>
         ///     Returns the quantity that <paramref name="symbol" /> declares, or else the one that the shadow of
         ///     <paramref name="operation" /> projects through its receiver.
         /// </summary>
@@ -799,6 +811,10 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     return GetSymbolQuantity(parameter.Parameter);
                 case IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } tupleField:
                     return LeafQuantity(ShadowOf(tupleField), null);
+                case IFieldReferenceOperation { Field.IsConst: true } constant when IsPrimitiveNumericType(constant.Field.ContainingType):
+                    // `float.NaN` and `int.MaxValue` are literal values spelled as names. They have no dimension,
+                    // so they must not take the declared or projected path below.
+                    return QuantityValue.LiteralScalar;
                 case IFieldReferenceOperation field:
                     return DeclaredOrProjected(field.Field, field);
                 case IEventReferenceOperation @event:

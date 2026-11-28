@@ -273,6 +273,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return BindingShadow(declared.Local);
                 case IParameterReferenceOperation parameter:
                     return ParameterShadow(parameter.Parameter);
+                case IFieldReferenceOperation { Field.IsConst: true } constant when IsPrimitiveNumericType(constant.Field.ContainingType):
+                    // A literal value spelled as a name, like `float.NaN`. See Infer.
+                    return Shadow.Leaf(UnwrapNullable(constant.Type), QuantityValue.LiteralScalar);
                 case IFieldReferenceOperation field:
                 {
                     // A tuple field reads the element of the tuple value, also past `Item7` and through `Rest`.

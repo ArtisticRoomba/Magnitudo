@@ -98,6 +98,8 @@ Do not edit released sections by hand pretty please.
   uses an alias.
 - A public positional record needs `[property: Quantity("id")]` as well as the parameter attribute. An unqualified
   attribute reaches only the parameter, so other assemblies see a plain `float` on the property.
+- A constant of a primitive numeric type, such as `float.NaN`, `float.PositiveInfinity`, or `int.MaxValue`, is a numeric
+  literal. `span.Fill(float.NaN)` on a `Span<Density>` no longer reports QNT003.
 - QNT010 warns when a member declares a quantity that differs from the member it overrides or implements.
 - Quantities are inherited. A property, indexer, method return, or parameter without a quantity takes the quantity of
   the member it overrides or the interface member it implements. This applies to scalar, element, and `Task<T>`
