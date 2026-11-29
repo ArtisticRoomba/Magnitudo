@@ -41,6 +41,11 @@ public sealed partial class DimensionalAnalysisAnalyzer
         MethodGroupArgument,
 
         /// <summary>
+        ///     An explicit cast to a structured type. A mismatch is QNT008 and needs both sides known.
+        /// </summary>
+        Cast,
+
+        /// <summary>
         ///     The two branches of a conditional or a coalesce. A mismatch is QNT001 and needs both sides known.
         ///     The parameter name of the site holds the operator text.
         /// </summary>
@@ -443,7 +448,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         {
             var expected = target.Quantity;
             var actual = value.Quantity;
-            if (site.Position is FlowPosition.MethodGroupReturn or FlowPosition.MethodGroupArgument
+            if (site.Position is FlowPosition.MethodGroupReturn or FlowPosition.MethodGroupArgument or FlowPosition.Cast
                 or FlowPosition.Branch)
             {
                 CompareFixedLeaves(site, target, value, path, edge);
@@ -532,8 +537,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
             };
         }
 
-        // A method group and a branch pair have a fixed value. An unknown value is never a claim, and a report
-        // always points at the method group or the whole conditional.
+        // A cast, a method group, and a branch pair have a fixed value. An unknown value is never a claim, and a
+        // report always points at the cast, the method group, or the whole conditional.
         private void CompareFixedLeaves(FlowSite site, Shadow target, Shadow value, FlowPath path, FlowEdge edge)
         {
             var expected = target.Quantity;
@@ -565,13 +570,14 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     actualText,
                     expectedText,
                     difference),
-                _ => Diagnostic.Create(
+                FlowPosition.Branch => Diagnostic.Create(
                     Diagnostics.IncompatibleOperands,
                     location,
                     site.ParameterName,
                     expectedText,
                     actualText,
-                    Difference(expected, actual, OperandFactor))
+                    Difference(expected, actual, OperandFactor)),
+                _ => Diagnostic.Create(Diagnostics.IncompatibleCast, location, actualText, expectedText, difference)
             };
 
             site.Report(diagnostic);

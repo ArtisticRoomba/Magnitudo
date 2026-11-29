@@ -374,6 +374,14 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
+            // A cast to a structured type claims a quantity at every position, so the whole shape is compared.
+            if (operation is { IsImplicit: false, OperatorMethod: null, Syntax: CastExpressionSyntax cast } &&
+                ReadType(cast.Type, operation.Type) is { Kind: not (ShadowKind.Leaf or ShadowKind.Opaque or ShadowKind.TypeParameter) } castShadow)
+            {
+                Compare(context, castShadow, ValueShadow(operation.Operand), FlowPosition.Cast, operation, operation.Syntax);
+                return;
+            }
+
             if (!target.IsKnown)
                 return;
 

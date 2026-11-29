@@ -152,7 +152,7 @@ length, so `xs.Add(time)` is [QNT003](diagnostics.md#qnt003). The same holds for
 `Apply<Metre>(time)`, and for members that a type inherits from a generic base or interface.
 
 Every flow compares the positions of the target with the positions of the value. The flows are assignments,
-initializers, arguments, returns, and conversions between delegates. A `Func<(Second, Metre)>` assigned to a
+initializers, arguments, returns, casts, and conversions between delegates. A `Func<(Second, Metre)>` assigned to a
 `Func<(Metre, Second)>` reports once for each mismatched position.
 [What each position accepts](#what-each-position-accepts) gives the rule for each kind of position.
 
@@ -294,8 +294,9 @@ so no unit is lost. `double d = length;` is still [QNT002](diagnostics.md#qnt002
 number.
 
 The position chooses the diagnostic. [QNT002](diagnostics.md#qnt002) is an assignment or initializer,
-[QNT003](diagnostics.md#qnt003) is an argument, and [QNT004](diagnostics.md#qnt004) is a return. A literal element and a
-tuple literal element report on the element. A spread follows the shared rule and reports on the spread, as in
+[QNT003](diagnostics.md#qnt003) is an argument, and [QNT004](diagnostics.md#qnt004) is a return. A cast reports
+[QNT008](diagnostics.md#qnt008) at every position, so `(Metre[])seconds` is an error. A literal element and a tuple
+literal element report on the element. A spread follows the shared rule and reports on the spread, as in
 `[..seconds, length]`. Any other value reports on the whole value, once for each mismatched position.
 
 A method group has no returned expression, so it reports on the group. A return conflict is QNT004. A parameter

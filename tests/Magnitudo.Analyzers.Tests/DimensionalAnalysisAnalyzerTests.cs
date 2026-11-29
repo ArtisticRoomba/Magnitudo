@@ -8542,6 +8542,34 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task CastToAStructuredTypeComparesEveryPosition()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths, (Metre, Second) pair)
+                                  {
+                                      var a = (Metre[])lengths;
+                                      var b = ((Metre, Second))pair;
+                                      Second[] c = (Second[])[];
+                                  }
+
+                                  internal static void Invalid(Second[] seconds, (Second, Metre) swapped)
+                                  {
+                                      var a = (Metre[])seconds;
+                                      var b = ((Metre, Second))swapped;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}").ToArray(),
+            Is.EqualTo(new[] { "QNT008 (Metre[])seconds", "QNT008 ((Metre, Second))swapped", "QNT008 ((Metre, Second))swapped" }));
+    }
+
+    [Test]
     public async Task PlainCollectionElementFollowsTheScalarRule()
     {
         const string source = """

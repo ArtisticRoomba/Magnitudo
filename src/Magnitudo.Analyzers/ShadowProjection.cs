@@ -268,6 +268,11 @@ public sealed partial class DimensionalAnalysisAnalyzer
         {
             rootInferred = false;
             var original = operation;
+            if (FindExplicitCast(operation) is { } explicitCast &&
+                ReadType(((CastExpressionSyntax)explicitCast.Syntax).Type, explicitCast.Type) is
+                    { Kind: not (ShadowKind.Leaf or ShadowKind.Opaque or ShadowKind.TypeParameter) } cast)
+                return FillUnknown(cast, ShadowOf(explicitCast.Operand));
+
             operation = UnwrapShadowOperation(operation);
             switch (operation)
             {
@@ -397,6 +402,51 @@ public sealed partial class DimensionalAnalysisAnalyzer
                    SameDefinition(targetType, created)
                 ? target
                 : FromSymbol(creation.Type);
+        }
+
+        // The explicit cast that a value is, ignoring parentheses and implicit conversions. A user-defined cast
+        // computes a new value, so it is not a claim about the shape of its operand.
+        private static IConversionOperation? FindExplicitCast(IOperation? operation)
+        {
+            while (true)
+            {
+                switch (operation)
+                {
+                    case IParenthesizedOperation parenthesized:
+                        operation = parenthesized.Operand;
+                        continue;
+                    case IConversionOperation { IsImplicit: true } implicitConversion:
+                        operation = implicitConversion.Operand;
+                        continue;
+                    case IConversionOperation { Syntax: CastExpressionSyntax, Conversion.IsUserDefined: false } conversion:
+                        return conversion;
+                    default:
+                        return null;
+                }
+            }
+        }
+
+        // Keeps the shape of the cast type and takes the quantity of the operand where the cast writes none.
+        private static Shadow FillUnknown(Shadow cast, Shadow operand)
+        {
+            switch (cast.Kind)
+            {
+                case ShadowKind.Leaf:
+                    return !cast.Quantity.IsKnown && operand.Kind == ShadowKind.Leaf && operand.Quantity.IsKnown
+                        ? cast.WithQuantity(operand.Quantity)
+                        : cast;
+                case ShadowKind.Array or ShadowKind.Named
+                    when operand.Kind == cast.Kind && operand.Children.Length == cast.Children.Length:
+                {
+                    var builder = ImmutableArray.CreateBuilder<Shadow>(cast.Children.Length);
+                    for (var i = 0; i < cast.Children.Length; i++)
+                        builder.Add(FillUnknown(cast.Children[i], operand.Children[i]));
+
+                    return cast.WithChildren(builder.MoveToImmutable());
+                }
+                default:
+                    return cast;
+            }
         }
 
         // `new Metre[] { ... }` writes its type. `new[] { a, b }` has the element of its first element with a known
