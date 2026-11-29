@@ -112,13 +112,18 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// <remarks>
         ///     A receiver of <c>K&lt;A, B&gt; : G&lt;B&gt;</c> answers a parameter of <c>G&lt;T&gt;</c> from its second
         ///     child. A parameter of a type that contains the receiver type, as <c>Outer&lt;T&gt;.Inner&lt;U&gt;</c>,
-        ///     reads the first child.
+        ///     reads the first child. A parameter of <c>Nullable&lt;T&gt;</c> reads the receiver itself, because a
+        ///     nullable shadow is the shadow of its underlying type.
         /// </remarks>
         internal Shadow TypeArgument(Shadow receiver, ITypeParameterSymbol parameter)
         {
             if (parameter.TypeParameterKind != TypeParameterKind.Type ||
                 parameter.ContainingSymbol is not INamedTypeSymbol owner)
                 return Shadow.Opaque;
+
+            // A nullable value has the shadow of its underlying value, so the receiver is the type argument.
+            if (owner.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+                return receiver;
 
             if (receiver.Type is INamedTypeSymbol { IsTupleType: false } own &&
                 receiver.Kind is ShadowKind.Named or ShadowKind.Leaf)
@@ -319,6 +324,20 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 case { } indexer when (int)indexer.Kind == ImplicitIndexerReferenceKind &&
                                       GetLastChild(indexer) is { } index && IsRangeOperand(index):
                     return GetFirstChild(indexer) is { } sliced ? InferredShadow(sliced) : Shadow.Opaque;
+                case IAssignmentOperation { Target: not IDiscardOperation } assignment
+                    when assignment is ISimpleAssignmentOperation or ICompoundAssignmentOperation:
+                    // The value of an assignment is the value of its target, with the declared type.
+                    rootInferred = true;
+                    return InferredShadow(assignment.Target);
+                case IDefaultValueOperation { Syntax: DefaultExpressionSyntax { Type: { } defaultType } } defaultValue:
+                {
+                    // `default(Second)` claims a quantity. Bare `default` and `default(float)` stay literals.
+                    rootInferred = true;
+                    var written = ReadType(defaultType, defaultValue.Type);
+                    return written.Kind == ShadowKind.Leaf && !written.Quantity.IsKnown
+                        ? written.WithQuantity(QuantityValue.LiteralScalar)
+                        : written;
+                }
                 case { } inline when (int)inline.Kind == InlineArrayAccessKind:
                     return GetInlineArrayField(inline) is { } inlineField
                         ? MemberReferenceShadow(inlineField, GetFirstChild(inline), inline.Syntax)

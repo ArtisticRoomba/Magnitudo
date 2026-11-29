@@ -852,6 +852,9 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     return QuantityValue.Unknown;
                 case IArrayElementReferenceOperation arrayElement:
                     return GetElementQuantity(arrayElement.ArrayReference, arrayElement.Type);
+                case IAssignmentOperation { Target: not IDiscardOperation }
+                    when operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation:
+                    return LeafQuantity(ShadowOf(operation), null);
                 case IInvocationOperation invocation:
                 {
                     var declared = GetMethodReturnQuantity(invocation.TargetMethod);
@@ -911,6 +914,11 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     return Infer(conditionalAccess.WhenNotNull);
                 case ICoalesceOperation coalesce:
                     return Merge(Infer(coalesce.Value), Infer(coalesce.WhenNull));
+                case IDefaultValueOperation { Syntax: DefaultExpressionSyntax } writtenDefault:
+                    // `default(Second)` is a zero of a written quantity. `default(float)` stays a literal.
+                    return LeafQuantity(ShadowOf(writtenDefault), null) is { IsKnown: true } defaulted
+                        ? defaulted
+                        : QuantityValue.LiteralScalar;
                 case IObjectOrCollectionInitializerOperation:
                 case ILiteralOperation:
                 case IDefaultValueOperation:

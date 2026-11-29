@@ -11745,6 +11745,189 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT002" }));
     }
 
+    [Test]
+    public async Task AssignmentUsedAsAValueHasTheShadowOfItsTarget()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  private static Second Return(Metre length)
+                                  {
+                                      return length = 5f;
+                                  }
+
+                                  internal static void Invalid(Metre length, Second time, Second other)
+                                  {
+                                      Second a = (length = 5f);
+                                      Metre b = other = time;
+                                      Second c = (length += 5f);
+                                      var d = (length = 5f) + time;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT004 length = 5f", "QNT002 length = 5f", "QNT002 other = time", "QNT002 length += 5f",
+                    "QNT001 (length = 5f) + time"
+                }));
+    }
+
+    [Test]
+    public async Task AssignmentUsedAsAValueHasNoDiagnosticForItsOwnQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Valid(Metre length, Metre other)
+                                  {
+                                      TakeLength(length = 5f);
+                                      TakeLength(length += 5f);
+                                      TakeLength(length = other = 5f);
+                                      Metre a = (length = 5f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task NullableMembersProjectTheShadowOfTheUnderlyingValue()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Invalid(Metre length, Metre? maybe, (Metre, Second)? pair, Second time)
+                                  {
+                                      Second a = maybe.Value;
+                                      Second b = maybe.GetValueOrDefault();
+                                      _ = maybe.GetValueOrDefault(time);
+                                      if (maybe is { } present)
+                                      {
+                                          Second c = present;
+                                      }
+
+                                      var made = new Nullable<Metre>(time);
+                                      Metre d = pair.Value.Item2;
+                                      var e = maybe.Value + time;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 maybe.Value", "QNT002 maybe.GetValueOrDefault()", "QNT003 time", "QNT002 present",
+                    "QNT003 time", "QNT002 pair.Value.Item2", "QNT001 maybe.Value + time"
+                }));
+    }
+
+    [Test]
+    public async Task NullableMembersOfTheSameQuantityHaveNoDiagnostics()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Valid(Metre length, Metre? maybe, Nullable<Metre> wrapped, (Metre, Second)? pair)
+                                  {
+                                      TakeLength(maybe.Value);
+                                      TakeLength(maybe.GetValueOrDefault());
+                                      TakeLength(maybe.GetValueOrDefault(length));
+                                      if (maybe is { } present)
+                                          TakeLength(present);
+
+                                      TakeLength(wrapped.Value);
+                                      var made = new Nullable<Metre>(length);
+                                      Second a = pair.Value.Item2;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task DefaultOfAWrittenAliasHasThatQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Invalid(Metre length)
+                                  {
+                                      Metre a = default(Second);
+                                      Second b = default(Metre);
+                                      TakeLength(default(Second));
+                                      Metre[] c = default(Second[]);
+                                      var d = length + default(Second);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 default(Second)", "QNT002 default(Metre)", "QNT003 default(Second)",
+                    "QNT002 default(Second[])", "QNT001 length + default(Second)"
+                }));
+    }
+
+    [Test]
+    public async Task DefaultOfTheMatchingAliasOrNoAliasHasNoDiagnostics()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Valid(Metre length)
+                                  {
+                                      Metre a = default;
+                                      Metre b = default(Metre);
+                                      Metre c = default(float);
+                                      TakeLength(default(Metre));
+                                      TakeLength(default);
+                                      var d = length + default(Metre);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
     private const string AddCatalog = """
                                       count | Count | global::System.Int32 | count=1
                                       length | Metre | global::System.Single | length=1

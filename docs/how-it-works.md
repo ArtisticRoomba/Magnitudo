@@ -309,6 +309,11 @@ every level, as in `Metre[][] n = [[time]];`.
 
 ### Other expressions that carry a shape
 
+- An assignment used as a value has the shape of its target. `Second s = (length = 5f);` is
+  [QNT002](diagnostics.md#qnt002), and `Take(length += 5f)` passes a length.
+- `default(Second)` has the quantity of the written type. A bare `default` is a literal, and so is `default(float)`.
+- A nullable value has the shape of its underlying value, and so do its members. With `Metre? n`, `n.Value`,
+  `n.GetValueOrDefault()`, and the variable `q` of `n is { } q` are lengths. `Nullable<Metre>` reads like `Metre?`.
 - A lambda with a default value, such as `(Metre x = 5f) => x`, has a delegate type of its own. The analyzer keeps its
   parameters and its return, so calling `f()` gives a length.
 - A slice has the shape of its receiver, so `Second[] s = lengths[1..3];` is QNT002.

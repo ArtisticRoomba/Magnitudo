@@ -457,6 +457,11 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
             var generic = GetGenericName(name);
 
+            // `Nullable<Metre>` reads like `Metre?`.
+            if (generic is { TypeArgumentList.Arguments.Count: 1 } &&
+                written is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+                return ReadCore(generic.TypeArgumentList.Arguments[0], aliasDepth);
+
             if (generic is { TypeArgumentList.Arguments.Count: 1 } && LaneVectors.IsLaneVector(bound))
             {
                 // A vector has the quantity of its lanes: `Vector<Pascal>` is a pressure.
