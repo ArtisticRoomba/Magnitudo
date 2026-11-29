@@ -88,6 +88,8 @@ Do not edit released sections by hand pretty please.
   and now report QNT002. An element of an `[InlineArray]` struct has the quantity of its field, so `Second s = buf[0];`
   reports QNT002.
 - A `with` expression has the shape of its operand, so `r with { }` on a `Rec<Metre>` keeps its lengths.
+- `await` reads the result of any awaitable. `Second s = await t;` reports QNT002 for a `Task<Metre>` variable, a
+  `ValueTask<Metre>`, or a custom awaitable.
 - A target-typed `new(...)` of a generic type now checks its arguments. `Box<Metre> b = new(time);` and
   `List<Metre> l = new(seconds);` compiled before and now report QNT003.
 - An assignment used as a value has the quantity of its target. `Second s = (length = 5f);` and

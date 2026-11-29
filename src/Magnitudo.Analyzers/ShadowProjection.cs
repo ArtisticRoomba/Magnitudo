@@ -325,6 +325,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 }
                 case IWithOperation with:
                     return InferredShadow(with.Operand);
+                case IAwaitOperation awaited:
+                    return AwaitedShadow(InferredShadow(awaited.Operation));
                 case IArrayElementReferenceOperation { Indices.Length: 1 } slice when IsRangeOperand(slice.Indices[0]):
                     return InferredShadow(slice.ArrayReference);
                 case { } indexer when (int)indexer.Kind == ImplicitIndexerReferenceKind &&

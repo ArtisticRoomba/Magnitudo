@@ -898,8 +898,14 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
                     return QuantityValue.Unknown;
                 }
-                case IAwaitOperation { Operation: IInvocationOperation awaited }:
-                    return GetAwaitedQuantity(awaited.TargetMethod);
+                case IAwaitOperation awaitOperation:
+                {
+                    if (awaitOperation.Operation is IInvocationOperation awaited &&
+                        GetAwaitedQuantity(awaited.TargetMethod) is { IsKnown: true } awaitedQuantity)
+                        return awaitedQuantity;
+
+                    return LeafQuantity(ShadowOf(awaitOperation), null);
+                }
                 case { } inlineAccess when (int)inlineAccess.Kind == InlineArrayAccessKind:
                     return GetInlineArrayField(inlineAccess) is { } inlineField
                         ? DeclaredOrProjected(inlineField, inlineAccess)

@@ -11728,6 +11728,54 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task AwaitProjectsAnyAwaitable()
+    {
+        const string source = """
+                              using System;
+                              using System.Threading.Tasks;
+
+                              internal sealed class Wait<T>
+                              {
+                                  public Awaiter<T> GetAwaiter() => default;
+                              }
+
+                              internal struct Awaiter<T> : System.Runtime.CompilerServices.INotifyCompletion
+                              {
+                                  public bool IsCompleted => true;
+
+                                  public T GetResult() => default!;
+
+                                  public void OnCompleted(Action continuation) { }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static async Task Run(Task<Metre> t, ValueTask<Metre> vt, Wait<Metre> w)
+                                  {
+                                      Second fromTask = await t;
+                                      Second fromValueTask = await vt;
+                                      Second fromCustom = await w;
+                                      Second configured = await t.ConfigureAwait(false);
+                                      Metre ok = await t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 await t",
+                    "QNT002 await vt",
+                    "QNT002 await w",
+                    "QNT002 await t.ConfigureAwait(false)"
+                }));
+    }
+
+    [Test]
     public async Task ConstantsOfPrimitiveNumericTypesAreLiterals()
     {
         const string source = """

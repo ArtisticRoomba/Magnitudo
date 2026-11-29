@@ -324,6 +324,8 @@ every level, as in `Metre[][] n = [[time]];`.
 - An element of an `[InlineArray]` struct has the quantity of its field. `Second s = buf[0];` is QNT002 for a `Buf` of
   lengths.
 - A `with` expression has the shape of its operand.
+- `await` reads the result of any awaitable, including a custom one. `Second s = await t;` is QNT002 for a
+  `Task<Metre>`.
 
 ### Operators and compound assignment
 
