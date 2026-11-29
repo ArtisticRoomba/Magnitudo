@@ -147,6 +147,14 @@ public sealed partial class DimensionalAnalysisAnalyzer
         }
 
         /// <summary>
+        ///     Returns a copy with the members of an anonymous type.
+        /// </summary>
+        internal Shadow WithMembers(ImmutableDictionary<string, Shadow>? members)
+        {
+            return new Shadow(Kind, Type, Quantity, Children, members, Origin);
+        }
+
+        /// <summary>
         ///     Returns a copy with other inner positions.
         /// </summary>
         internal Shadow WithChildren(ImmutableArray<Shadow> children)

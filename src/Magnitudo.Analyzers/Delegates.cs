@@ -121,6 +121,12 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 : null;
         }
 
+        // The lambda or method group that a delegate creation converts.
+        private static IOperation? ConvertedFunction(IOperation conversion)
+        {
+            return (conversion as IDelegateCreationOperation)?.Target;
+        }
+
         /// <summary>
         ///     Decides whether the declaration of the slot that receives a delegate writes a type.
         /// </summary>
@@ -160,6 +166,112 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 return false;
 
             return GetWrittenType(symbol) is not null;
+        }
+
+        /// <summary>
+        ///     Builds the shadow of the natural delegate type of a lambda or method group that has no target, such as
+        ///     <c>var f = (Metre m) =&gt; m * 2f;</c>.
+        /// </summary>
+        /// <remarks>
+        ///     The natural type is a <c>Func</c> or <c>Action</c>. Its children are the parameters, then the return
+        ///     when the delegate has one. A lambda parameter takes its declared shadow, and the return takes the first
+        ///     returned value with a shadow. A method group reads the method through its receiver. A lambda with a
+        ///     default value gets a synthesized delegate type, and the shadow keeps its positions as members. A delegate
+        ///     type with another shape, such as a source delegate, gives <see cref="Shadow.Opaque" />.
+        /// </remarks>
+        private Shadow NaturalDelegateShadow(IOperation creation)
+        {
+            if (ConvertedDelegate(creation) is not { DelegateInvokeMethod: { } invoke } delegateType)
+                return Shadow.Opaque;
+
+            if (creation.Syntax is ObjectCreationExpressionSyntax { Type: { } written })
+                return ReadType(written, delegateType);
+
+            var children = ImmutableArray.CreateBuilder<Shadow>();
+            switch (ConvertedFunction(creation))
+            {
+                case IAnonymousFunctionOperation lambda:
+                    foreach (var parameter in lambda.Symbol.Parameters)
+                    {
+                        var shadow = ParameterShadow(parameter);
+                        children.Add(DeclaredOrStructure(shadow, parameter.Type));
+                    }
+
+                    if (!invoke.ReturnsVoid)
+                        children.Add(LambdaReturnShadow(lambda));
+
+                    break;
+                case IMethodReferenceOperation reference:
+                {
+                    var method = reference.Method;
+                    var receiver = MethodReceiver(reference.Instance, reference.Syntax, method);
+
+                    var typeArguments = WrittenMethodTypeArguments(reference.Syntax, method);
+                    foreach (var parameter in method.Parameters)
+                        children.Add(DeclaredMemberShadow(receiver, parameter, typeArguments));
+
+                    if (!invoke.ReturnsVoid)
+                        children.Add(DeclaredMemberShadow(receiver, method, typeArguments));
+
+                    break;
+                }
+                default:
+                    return Shadow.Opaque;
+            }
+
+            // A synthesized delegate has no type arguments to carry the positions, so they become members.
+            if (IsSynthesizedDelegate(delegateType))
+            {
+                var members = ImmutableDictionary.CreateBuilder<string, Shadow>();
+                for (var i = 0; i < invoke.Parameters.Length && i < children.Count; i++)
+                    members[ParameterMemberKey(i)] = children[i];
+
+                if (!invoke.ReturnsVoid && children.Count == invoke.Parameters.Length + 1)
+                    members[ReturnMemberKey] = children[children.Count - 1];
+
+                return Shadow.Leaf(delegateType, QuantityValue.Unknown).WithMembers(members.ToImmutable());
+            }
+
+            // The children must line up with the type arguments of the delegate for a projection to find them.
+            return children.Count == delegateType.TypeArguments.Length
+                ? Shadow.Named(delegateType, children.ToImmutable())
+                : Shadow.Opaque;
+        }
+
+        // The written return type of the lambda, else the first returned value that has a shadow.
+        private Shadow LambdaReturnShadow(IAnonymousFunctionOperation lambda)
+        {
+            var written = GetSyntaxShadow(lambda.Symbol);
+            if (written.Kind != ShadowKind.Opaque)
+                return written;
+
+            if (!lambda.Symbol.IsAsync && lambda.Body is { } body)
+            {
+                var pending = new Stack<IOperation>();
+                var children = new List<IOperation>();
+                pending.Push(body);
+                while (pending.Count > 0)
+                {
+                    var operation = pending.Pop();
+                    if (operation is IReturnOperation { ReturnedValue: { } returned })
+                    {
+                        var candidate = ValueShadow(returned);
+                        if (!candidate.IsEmpty)
+                            return StripOrigins(candidate);
+                    }
+
+                    // The first child must pop first, so the children go onto the stack in reverse order.
+                    children.Clear();
+                    children.AddRange(operation.Children);
+                    for (var i = children.Count - 1; i >= 0; i--)
+                    {
+                        if (children[i] is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
+                            pending.Push(children[i]);
+                    }
+                }
+            }
+
+            return FromSymbol(lambda.Symbol.ReturnType);
         }
 
         // A lambda or method group fills a slot with its own checks, so the whole delegate is not a value to compare.

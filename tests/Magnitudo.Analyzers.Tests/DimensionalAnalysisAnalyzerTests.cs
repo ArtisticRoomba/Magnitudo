@@ -11623,6 +11623,54 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task NaturalTypeLambdaCarriesItsSignature()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Second time)
+                                  {
+                                      var f = (Metre m) => m * 2f;
+                                      f(time);
+                                      Second s = f(length);
+                                      Metre ok = f(length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT003 time", "QNT002 f(length)" }));
+    }
+
+    [Test]
+    public async Task NaturalTypeMethodGroupCarriesItsSignature()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static Metre Twice(Metre m) => m;
+
+                                  internal static void Run(Metre length, Second time)
+                                  {
+                                      var g = Twice;
+                                      g(time);
+                                      Second s = g(length);
+                                      Metre ok = g(length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT003 time", "QNT002 g(length)" }));
+    }
+
+    [Test]
     public async Task TupleFieldsBeyondItem7ReadTheirElement()
     {
         const string source = """
@@ -12094,6 +12142,53 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                       TakeLength(default(Metre));
                                       TakeLength(default);
                                       var d = length + default(Metre);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task LambdaWithADefaultParameterKeepsItsNaturalDelegateShadow()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Metre length, Second time)
+                                  {
+                                      var f = (Metre x = 5f) => x;
+                                      Second a = f();
+                                      f(time);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 f()", "QNT003 time"
+                }));
+    }
+
+    [Test]
+    public async Task LambdaWithADefaultParameterOfTheMatchingQuantityHasNoDiagnostics()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+
+                                  internal static void Valid(Metre length)
+                                  {
+                                      var f = (Metre x = 5f) => x;
+                                      Metre a = f();
+                                      Metre b = f(length);
                                   }
                               }
                               """;

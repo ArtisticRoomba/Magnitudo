@@ -84,7 +84,7 @@ Do not edit released sections by hand pretty please.
   QNT002.
 - An untyped lambda parameter takes its quantity from the delegate that receives the lambda. This covers arguments,
   returns, event handlers, conditional branches, and nested lambdas. The return of a lambda in those slots is checked
-  too.
+  too. `var f = (Metre m) => m * 2f;` and `var g = GetLength;` keep their signature, so `f(time)` reports QNT003.
 - A slice has the shape of its receiver. `Second[] s = lengths[1..3];` and `Span<Second> t = span[1..];` compiled before
   and now report QNT002. An element of an `[InlineArray]` struct has the quantity of its field, so `Second s = buf[0];`
   reports QNT002.
@@ -100,6 +100,8 @@ Do not edit released sections by hand pretty please.
   QNT003.
 - `default(Second)` has the quantity of its written type. `Metre d = default(Second);` compiled before and now reports
   QNT002. A bare `default` and `default(float)` stay literals.
+- A lambda with a default parameter keeps its signature. `var f = (Metre x = 5f) => x; Second s = f();` compiled before
+  and now reports QNT002.
 
 ### New features
 

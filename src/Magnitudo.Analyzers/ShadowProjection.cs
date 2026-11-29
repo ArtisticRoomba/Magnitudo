@@ -159,12 +159,16 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     The template is the declared shadow of the original definition, or the structure of its type when no
         ///     source declaration writes one. Each type parameter of the containing types comes from the receiver.
         ///     A parameter of the method comes from <paramref name="methodTypeArguments" />. A parameter with no
-        ///     answer stays a <see cref="ShadowKind.TypeParameter" /> node.
+        ///     answer stays a <see cref="ShadowKind.TypeParameter" /> node. The members of a synthesized delegate read
+        ///     <see cref="Shadow.Members" /> of the receiver.
         /// </remarks>
         internal Shadow MemberShadow(
             Shadow receiver, ISymbol member, ImmutableArray<Shadow> methodTypeArguments = default)
         {
             var definition = member.OriginalDefinition;
+            if (receiver.Members is { } members && SynthesizedDelegateKey(definition) is { } key)
+                return members.TryGetValue(key, out var found) ? found : Shadow.Opaque;
+
             var template = GetSyntaxShadow(definition);
             if (template.Kind == ShadowKind.Opaque)
             {
@@ -355,6 +359,12 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return GetInlineArrayField(inline) is { } inlineField
                         ? MemberReferenceShadow(inlineField, GetFirstChild(inline), inline.Syntax)
                         : Shadow.Opaque;
+                case IDelegateCreationOperation delegateCreation:
+                    return NaturalDelegateShadow(delegateCreation);
+                case IAnonymousFunctionOperation { Parent: IDelegateCreationOperation lambdaCreation }:
+                    return NaturalDelegateShadow(lambdaCreation);
+                case IMethodReferenceOperation { Parent: IDelegateCreationOperation groupCreation }:
+                    return NaturalDelegateShadow(groupCreation);
                 case IObjectCreationOperation creation:
                     return creation.Syntax switch
                     {
@@ -591,18 +601,46 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Decides whether <see cref="MemberShadow" /> can read the receiver for a member.
         /// </summary>
         /// <remarks>
-        ///     Only a type parameter of a containing type reads the receiver. Callers pass
+        ///     Only a type parameter of a containing type reads the receiver. So does a member of a synthesized
+        ///     delegate, which keeps its positions in <see cref="Shadow.Members" />. Callers pass
         ///     <see cref="Shadow.Opaque" /> for any other member, so the instance chain is not walked.
         /// </remarks>
         private static bool ReadsReceiver(ISymbol member)
         {
             for (var container = member.ContainingType; container is not null; container = container.ContainingType)
             {
-                if (container.TypeParameters.Length > 0)
+                if (container.TypeParameters.Length > 0 || IsSynthesizedDelegate(container))
                     return true;
             }
 
             return false;
+        }
+
+        // The compiler gives a lambda with a default value, `ref`, or `params` parameter a delegate type of its own.
+        // The type has no type parameters, so the shadow of the lambda keeps its positions as members.
+        private static bool IsSynthesizedDelegate(INamedTypeSymbol type)
+        {
+            return type is { TypeKind: TypeKind.Delegate, IsImplicitlyDeclared: true, TypeParameters.Length: 0 };
+        }
+
+        private const string ReturnMemberKey = "return";
+
+        // The key of a parameter of a synthesized delegate in `Shadow.Members`: its ordinal.
+        private static string ParameterMemberKey(int ordinal)
+        {
+            return ordinal.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // The key of a member of a synthesized delegate in `Shadow.Members`: the ordinal of a parameter or "return".
+        private static string? SynthesizedDelegateKey(ISymbol member)
+        {
+            return member switch
+            {
+                IMethodSymbol { Name: "Invoke", ContainingType: { } owner } when IsSynthesizedDelegate(owner) => ReturnMemberKey,
+                IParameterSymbol { ContainingSymbol: IMethodSymbol { Name: "Invoke", ContainingType: { } owner } } parameter
+                    when IsSynthesizedDelegate(owner) => ParameterMemberKey(parameter.Ordinal),
+                _ => null
+            };
         }
 
         // A reference inside a generic type reads the receiver. Any other reference uses its own declaration.

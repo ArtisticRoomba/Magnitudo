@@ -357,6 +357,10 @@ An untyped lambda parameter takes the alias of the matching delegate parameter. 
 inside another lambda. A call through the delegate checks its arguments, so `f(time)` is QNT003 and an unannotated
 `f(raw)` is too.
 
+A lambda or method group with no target keeps its own signature. `var f = (Metre m) => m * 2f;` is a delegate from a
+length to a length, so `f(time)` is QNT003 and `Second s = f(length);` is QNT002. `var g = GetLength;` works the same
+way.
+
 A lambda passed as an argument follows the parameter of the method in source. With `void Run(Func<Metre> f)`, the call
 `Run(() => time)` is QNT004 on `time`. A generic method such as `T Apply<T>(Func<T> f)` writes no alias, because the
 compiler infers `T` as `float`, so `Apply(() => time)` is silent. An alias written in the method signature still
