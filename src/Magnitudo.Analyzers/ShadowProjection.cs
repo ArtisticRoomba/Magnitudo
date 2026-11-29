@@ -296,6 +296,10 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return MemberReferenceShadow(@event.Event, @event.Instance, @event.Syntax);
                 case IConditionalAccessInstanceOperation:
                     return FindConditionalAccess(operation) is { } access ? ShadowOf(access.Operation) : Shadow.Opaque;
+                case IConditionalAccessOperation { Type: { } accessType } nullConditional
+                    when !IsLeafType(accessType):
+                    // The placeholder in `WhenNotNull` reads the receiver. A leaf result goes through Infer below.
+                    return ShadowOfCore(nullConditional.WhenNotNull, out rootInferred);
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }:
                 {
                     for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
@@ -319,6 +323,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
                     return MemberShadow(receiver, method, WrittenMethodTypeArguments(invocation.Syntax, method));
                 }
+                case IWithOperation with:
+                    return InferredShadow(with.Operand);
                 case IArrayElementReferenceOperation { Indices.Length: 1 } slice when IsRangeOperand(slice.Indices[0]):
                     return InferredShadow(slice.ArrayReference);
                 case { } indexer when (int)indexer.Kind == ImplicitIndexerReferenceKind &&
@@ -343,9 +349,12 @@ public sealed partial class DimensionalAnalysisAnalyzer
                         ? MemberReferenceShadow(inlineField, GetFirstChild(inline), inline.Syntax)
                         : Shadow.Opaque;
                 case IObjectCreationOperation creation:
-                    return creation.Syntax is ObjectCreationExpressionSyntax { Type: { } createdType }
-                        ? ReadType(createdType, creation.Type)
-                        : FromSymbol(creation.Type);
+                    return creation.Syntax switch
+                    {
+                        ObjectCreationExpressionSyntax { Type: { } written } => ReadType(written, creation.Type),
+                        ImplicitObjectCreationExpressionSyntax => TargetedCreationShadow(creation),
+                        _ => FromSymbol(creation.Type)
+                    };
                 case IArrayCreationOperation array:
                     return ArrayCreationShadow(array);
                 case { } literal when (int)literal.Kind == CollectionExpressionKind:
@@ -375,6 +384,17 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return Shadow.Leaf(UnwrapNullable(original.Type), Infer(original));
                 }
             }
+        }
+
+        // `Box<Metre> b = new(s)` writes no type. The slot that receives the value gives it, and the slot always
+        // names the created type.
+        private Shadow TargetedCreationShadow(IObjectCreationOperation creation)
+        {
+            var target = TargetShadow(creation);
+            return target.Kind == ShadowKind.Named && target.Type is { } targetType && creation.Type is { } created &&
+                   SameDefinition(targetType, created)
+                ? target
+                : FromSymbol(creation.Type);
         }
 
         // `new Metre[] { ... }` writes its type. `new[] { a, b }` has the element of its first element with a known

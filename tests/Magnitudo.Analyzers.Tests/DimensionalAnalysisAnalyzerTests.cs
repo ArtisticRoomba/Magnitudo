@@ -11704,6 +11704,30 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task WithExpressionKeepsTheShadowOfItsOperand()
+    {
+        const string source = """
+                              internal sealed record Rec<T>(T Value);
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Rec<Metre> r)
+                                  {
+                                      var r2 = r with { };
+                                      Second bad = r2.Value;
+                                      Metre ok = r2.Value;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 r2.Value" }));
+    }
+
+    [Test]
     public async Task ConstantsOfPrimitiveNumericTypesAreLiterals()
     {
         const string source = """
@@ -11743,6 +11767,81 @@ public sealed class DimensionalAnalysisAnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
         Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task TargetTypedNewTakesTheShadowOfItsTarget()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal class Box<T>
+                              {
+                                  public Box(T item) { }
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeBox(Box<Metre> box) { }
+
+                                  internal static Box<Metre> Invalid(Second time, Second[] times)
+                                  {
+                                      Box<Metre> a = new(time);
+                                      KeyValuePair<int, Metre> b = new(0, time);
+                                      List<Metre> c = new(times);
+                                      Lazy<Metre> d = new(() => time);
+                                      TakeBox(new(time));
+                                      Box<Metre>[] e = [new(time)];
+                                      return new(time);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT003 time", "QNT003 time", "QNT003 times", "QNT004 time", "QNT003 time", "QNT003 time",
+                    "QNT003 time"
+                }));
+    }
+
+    [Test]
+    public async Task TargetTypedNewMatchesTheQuantityOfItsTarget()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal class Box<T>
+                              {
+                                  public Box(T item) { }
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeBox(Box<Metre> box) { }
+
+                                  internal static Box<Metre> Valid(Metre length, Metre[] lengths)
+                                  {
+                                      Box<Metre> a = new(length);
+                                      KeyValuePair<int, Metre> b = new(0, length);
+                                      List<Metre> c = new(lengths);
+                                      Lazy<Metre> d = new(() => length);
+                                      TakeBox(new(length));
+                                      Box<Metre>[] e = [new(length)];
+                                      return new(length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
     }
 
     [Test]
@@ -11956,6 +12055,59 @@ public sealed class DimensionalAnalysisAnalyzerTests
     private static string[] AsCallReports(string[] literalReports)
     {
         return literalReports.Select(item => item.Replace("QNT002", "QNT003")).ToArray();
+    }
+
+    [Test]
+    public async Task NullConditionalAccessKeepsTheShapeOfItsMember()
+    {
+        const string source = """
+                              #nullable enable
+                              internal sealed class Holder
+                              {
+                                  public Metre[] Arr = null!;
+                                  public (Metre, Second)[] Pairs = null!;
+                                  public Inner? Next = null;
+                                  public Metre[] Make() => Arr;
+                              }
+
+                              internal sealed class Inner { public Metre[] Items = null!; }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre value) { }
+
+                                  internal static void Valid(Holder? holder)
+                                  {
+                                      var a = holder?.Arr;
+                                      if (a is null) return;
+                                      TakeLength(a[0]);
+
+                                      var pairs = holder?.Pairs;
+                                      if (pairs != null)
+                                          foreach (var pair in pairs) TakeLength(pair.Item1);
+
+                                      var made = holder?.Make();
+                                      TakeLength(made![0]);
+                                      var deep = holder?.Next?.Items;
+                                      TakeLength(deep![0]);
+                                      Metre[]? same = holder?.Arr;
+                                  }
+
+                                  internal static void Invalid(Holder? holder)
+                                  {
+                                      Second[]? bad = holder?.Arr;
+                                      var a = holder?.Arr;
+                                      Second t = a![0];
+                                      Second[]? deep = holder?.Next?.Items;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 holder?.Arr", "QNT002 a![0]", "QNT002 holder?.Next?.Items" }));
     }
 
     [Test]

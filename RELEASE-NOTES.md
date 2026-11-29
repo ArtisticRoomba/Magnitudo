@@ -87,6 +87,9 @@ Do not edit released sections by hand pretty please.
 - A slice has the shape of its receiver. `Second[] s = lengths[1..3];` and `Span<Second> t = span[1..];` compiled before
   and now report QNT002. An element of an `[InlineArray]` struct has the quantity of its field, so `Second s = buf[0];`
   reports QNT002.
+- A `with` expression has the shape of its operand, so `r with { }` on a `Rec<Metre>` keeps its lengths.
+- A target-typed `new(...)` of a generic type now checks its arguments. `Box<Metre> b = new(time);` and
+  `List<Metre> l = new(seconds);` compiled before and now report QNT003.
 - An assignment used as a value has the quantity of its target. `Second s = (length = 5f);` and
   `(length = 5f) + time` compiled before and now report QNT002 and QNT001.
 - The members of a nullable value have its quantity. `Second s = maybe.Value;`, `maybe.GetValueOrDefault(time)`,
@@ -216,6 +219,9 @@ Do not edit released sections by hand pretty please.
 - The analyzer no longer reports a false QNT003 for a value that it could not follow. `Take(length = 5f)`,
   `Take(length += 5f)` and `Take(maybe.Value)` for a `Take(Metre length)` parameter pass. A raw `float` in the same
   place still reports.
+- A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
+  `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
+  `Second[]? b = holder?.Arr;` now reports QNT002.
 - A `var` local keeps the quantity of an initializer that ends in `!`. `var f = lengths.First()!;` and `var c = m!;`
   no longer report a false QNT002 or QNT003.
 - A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and

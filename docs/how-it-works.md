@@ -309,6 +309,10 @@ every level, as in `Metre[][] n = [[time]];`.
 
 ### Other expressions that carry a shape
 
+- A null-conditional access has the shape of its member. With `Metre[] Arr`, `holder?.Arr` is a `Metre[]`, and so is
+  `var a = holder?.Arr;`.
+- A target-typed `new(...)` takes the shape of the slot that receives it. `Box<Metre> b = new(time);` is
+  [QNT003](diagnostics.md#qnt003) on `time`.
 - An assignment used as a value has the shape of its target. `Second s = (length = 5f);` is
   [QNT002](diagnostics.md#qnt002), and `Take(length += 5f)` passes a length.
 - `default(Second)` has the quantity of the written type. A bare `default` is a literal, and so is `default(float)`.
@@ -319,6 +323,7 @@ every level, as in `Metre[][] n = [[time]];`.
 - A slice has the shape of its receiver, so `Second[] s = lengths[1..3];` is QNT002.
 - An element of an `[InlineArray]` struct has the quantity of its field. `Second s = buf[0];` is QNT002 for a `Buf` of
   lengths.
+- A `with` expression has the shape of its operand.
 
 ### Operators and compound assignment
 
