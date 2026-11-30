@@ -342,6 +342,8 @@ A user-defined operator is a call. The analyzer checks each operand against the 
 type. With `operator +(Vec<T>, Vec<T>)`, `Vec<Metre> + Vec<Second>` is QNT003 on the right operand. A C# 14
 `operator +=` checks its value the same way. The result has the quantity of the operator return.
 
+A tuple comparison checks each position. `(length, time) == (time, length)` is QNT001 once for each mismatched position.
+
 ### Returns, lambdas, and method groups
 
 A `return` is checked against the function that contains it. A local function is checked like a method. An `async`

@@ -90,6 +90,8 @@ Do not edit released sections by hand pretty please.
 - A user-defined operator is now a call. Each operand is checked against the parameter, as seen through the generic
   type. `Vec<Metre> + Vec<Second>` for `operator +(Vec<T>, Vec<T>)` compiled before and now reports QNT003 on the right
   operand. A C# 14 `operator +=` checks its value the same way. The result has the quantity of the operator return.
+- A tuple comparison now checks each position. `(length, time) == (time, length)` compiled before and now reports
+  QNT001 once per mismatched position, on the whole comparison.
 - A slice has the shape of its receiver. `Second[] s = lengths[1..3];` and `Span<Second> t = span[1..];` compiled before
   and now report QNT002. An element of an `[InlineArray]` struct has the quantity of its field, so `Second s = buf[0];`
   reports QNT002.

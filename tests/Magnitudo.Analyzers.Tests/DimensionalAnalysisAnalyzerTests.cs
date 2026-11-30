@@ -11835,6 +11835,36 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task TupleEqualityComparesEachPosition()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Second time, (Metre, Second) t, (Second, Metre) u)
+                                  {
+                                      bool literal = (length, time) == (time, length);
+                                      bool same = (length, time) == (length, time);
+                                      bool values = t != u;
+                                      bool ok = t == (length, time);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 (length, time) == (time, length)",
+                    "QNT001 (length, time) == (time, length)",
+                    "QNT001 t != u",
+                    "QNT001 t != u"
+                }));
+    }
+
+    [Test]
     public async Task RangesKeepTheShadowOfTheReceiver()
     {
         const string source = """

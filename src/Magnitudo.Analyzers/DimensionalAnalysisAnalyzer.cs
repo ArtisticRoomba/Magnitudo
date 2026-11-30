@@ -55,6 +55,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeBinary, OperationKind.Binary);
             startContext.RegisterOperationAction(analysis.AnalyzeAssignment, OperationKind.SimpleAssignment);
             startContext.RegisterOperationAction(analysis.AnalyzeUnary, OperationKind.Unary);
+            startContext.RegisterOperationAction(analysis.AnalyzeTupleBinary, OperationKind.TupleBinary);
             startContext.RegisterOperationAction(
                 analysis.AnalyzeCompoundAssignment,
                 OperationKind.CompoundAssignment);

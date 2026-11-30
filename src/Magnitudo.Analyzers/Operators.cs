@@ -165,5 +165,49 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
             return true;
         }
+
+        /// <summary>
+        ///     Reports QNT001 for each position of a tuple comparison whose two quantities differ.
+        /// </summary>
+        /// <remarks>
+        ///     <c>(length, time) == (time, length)</c> compares the elements pairwise, so a tuple literal and a
+        ///     tuple value take the same path. The report points at the whole comparison, because the two elements are
+        ///     not one syntax node. Each mismatched position reports once. A pair with an unknown quantity passes.
+        /// </remarks>
+        internal void AnalyzeTupleBinary(OperationAnalysisContext context)
+        {
+            var operation = (ITupleBinaryOperation)context.Operation;
+            var text = operation.OperatorKind == BinaryOperatorKind.NotEquals ? "!=" : "==";
+            CompareTuplePositions(
+                context, operation, text, InferredShadow(operation.LeftOperand), InferredShadow(operation.RightOperand));
+        }
+
+        private void CompareTuplePositions(
+            OperationAnalysisContext context, ITupleBinaryOperation operation, string text, Shadow left, Shadow right)
+        {
+            if (left.IsTuple && right.IsTuple)
+            {
+                if (left.Children.Length != right.Children.Length)
+                    return;
+
+                for (var i = 0; i < left.Children.Length; i++)
+                    CompareTuplePositions(context, operation, text, left.Children[i], right.Children[i]);
+
+                return;
+            }
+
+            if (left.Kind != ShadowKind.Leaf || right.Kind != ShadowKind.Leaf ||
+                !AreIncompatible(left.Quantity, right.Quantity))
+                return;
+
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.IncompatibleOperands,
+                    operation.Syntax.GetLocation(),
+                    text,
+                    Text(left.Quantity),
+                    Text(right.Quantity),
+                    Difference(left.Quantity, right.Quantity, OperandFactor)));
+        }
     }
 }
