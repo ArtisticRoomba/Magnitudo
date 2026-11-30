@@ -11694,6 +11694,49 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task CoalesceAssignmentChecksTheValueAgainstTheTarget()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Second time)
+                                  {
+                                      Metre? m = null;
+                                      m ??= time;
+                                      m ??= length;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 m ??= time" }));
+    }
+
+    [Test]
+    public async Task CoalesceAssignmentResultHasTheMergedQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre? m, Metre length)
+                                  {
+                                      Second bad = m ??= length;
+                                      Metre ok = m ??= length;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 m ??= length" }));
+    }
+
+    [Test]
     public async Task EventSubscriptionChecksAMethodGroup()
     {
         const string source = """

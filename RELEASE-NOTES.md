@@ -85,6 +85,7 @@ Do not edit released sections by hand pretty please.
 - An untyped lambda parameter takes its quantity from the delegate that receives the lambda. This covers arguments,
   returns, event handlers, conditional branches, and nested lambdas. The return of a lambda in those slots is checked
   too. `var f = (Metre m) => m * 2f;` and `var g = GetLength;` keep their signature, so `f(time)` reports QNT003.
+- `??=` is now checked like `=`. `Metre? m = null; m ??= time;` compiled before and now reports QNT002.
 - Inside a property accessor, `value` and the C# 14 `field` keyword take the quantity of the property.
   `Second s = value;` in a `Metre` setter and `field = time;` compiled before and now report QNT002.
 - A user-defined operator is now a call. Each operand is checked against the parameter, as seen through the generic

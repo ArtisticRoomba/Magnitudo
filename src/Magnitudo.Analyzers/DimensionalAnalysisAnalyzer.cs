@@ -53,7 +53,11 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
             var analysis = new QuantityAnalysis(startContext.Compilation, catalog);
             startContext.RegisterOperationAction(analysis.AnalyzeBinary, OperationKind.Binary);
-            startContext.RegisterOperationAction(analysis.AnalyzeAssignment, OperationKind.SimpleAssignment);
+            startContext.RegisterOperationAction(
+                analysis.AnalyzeAssignment,
+                OperationKind.SimpleAssignment,
+                OperationKind.CoalesceAssignment);
+
             startContext.RegisterOperationAction(analysis.AnalyzeUnary, OperationKind.Unary);
             startContext.RegisterOperationAction(analysis.AnalyzeTupleBinary, OperationKind.TupleBinary);
             startContext.RegisterOperationAction(
@@ -931,6 +935,8 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
                     return LeafQuantity(ShadowOf(awaitOperation), null);
                 }
+                case ICoalesceAssignmentOperation coalesceAssignment:
+                    return Merge(Infer(coalesceAssignment.Target), Infer(coalesceAssignment.Value));
                 case { } inlineAccess when (int)inlineAccess.Kind == InlineArrayAccessKind:
                     return GetInlineArrayField(inlineAccess) is { } inlineField
                         ? DeclaredOrProjected(inlineField, inlineAccess)

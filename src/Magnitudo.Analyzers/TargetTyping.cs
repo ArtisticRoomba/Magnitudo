@@ -91,7 +91,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     case IPropertyInitializerOperation { InitializedProperties.Length: 1 } property:
                         allowPlain = true;
                         return DeclaredShadow(property.InitializedProperties[0]);
-                    case ISimpleAssignmentOperation assignment when ReferenceEquals(assignment.Value, current):
+                    case IAssignmentOperation assignment when assignment is ISimpleAssignmentOperation or ICoalesceAssignmentOperation &&
+                                                              ReferenceEquals(assignment.Value, current):
                         allowPlain = true;
                         return ValueShadow(assignment.Target);
                     case IEventAssignmentOperation eventAssignment when ReferenceEquals(eventAssignment.HandlerValue, current):

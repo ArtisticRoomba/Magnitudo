@@ -245,7 +245,7 @@ For the root of a type, the place decides:
 
 | Position | Target is known | Target is unknown |
 | --- | --- | --- |
-| Assignment, initializer, `+=`, `-=` | Same dimension, a literal, or unknown | Literal, unknown, or dimensionless |
+| Assignment, initializer, `+=`, `-=`, `??=` | Same dimension, a literal, or unknown | Literal, unknown, or dimensionless |
 | `*=`, `/=` | The result must keep the target's dimension. A literal or unknown factor is accepted. | Literal, unknown, or dimensionless factor |
 | Argument | Same dimension or a literal. Unknown is an error. | Anything |
 | `params` argument | Each value is an argument checked against the element quantity | Anything |
@@ -316,7 +316,7 @@ every level, as in `Metre[][] n = [[time]];`.
 - A target-typed `new(...)` takes the shape of the slot that receives it. `Box<Metre> b = new(time);` is
   [QNT003](diagnostics.md#qnt003) on `time`.
 - An assignment used as a value has the shape of its target. `Second s = (length = 5f);` is
-  [QNT002](diagnostics.md#qnt002), and `Take(length += 5f)` passes a length.
+  [QNT002](diagnostics.md#qnt002), and `Take(length += 5f)` passes a length. `??=` keeps the rule of `??`.
 - `default(Second)` has the quantity of the written type. A bare `default` is a literal, and so is `default(float)`.
 - A nullable value has the shape of its underlying value, and so do its members. With `Metre? n`, `n.Value`,
   `n.GetValueOrDefault()`, and the variable `q` of `n is { } q` are lengths. `Nullable<Metre>` reads like `Metre?`.
