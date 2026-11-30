@@ -71,8 +71,9 @@ A `var` local takes the quantity of its initializer, so `var x = pressure;` is a
 the quantity, and later writes are checked against it like writes to a `Pascal` local. `x = time;` is
 [QNT002](diagnostics.md#qnt002) and `x *= 2f;` is fine. An initializer that is a literal or unknown leaves the local
 unknown, so `var y = 2f;` is not a claim. A trailing `!`, as in `var x = pressure!;`, changes nothing. `out var p` takes
-the quantity of the `out` parameter. [Loops, tuples, and patterns](#loops-tuples-and-patterns) covers the other places
-that declare a variable.
+the quantity of the `out` parameter. Inside a property accessor, `value` and the C# 14 `field` keyword take the quantity
+of the property. `Second s = value;` in a `Metre` setter is [QNT002](diagnostics.md#qnt002).
+[Loops, tuples, and patterns](#loops-tuples-and-patterns) covers the other places that declare a variable.
 
 A `var` collection keeps the element quantity of its initializer. After `var xs = lengths;`, the array `xs` holds
 lengths, `xs[0]` is a length, and `Second[] s = xs;` is [QNT002](diagnostics.md#qnt002). The same holds for

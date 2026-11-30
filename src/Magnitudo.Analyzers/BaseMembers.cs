@@ -58,6 +58,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         private QuantityValue GetDeclaredQuantity(
             ISymbol symbol, string attributeName, bool element, ITypeSymbol? expectedType = null)
         {
+            symbol = AccessorProperty(symbol) ?? symbol;
             var own = GetOwnQuantity(symbol, attributeName, element, expectedType);
             return own.IsKnown ? own : GetInheritedQuantity(symbol, attributeName, element, expectedType);
         }

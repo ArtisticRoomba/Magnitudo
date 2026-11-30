@@ -26,6 +26,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
             if (declared.Kind != ShadowKind.Opaque)
                 return declared;
 
+            if (AccessorProperty(parameter) is { } accessor)
+                return GetSyntaxShadow(accessor);
+
             return parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction }
                 ? LambdaParameterShadow(parameter)
                 : Shadow.Opaque;

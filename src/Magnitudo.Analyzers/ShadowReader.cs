@@ -612,6 +612,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 SingleVariableDesignationSyntax { Parent: DeclarationPatternSyntax pattern } => pattern.Type,
                 ForEachStatementSyntax forEach => forEach.Type,
                 PropertyDeclarationSyntax property => property.Type,
+                EventDeclarationSyntax @event => @event.Type,
                 IndexerDeclarationSyntax indexer => indexer.Type,
                 MethodDeclarationSyntax method => method.ReturnType,
                 LocalFunctionStatementSyntax localFunction => localFunction.ReturnType,

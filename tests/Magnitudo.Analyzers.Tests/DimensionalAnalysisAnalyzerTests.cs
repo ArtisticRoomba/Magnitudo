@@ -11723,6 +11723,39 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task PropertyAccessorsTakeThePropertyShadow()
+    {
+        const string source = """
+                              internal sealed class Box
+                              {
+                                  private static Second s_time;
+
+                                  public Metre Good { get; set => field = value * 2f; }
+
+                                  public Metre BadField { get; set => field = s_time; }
+
+                                  public Metre BadValue
+                                  {
+                                      get;
+                                      set
+                                      {
+                                          Second s = value;
+                                          field = value;
+                                      }
+                                  }
+
+                                  public Metre InitOnly { get; init { Second s = value; field = value; } }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EquivalentTo(new[] { "QNT002 field = s_time", "QNT002 value", "QNT002 value" }));
+    }
+
+    [Test]
     public async Task RangesKeepTheShadowOfTheReceiver()
     {
         const string source = """
@@ -11849,6 +11882,33 @@ public sealed class DimensionalAnalysisAnalyzerTests
                     "QNT002 await w",
                     "QNT002 await t.ConfigureAwait(false)"
                 }));
+    }
+
+    [Test]
+    public async Task EventWithAccessorsReadsItsDeclaredType()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static Action<Metre>? s_handler;
+
+                                  internal static event Action<Metre> E { add { s_handler += value; } remove { s_handler -= value; } }
+
+                                  internal static void Run()
+                                  {
+                                      E += v => { Second s = v; };
+                                      E += v => { Metre m = v; };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 v" }));
     }
 
     [Test]

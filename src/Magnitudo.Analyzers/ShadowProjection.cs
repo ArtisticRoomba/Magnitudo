@@ -292,6 +292,10 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return Shadow.Leaf(UnwrapNullable(constant.Type), QuantityValue.LiteralScalar);
                 case IFieldReferenceOperation field:
                 {
+                    // The C# 14 `field` keyword reads the backing field of the property that the accessor belongs to.
+                    if (AccessorProperty(field.Field) is { } backed)
+                        return MemberReferenceShadow(backed, field.Instance, field.Syntax);
+
                     // A tuple field reads the element of the tuple value, also past `Item7` and through `Rest`.
                     if (field.Field.ContainingType.IsTupleType && field.Instance is { } tuple &&
                         TupleFieldShadow(ShadowOf(tuple), field.Field) is { Kind: not ShadowKind.Opaque } element)
