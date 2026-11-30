@@ -363,6 +363,10 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return GetInlineArrayField(inline) is { } inlineField
                         ? MemberReferenceShadow(inlineField, GetFirstChild(inline), inline.Syntax)
                         : Shadow.Opaque;
+                case IUnaryOperation { OperatorMethod: { } unaryMethod } userUnary when IsQuantityOperator(unaryMethod):
+                    return OperatorResultShadow(unaryMethod, new[] { userUnary.Operand });
+                case IBinaryOperation { OperatorMethod: { } binaryMethod } userBinary when IsQuantityOperator(binaryMethod):
+                    return OperatorResultShadow(binaryMethod, new[] { userBinary.LeftOperand, userBinary.RightOperand });
                 case IDelegateCreationOperation delegateCreation:
                     return NaturalDelegateShadow(delegateCreation);
                 case IAnonymousFunctionOperation { Parent: IDelegateCreationOperation lambdaCreation }:

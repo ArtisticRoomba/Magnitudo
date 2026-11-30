@@ -338,6 +338,10 @@ Compound assignment follows the same rule for an unannotated numeric target. `fl
 is [QNT002](diagnostics.md#qnt002) because `total` would drop the unit. `total *= pressure` and `total /= pressure` are
 errors for the same reason, and `total *= ratio` is not. String concatenation with `+=` is not checked.
 
+A user-defined operator is a call. The analyzer checks each operand against the parameter, as seen through the generic
+type. With `operator +(Vec<T>, Vec<T>)`, `Vec<Metre> + Vec<Second>` is QNT003 on the right operand. A C# 14
+`operator +=` checks its value the same way. The result has the quantity of the operator return.
+
 ### Returns, lambdas, and method groups
 
 A `return` is checked against the function that contains it. A local function is checked like a method. An `async`

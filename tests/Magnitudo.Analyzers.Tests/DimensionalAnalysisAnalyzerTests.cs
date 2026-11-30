@@ -11756,6 +11756,85 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task UserDefinedOperatorsCheckOperandsAgainstProjectedParameters()
+    {
+        const string source = """
+                              internal readonly struct Vec<T>
+                              {
+                                  public static Vec<T> operator +(Vec<T> a, Vec<T> b) => a;
+
+                                  public static Vec<T> operator -(Vec<T> a) => a;
+                              }
+
+                              internal readonly struct Money
+                              {
+                                  public static Money operator *(Money m, Ratio r) => m;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(
+                                      Vec<Metre> lengths, Vec<Second> times, Money money, Metre length, Ratio ratio)
+                                  {
+                                      var bad = lengths + times;
+                                      var ok = lengths + lengths;
+                                      Vec<Second> wrongSum = ok;
+                                      var negated = -lengths;
+                                      Vec<Second> wrongNegation = negated;
+                                      Vec<Metre> fine = negated;
+                                      Money badMoney = money * length;
+                                      Money okMoney = money * ratio;
+                                      Money literal = money * 2f;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT003 times", "QNT002 ok", "QNT002 negated", "QNT003 length" }));
+    }
+
+    [Test]
+    public async Task UserDefinedCompoundOperatorsCheckTheValue()
+    {
+        const string source = """
+                              internal struct Acc<T>
+                              {
+                                  public void operator +=(Acc<T> o) { }
+
+                                  public void operator -=(Acc<T> o) { }
+
+                                  public void operator checked -=(Acc<T> o) { }
+                              }
+
+                              internal readonly struct Vec<T>
+                              {
+                                  public static Vec<T> operator +(Vec<T> a, Vec<T> b) => a;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Acc<Metre> a, Acc<Second> b, Vec<Metre> v, Vec<Second> w)
+                                  {
+                                      a += b;
+                                      a += a;
+                                      a -= b;
+                                      v += w;
+                                      v += v;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT003 b", "QNT003 b", "QNT003 w" }));
+    }
+
+    [Test]
     public async Task RangesKeepTheShadowOfTheReceiver()
     {
         const string source = """

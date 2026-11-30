@@ -54,6 +54,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             var analysis = new QuantityAnalysis(startContext.Compilation, catalog);
             startContext.RegisterOperationAction(analysis.AnalyzeBinary, OperationKind.Binary);
             startContext.RegisterOperationAction(analysis.AnalyzeAssignment, OperationKind.SimpleAssignment);
+            startContext.RegisterOperationAction(analysis.AnalyzeUnary, OperationKind.Unary);
             startContext.RegisterOperationAction(
                 analysis.AnalyzeCompoundAssignment,
                 OperationKind.CompoundAssignment);
@@ -257,6 +258,14 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         internal void AnalyzeBinary(OperationAnalysisContext context)
         {
             var operation = (IBinaryOperation)context.Operation;
+            if (IsQuantityOperator(operation.OperatorMethod))
+            {
+                CheckOperatorOperands(
+                    context, operation.OperatorMethod!, new[] { operation.LeftOperand, operation.RightOperand });
+
+                return;
+            }
+
             var checksOperands = RequiresEqualOperands(operation.OperatorKind);
             var isScaling = operation.OperatorKind is BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide;
             if (!(checksOperands || isScaling) || IsStringConcatenation(operation))
@@ -461,6 +470,9 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         internal void AnalyzeCompoundAssignment(OperationAnalysisContext context)
         {
             var operation = (ICompoundAssignmentOperation)context.Operation;
+            if (AnalyzeOperatorAssignment(context, operation))
+                return;
+
             CheckCompound(
                 context,
                 operation.Target,
@@ -811,6 +823,10 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         : Infer(conversion.Operand);
                 case IParenthesizedOperation parenthesized:
                     return Infer(parenthesized.Operand);
+                case IUnaryOperation { OperatorMethod: { } unaryMethod } userUnary when IsQuantityOperator(unaryMethod):
+                    return LeafQuantity(ShadowOf(userUnary), null);
+                case IBinaryOperation { OperatorMethod: { } binaryMethod } userBinary when IsQuantityOperator(binaryMethod):
+                    return LeafQuantity(ShadowOf(userBinary), null);
                 case IUnaryOperation unary when unary.OperatorKind is UnaryOperatorKind.Plus or UnaryOperatorKind.Minus:
                     return Infer(unary.Operand);
                 case ILocalReferenceOperation local:
