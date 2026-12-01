@@ -211,7 +211,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 case IInvocationOperation invocation:
                 {
                     return MemberShadow(
-                        MethodReceiver(invocation.Instance, invocation.Syntax, invocation.TargetMethod),
+                        CallReceiver(invocation),
                         parameter,
                         WrittenMethodTypeArguments(invocation.Syntax, invocation.TargetMethod));
                 }

@@ -369,13 +369,31 @@ length to a length, so `f(time)` is QNT003 and `Second s = f(length);` is QNT002
 way.
 
 A lambda passed as an argument follows the parameter of the method in source. With `void Run(Func<Metre> f)`, the call
-`Run(() => time)` is QNT004 on `time`. A generic method such as `T Apply<T>(Func<T> f)` writes no alias, because the
-compiler infers `T` as `float`, so `Apply(() => time)` is silent. An alias written in the method signature still
-counts, as in `void Declared<T>(Func<T, Metre> f)`.
+`Run(() => time)` is QNT004 on `time`. An alias written in the method signature still counts, as in
+`void Declared<T>(Func<T, Metre> f)`.
 
 A method group takes the alias from the type as written. `Func<Metre> f = Gen<Second>;` is QNT004 because the group
 writes `Second` as the type argument. `Func<Metre> f = gs.Get;` reads `G<Second>` from the declaration of `gs`. An
-inferred type argument writes no alias, so `list.Select(Id)` is silent.
+inferred type argument writes no alias, so `list.Select(Id)` is not checked.
+
+### Inferred type arguments
+
+A generic call that writes no type arguments gets them from its arguments. In `Second s = lengths.First();` the receiver
+is a `Metre[]`, so `TSource` is a length and the assignment is [QNT002](diagnostics.md#qnt002). A lambda reads the same
+answer. In `lengths.Select(x => x * 2f)` the parameter `x` is a length, and the lambda return gives `TResult`. A query
+expression is a call to the same methods, so `from x in lengths select x * 2f` works the same way. For
+`T Apply<T>(Func<T> f)`, the call `Apply(() => time)` returns a time, so `float f = Apply(() => time);` is QNT002.
+
+A lambda reads the type arguments that the other arguments bind. It also reads the ones that the lambdas before it bind.
+In `lengths.SelectMany(x => times, (x, y) => y)` the second lambda gets `y` from the return of the first. Without this
+order, `TCollection` would have no answer when the second lambda needs it. A query with two `from` clauses compiles to
+this call, so `from x in lengths from y in times select y` has times. The return of a lambda is not checked against
+what an earlier lambda bound.
+
+The first argument with a known quantity wins. A later argument with another quantity leaves the type argument without
+an answer, so `Pick(length, time)` for `T Pick<T>(T a, T b)` has an unknown result and reports nothing. A literal or a
+plain `float` never binds. Inferred type arguments feed the result of the call and the lambdas. They do not check
+arguments, so `Pick(length, raw)` is silent. A join returns the shape of its `select`.
 
 ### Params, out, and ref arguments
 

@@ -40,6 +40,8 @@ reasons a mistake gets through.
 - Whole collections and other shared positions with a plain side. `Metre[] xs = raw;`, `float[] xs = lengths;`, and
   `Plain(pascals)` pass, because a shared position needs a known quantity on both sides. An element of a literal
   follows the scalar rule, so `float[] xs = [length];` is QNT002.
+- Inferred type arguments. `Pick(length, time)` for `T Pick<T>(T a, T b)` has an unknown result and reports nothing.
+  `Pick(length, raw)` does not check `raw`.
 - A method group parameter with a plain `float` on either side. Both sides need a known quantity.
 - A downcast to a generic type that is not a base of the value. The analyzer cannot map the type arguments.
 - Checks inside generic bodies. `T` is unknown there, as in `Vector<T>` helpers and generic math.

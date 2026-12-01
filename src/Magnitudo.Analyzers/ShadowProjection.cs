@@ -332,10 +332,16 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 {
                     var method = invocation.TargetMethod;
 
-                    var receiver = MethodReceiver(invocation.Instance, invocation.Syntax, method);
+                    var receiver = CallReceiver(invocation);
 
-                    return MemberShadow(receiver, method, WrittenMethodTypeArguments(invocation.Syntax, method));
+                    var typeArguments = WrittenMethodTypeArguments(invocation.Syntax, method);
+                    if (typeArguments.IsDefault)
+                        typeArguments = InferMethodTypeArguments(invocation);
+
+                    return MemberShadow(receiver, method, typeArguments);
                 }
+                case ITranslatedQueryOperation query:
+                    return ShadowOf(query.Operation);
                 case IWithOperation with:
                     return InferredShadow(with.Operand);
                 case IAwaitOperation awaited:
@@ -528,6 +534,13 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
 
             return Shadow.Named(symbol, children.ToImmutable());
+        }
+
+        // An implicit array has a type of its own, from its elements. As an element of another implicit array it
+        // takes part in the merge, so `new[] { new[] { length }, new[] { time } }` mixes two quantities.
+        private static bool IsImplicitArray(IOperation value)
+        {
+            return SkipImplicit(value) is IArrayCreationOperation { Syntax: ImplicitArrayCreationExpressionSyntax };
         }
 
         // A tuple element reports at its own syntax, and Infer knows more than the declaration of a variable.

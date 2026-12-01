@@ -29,7 +29,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 return;
 
             // A written delegate type keeps its plain leaves. Any other slot gives no claim about a dropped unit.
-            var target = DelegateTargetShadow(creation);
+            var target = DelegateTargetShadow(creation, false);
             if (!IsWrittenDelegateSlot(creation))
                 target = DropPlain(DeclaredOrStructure(target, delegateType));
 

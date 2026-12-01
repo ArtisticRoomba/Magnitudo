@@ -8323,7 +8323,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                       Convert(m => t);
                                       Declared((float x) => d);
                                       Named(() => d);
-                                      float inferred = Apply(() => t);
+                                      Second derived = Apply(() => t);
                                       Metre viaInference = Apply(() => d);
                                   }
 
@@ -8539,6 +8539,137 @@ public sealed class DimensionalAnalysisAnalyzerTests
                     "Cannot assign 'parameter #1 of length' (Metre) to 'parameter #1 of time' (Second)",
                     "Cannot assign 'return of length' (Metre) to 'return of time' (Second)"
                 }));
+    }
+
+    [Test]
+    public async Task LaterLambdaKeepsTheTypeArgumentThatAnArgumentBound()
+    {
+        const string source = """
+                              using System;
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  private static void Take(Metre length) { }
+
+                                  private static void Fold<T>(T seed, Func<T, T> step, Action<T> sink) { }
+
+                                  internal static void Invalid(Metre length, Metre[] lengths)
+                                  {
+                                      Fold(length, s => s * s, s => Take(s));
+                                      lengths.Aggregate((Metre)0, (acc, x) => acc * x, acc => { Take(acc); return 0; });
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT004 s * s", "QNT004 acc * x" }));
+    }
+
+    [Test]
+    public async Task QueryWithTwoFromClausesKeepsTheQuantityOfEachVariable()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeMetre(Metre length) { }
+
+                                  internal static void Valid(Metre[] lengths, Second[] times)
+                                  {
+                                      Metre a = (from x in lengths from y in times select x).First();
+                                      Second b = (from x in lengths from y in times select y).First();
+                                      TakeMetre((from x in lengths from y in lengths select y).First());
+                                  }
+
+                                  internal static void Invalid(Metre[] lengths, Second[] times)
+                                  {
+                                      Metre a = (from x in lengths from y in times select y).First();
+                                      Second b = (from x in lengths from y in times select x).First();
+                                      TakeMetre((from x in lengths from y in times select y).First());
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 (from x in lengths from y in times select y).First()",
+                    "QNT002 (from x in lengths from y in times select x).First()",
+                    "QNT003 (from x in lengths from y in times select y).First()"
+                }));
+    }
+
+    [Test]
+    public async Task SelectManyResultSelectorTakesTheElementOfTheCollectionSelector()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths, Second[] times)
+                                  {
+                                      Second a = lengths.SelectMany(x => times, (x, y) => y).First();
+                                      Metre b = lengths.SelectMany(x => times, (x, y) => x).First();
+                                      Second c = lengths.SelectMany(x => times).First();
+                                      Area d = lengths.SelectMany(x => times, (x, y) => x * y).First();
+                                  }
+
+                                  internal static void Invalid(Metre[] lengths, Second[] times)
+                                  {
+                                      Metre a = lengths.SelectMany(x => times, (x, y) => y).First();
+                                      Second b = lengths.SelectMany(x => times, (x, y) => x).First();
+                                      Metre c = lengths.SelectMany(x => times).First();
+                                      Second d = lengths.SelectMany(x => times, (x, y) => x * y).First();
+                                  }
+                              }
+                              """;
+
+        const string catalog = Catalog + "\narea | Area | global::System.Single | length=1,time=1";
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 lengths.SelectMany(x => times, (x, y) => y).First()",
+                    "QNT002 lengths.SelectMany(x => times, (x, y) => x).First()",
+                    "QNT002 lengths.SelectMany(x => times).First()",
+                    "QNT002 lengths.SelectMany(x => times, (x, y) => x * y).First()"
+                }));
+    }
+
+    [Test]
+    public async Task LaterLambdaReturnIsNotCheckedAgainstAnEarlierLambdaReturn()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths, Second[] times)
+                                  {
+                                      var a = lengths.SelectMany(x => times, (x, y) => y);
+                                      var b = lengths.Join(times, x => x, y => y, (x, y) => y);
+                                      var c = lengths.GroupBy(x => times[0], x => x, (k, g) => k);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
     }
 
     [Test]
@@ -12064,6 +12195,157 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task InferredTypeArgumentGivesTheResultOfAnExtensionCall()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths)
+                                  {
+                                      Metre m = lengths.First();
+                                      Metre n = lengths.Where(x => x > 0f).First();
+                                  }
+
+                                  internal static void Invalid(Metre[] lengths)
+                                  {
+                                      Second s = lengths.First();
+                                      Second t = lengths.Where(x => x > 0f).First();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EquivalentTo(new[] { "QNT002 lengths.First()", "QNT002 lengths.Where(x => x > 0f).First()" }));
+    }
+
+    [Test]
+    public async Task LambdaParameterAndReturnTakeTheInferredTypeArguments()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths)
+                                  {
+                                      Metre[] m = lengths.Select(x => x * 2f).ToArray();
+                                      _ = lengths.Select(x => { Metre t = x; return t; });
+                                  }
+
+                                  internal static void Invalid(Metre[] lengths)
+                                  {
+                                      Second[] s = lengths.Select(x => x * 2f).ToArray();
+                                      _ = lengths.Select(x => { Second t = x; return t; });
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EquivalentTo(new[] { "QNT002 lengths.Select(x => x * 2f).ToArray()", "QNT002 x" }));
+    }
+
+    [Test]
+    public async Task InferredLambdaReturnGivesTheResultOfAGenericCall()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static T Apply<T>(Func<T> f) => f();
+
+                                  internal static void Valid(Metre length)
+                                  {
+                                      Metre m = Apply(() => length);
+                                  }
+
+                                  internal static void Invalid(Metre length)
+                                  {
+                                      Second t = Apply(() => length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 Apply(() => length)" }));
+    }
+
+    [Test]
+    public async Task ConflictingTypeArgumentsGiveAnUnknownResultAndNoArgumentChecks()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static T Pick<T>(T a, T b) => a;
+
+                                  internal static void Valid(Metre length, Second time, float raw)
+                                  {
+                                      Metre m = Pick(length, length);
+                                      Second s = Pick(length, time);
+                                      Second t = Pick(time, length);
+                                      Metre u = Pick(length, raw);
+                                      Metre v = Pick(raw, length);
+                                  }
+
+                                  internal static void Invalid(Metre length)
+                                  {
+                                      Second s = Pick(length, length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 Pick(length, length)" }));
+    }
+
+    [Test]
+    public async Task QueryExpressionBindsTheRangeVariable()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths)
+                                  {
+                                      var q = from x in lengths select x;
+                                      Metre[] m = q.ToArray();
+                                      Metre[] n = (from x in lengths where x > 0f select x * 2f).ToArray();
+                                  }
+
+                                  internal static void Invalid(Metre[] lengths)
+                                  {
+                                      var q = from x in lengths select x;
+                                      Second[] s = q.ToArray();
+                                      Second[] t = (from x in lengths select x * 2f).ToArray();
+                                      var r = from x in lengths select x;
+                                      foreach (var y in r) { Second u = y; }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EquivalentTo(new[] { "QNT002 q.ToArray()", "QNT002 (from x in lengths select x * 2f).ToArray()", "QNT002 y" }));
+    }
+
+    [Test]
     public async Task ConstantsOfPrimitiveNumericTypesAreLiterals()
     {
         const string source = """
@@ -12491,6 +12773,51 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT002 holder?.Arr", "QNT002 a![0]", "QNT002 holder?.Next?.Items" }));
+    }
+
+    [Test]
+    public async Task VarKeepsTheShapeOfAnInitializerWithTheNullForgivingOperator()
+    {
+        const string source = """
+                              #nullable enable
+                              using System.Linq;
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre value) { }
+
+                                  internal static void Valid(List<Metre> lengths, Metre length, Metre[]? array)
+                                  {
+                                      var a = lengths.First()!;
+                                      TakeLength(a);
+                                      var b = length!;
+                                      TakeLength(b);
+                                      var c = array!;
+                                      TakeLength(c[0]);
+                                      var d = (length + length)!;
+                                      TakeLength(d);
+                                      var e = ((array))!;
+                                      TakeLength(e[0]);
+                                  }
+
+                                  internal static void Invalid(List<Metre> lengths, Metre length, Metre[]? array)
+                                  {
+                                      var a = lengths.First()!;
+                                      Second t = a;
+                                      var b = length!;
+                                      Second u = b;
+                                      var c = array!;
+                                      Second v = c[0];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 a", "QNT002 b", "QNT002 c[0]" }));
     }
 
     [Test]

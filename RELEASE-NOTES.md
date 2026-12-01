@@ -101,6 +101,12 @@ Do not edit released sections by hand pretty please.
   `ValueTask<Metre>`, or a custom awaitable.
 - An event that declares `add` and `remove` accessors reads its written type. `E += v => { Second s = v; };` for
   `event Action<Metre> E` reports QNT002.
+- A generic call that writes no type arguments now infers them from its arguments. `Second s = lengths.First();` and
+  `Second[] s = lengths.Select(x => x * 2f).ToArray();` compiled before and now report QNT002. An untyped lambda
+  parameter takes the inferred quantity, so `x` in `lengths.Select(x => ...)` and in `from x in lengths select x` is a
+  length. `Apply(() => time)` for `T Apply<T>(Func<T> f)` returns a `Second`, so `float f = Apply(() => time);` reports
+  QNT002. Arguments that disagree, as in `Pick(length, time)`, give an unknown result. Inferred type arguments do not
+  check arguments.
 - A target-typed `new(...)` of a generic type now checks its arguments. `Box<Metre> b = new(time);` and
   `List<Metre> l = new(seconds);` compiled before and now report QNT003.
 - An assignment used as a value has the quantity of its target. `Second s = (length = 5f);` and
@@ -112,6 +118,8 @@ Do not edit released sections by hand pretty please.
   QNT002. A bare `default` and `default(float)` stay literals.
 - A lambda with a default parameter keeps its signature. `var f = (Metre x = 5f) => x; Second s = f();` compiled before
   and now reports QNT002.
+- A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
+  variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
 
 ### New features
 

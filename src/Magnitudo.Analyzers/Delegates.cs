@@ -63,7 +63,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     parameter.Ordinal >= invoke.OriginalDefinition.Parameters.Length)
                     continue;
 
-                var target = DelegateTargetShadow(creation);
+                var target = DelegateTargetShadow(creation, readsParameters: true);
                 if (target.Kind == ShadowKind.Opaque)
                     continue;
 
@@ -78,7 +78,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
             return Shadow.Opaque;
         }
 
-        // The lambda that declares a parameter. An untyped parameter names its lambda in syntax.
+        // The lambda that declares a parameter. An untyped parameter names its lambda in syntax. The compiler declares
+        // the parameter of a query clause, such as the `x` of `from x in xs select x`, so the search starts at the
+        // outermost query that contains the lambda.
         private IEnumerable<IAnonymousFunctionOperation> FindParameterLambdas(IParameterSymbol parameter)
         {
             foreach (var declaration in SourceDeclarations(parameter))
@@ -90,21 +92,54 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 if (GetSemanticModel(syntax).GetOperation(lambdaSyntax) is IAnonymousFunctionOperation lambda)
                     yield return lambda;
             }
+
+            if (!parameter.DeclaringSyntaxReferences.IsEmpty ||
+                parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } owner)
+                yield break;
+
+            foreach (var syntax in SourceDeclarations(owner))
+            {
+                var query = syntax.AncestorsAndSelf().OfType<QueryExpressionSyntax>().LastOrDefault();
+                if (query is null || GetSemanticModel(syntax).GetOperation(query) is not { } root)
+                    continue;
+
+                var found = root.DescendantsAndSelf()
+                    .OfType<IAnonymousFunctionOperation>()
+                    .FirstOrDefault(function => SymbolEqualityComparer.Default.Equals(function.Symbol, owner));
+
+                if (found is not null)
+                    yield return found;
+            }
         }
 
         /// <summary>
         ///     Finds the shadow of the delegate that a lambda or method group converts to.
         /// </summary>
         /// <param name="creation">The delegate conversion of the lambda or method group.</param>
+        /// <param name="useInferred">
+        ///     <see langword="true" /> to project the parameter of a generic call with the type arguments that the other
+        ///     arguments infer. A check of a method group passes <see langword="false" />, because an inferred type
+        ///     argument writes no alias.
+        /// </param>
+        /// <param name="readsParameters">
+        ///     <see langword="true" /> when the caller reads a parameter of the lambda. The projection then also holds
+        ///     what the delegates before the lambda bind. A caller that checks the return keeps this off, because the
+        ///     return of an earlier delegate would otherwise become the expected return of this one.
+        /// </param>
         /// <returns>
         ///     The type of <c>new Func&lt;Metre&gt;(Method)</c> as written, or the shadow of the slot that receives
         ///     the delegate. A slot that the analyzer cannot name gives <see cref="Shadow.Opaque" />.
         /// </returns>
-        private Shadow DelegateTargetShadow(IOperation creation)
+        private Shadow DelegateTargetShadow(
+            IOperation creation, bool useInferred = true, bool readsParameters = false)
         {
-            return creation.Syntax is ObjectCreationExpressionSyntax { Type: { } written }
-                ? ReadType(written, creation.Type)
-                : TargetShadow(creation);
+            if (creation.Syntax is ObjectCreationExpressionSyntax { Type: { } written })
+                return ReadType(written, creation.Type);
+
+            if (useInferred && InferredDelegateTarget(creation, readsParameters) is { Kind: not ShadowKind.Opaque } inferred)
+                return inferred;
+
+            return TargetShadow(creation);
         }
 
         /// <summary>
@@ -258,7 +293,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     var operation = pending.Pop();
                     if (operation is IReturnOperation { ReturnedValue: { } returned })
                     {
-                        var candidate = ValueShadow(returned);
+                        var candidate = NaturalValueShadow(returned);
                         if (!candidate.IsEmpty)
                             return StripOrigins(candidate);
                     }
