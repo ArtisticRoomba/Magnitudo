@@ -91,7 +91,12 @@ interface IShape { [Quantity("length")] float Width { get; } }
 class Box : IShape { public float Width => 1f; }
 ```
 
-A member that declares a different quantity than its base member gets [QNT010](diagnostics.md#qnt010).
+A generic base works the same way. The analyzer reads the type arguments from the base list of the derived type. In
+`class Box : IShape<Metre>`, the member `T Width { get; }` of `IShape<T>` is a length, so a plain `float Width` in
+`Box` inherits it. A base that reaches the member through another generic base, such as `Mid<U> : B<U>`, also resolves.
+
+A member that declares a different quantity than its base member gets [QNT010](diagnostics.md#qnt010). The check
+compares every position, so `(Metre, Second)` against `(Metre, Metre)` reports.
 
 A delegate declaration works like a method signature. After `delegate Metre Scale(Second t);`, the call `scale(t)` or
 `scale.Invoke(t)` is a length, and `scale(distance)` is [QNT003](diagnostics.md#qnt003). `[return: Quantity("length")]`

@@ -8002,6 +8002,179 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task GenericInterfaceImplementationInheritsTheWrittenArgument()
+    {
+        const string source = """
+                              internal interface IShape<T>
+                              {
+                                  T Width { get; }
+                              }
+
+                              internal sealed class Box : IShape<Metre>
+                              {
+                                  public float Width => 1f;
+                              }
+
+                              internal static class Use
+                              {
+                                  internal static void Run(Box box)
+                                  {
+                                      Second s = box.Width;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task GenericBaseOverrideInheritsTheWrittenArgument()
+    {
+        const string source = """
+                              internal class B<T>
+                              {
+                                  public virtual T Get() => default!;
+                              }
+
+                              internal sealed class D : B<Metre>
+                              {
+                                  public override float Get()
+                                  {
+                                      Second t = default;
+                                      return t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT004" }));
+    }
+
+    [Test]
+    public async Task GenericBaseThroughAnIntermediateTypeIsProjected()
+    {
+        const string source = """
+                              internal class B<T>
+                              {
+                                  public virtual T Get() => default!;
+                              }
+
+                              internal class Mid<U> : B<U>
+                              {
+                              }
+
+                              internal sealed class D : Mid<Metre>
+                              {
+                                  public override Second Get() => default;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Where(item => item.Id == "QNT010").Select(item => SpanText(item)), Is.EqualTo(new[] { "Second" }));
+    }
+
+    [Test]
+    public async Task OverrideOfGenericBaseWithAnotherQuantityReportsQnt010()
+    {
+        const string source = """
+                              internal class B<T>
+                              {
+                                  public virtual T Get() => default!;
+                              }
+
+                              internal sealed class D : B<Metre>
+                              {
+                                  public override Second Get() => default;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var reported = diagnostics.Where(item => item.Id == "QNT010").ToArray();
+        Assert.That(
+            reported.Select(item => $"{SpanText(item)} {item.GetMessage()}"),
+            Is.EqualTo(new[]
+            {
+                "Second 'D.Get' has quantity 'time' (Second), but 'B.Get' declares 'length' (Metre)"
+            }));
+    }
+
+    [Test]
+    public async Task OverrideOfGenericBaseWithTheSameQuantityDoesNotReportQnt010()
+    {
+        const string source = """
+                              internal class B<T>
+                              {
+                                  public virtual T Get() => default!;
+                              }
+
+                              internal sealed class D : B<Metre>
+                              {
+                                  public override Metre Get() => default;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task OverrideOfTupleReturnReportsQnt010AtTheElement()
+    {
+        const string source = """
+                              internal class B
+                              {
+                                  public virtual (Metre, Metre) Pair() => default;
+                              }
+
+                              internal sealed class D : B
+                              {
+                                  public override (Metre, Second) Pair() => default;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var reported = diagnostics.Where(item => item.Id == "QNT010").ToArray();
+        Assert.That(
+            reported.Select(item => item.GetMessage()),
+            Is.EqualTo(new[]
+            {
+                "'D.Pair' has quantity 'time' (Second), but 'B.Pair' declares 'length' (Metre)"
+            }));
+    }
+
+    [Test]
+    public async Task CovariantReturnComparesLikeAnOverride()
+    {
+        const string source = """
+                              internal class B
+                              {
+                                  public virtual Metre[] Get() => default!;
+                              }
+
+                              internal sealed class D : B
+                              {
+                                  public override Second[] Get() => default!;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Where(item => item.Id == "QNT010").Select(item => item.GetMessage()),
+            Is.EqualTo(new[]
+            {
+                "'D.Get' has quantity 'elements of time' (Second), but 'B.Get' declares 'elements of length' (Metre)"
+            }));
+    }
+
+    [Test]
     public async Task DisagreeingInterfacesGiveTheFirstQuantityWithoutQnt010()
     {
         const string source = """
@@ -8538,6 +8711,46 @@ public sealed class DimensionalAnalysisAnalyzerTests
                     "Cannot assign 'return of time' (Second) to 'return of length' (Metre)",
                     "Cannot assign 'parameter #1 of length' (Metre) to 'parameter #1 of time' (Second)",
                     "Cannot assign 'return of length' (Metre) to 'return of time' (Second)"
+                }));
+    }
+
+    [Test]
+    public async Task BaseConflictMessageNamesThePosition()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal class B
+                              {
+                                  public virtual Func<Metre> Get() => default!;
+                                  public virtual Dictionary<Metre, int> Map() => default!;
+                                  public virtual (Metre, Metre) Pair() => default;
+                                  public virtual Metre[] Many() => default!;
+                              }
+
+                              internal sealed class D : B
+                              {
+                                  public override Func<Second> Get() => default!;
+                                  public override Dictionary<Second, int> Map() => default!;
+                                  public override (Metre, Second) Pair() => default;
+                                  public override Second[] Many() => default!;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Where(item => item.Id == "QNT010").Select(item => item.GetMessage()),
+            Is.EqualTo(
+                new[]
+                {
+                    "'D.Get' has quantity 'return of time' (Second), but 'B.Get' declares 'return of length' (Metre)",
+                    "'D.Map' has quantity 'type argument TKey of time' (Second), " +
+                    "but 'B.Map' declares 'type argument TKey of length' (Metre)",
+                    "'D.Pair' has quantity 'time' (Second), but 'B.Pair' declares 'length' (Metre)",
+                    "'D.Many' has quantity 'elements of time' (Second), " +
+                    "but 'B.Many' declares 'elements of length' (Metre)"
                 }));
     }
 
@@ -12975,6 +13188,83 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT002 length", "QNT002 length", "QNT004 length" }));
+    }
+
+    [Test]
+    public async Task BaseConflictMessageNamesDelegateAndPointerPositions()
+    {
+        const string source = """
+                              using System;
+
+                              internal unsafe class B
+                              {
+                                  public virtual Action<Metre> Act() => default!;
+                                  public virtual delegate*<Metre, Metre> Pointer() => default;
+                                  public virtual delegate*<Metre, Metre> Returning() => default;
+                                  public virtual Metre* Pointee() => default;
+                              }
+
+                              internal unsafe sealed class D : B
+                              {
+                                  public override Action<Second> Act() => default!;
+                                  public override delegate*<Second, Metre> Pointer() => default;
+                                  public override delegate*<Metre, Second> Returning() => default;
+                                  public override Second* Pointee() => default;
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Where(item => item.Id == "QNT010").Select(item => item.GetMessage()),
+            Is.EqualTo(
+                new[]
+                {
+                    "'D.Act' has quantity 'parameter #1 of time' (Second), " +
+                    "but 'B.Act' declares 'parameter #1 of length' (Metre)",
+                    "'D.Pointer' has quantity 'parameter #1 of time' (Second), " +
+                    "but 'B.Pointer' declares 'parameter #1 of length' (Metre)",
+                    "'D.Returning' has quantity 'return of time' (Second), " +
+                    "but 'B.Returning' declares 'return of length' (Metre)",
+                    "'D.Pointee' has quantity 'pointee of time' (Second), " +
+                    "but 'B.Pointee' declares 'pointee of length' (Metre)"
+                }));
+    }
+
+    [Test]
+    public async Task BaseConflictMessageNamesAnExplicitImplementationAsWritten()
+    {
+        const string source = """
+                              internal interface IG<T>
+                              {
+                                  T Get();
+                                  T Value { get; }
+                                  T this[int index] { get; }
+                                  void Set(T value);
+                              }
+
+                              internal sealed class Xeb : IG<Metre>
+                              {
+                                  Second IG<Metre>.Get() => default;
+                                  Second IG<Metre>.Value => default;
+                                  Second IG<Metre>.this[int index] => default;
+                                  void IG<Metre>.Set(Second value) { }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Where(item => item.Id == "QNT010").Select(item => item.GetMessage()),
+            Is.EqualTo(
+                new[]
+                {
+                    "'Xeb.IG<Metre>.Get' has quantity 'time' (Second), but 'IG.Get' declares 'length' (Metre)",
+                    "'Xeb.IG<Metre>.Value' has quantity 'time' (Second), but 'IG.Value' declares 'length' (Metre)",
+                    "'Xeb.IG<Metre>.this[]' has quantity 'time' (Second), but 'IG.this[]' declares 'length' (Metre)",
+                    "'Xeb.IG<Metre>.Set.value' has quantity 'time' (Second), " +
+                    "but 'IG.Set.value' declares 'length' (Metre)"
+                }));
     }
 
     [Test]

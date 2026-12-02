@@ -17,6 +17,9 @@ Do not edit released sections by hand pretty please.
   builds with `-warnaserror` fails until it adds the attributes.
 - QNT010 is a new warning for a member whose quantity conflicts with its base member. A project that builds with
   `-warnaserror` fails until it fixes the declaration.
+- QNT010 now compares every position of the written type and substitutes the type arguments of generic bases. An
+  override of `T Get()` in `class D : B<Metre>` that returns `Second` now reports, and so does a `(Metre, Second)`
+  override of a `(Metre, Metre)` member.
 - A transcendental function such as `Exp`, `Log`, or `Sin` now needs a dimensionless argument and gives a dimensionless
   result. `MathF.Sin(length)` reports QNT006, and `Kelvin t = MathF.Exp(raw);` reports QNT002. Both compiled before.
 - `Pow` with a variable exponent now reports QNT006 for a base or exponent with a dimension. `MathF.Pow(length, n)`
@@ -240,6 +243,8 @@ Do not edit released sections by hand pretty please.
 - A delegate call, a method group, or a member reached through a generic receiver takes the alias that the receiver
   type writes. `Changed?.Invoke(time)` on an `event Action<Metre>`, `Make()(time)`, and `Func<Second> f = k.Get;` for
   `K<int, Metre> k` with `class K<A, B> : G<B>` now report QNT003 or QNT004.
+- A member that overrides or implements a member of a generic base now inherits the quantity that the derived type
+  writes for the type argument. `class Box : IShape<Metre>` makes `float Width` a length.
 
 ### Bugfixes
 
@@ -255,13 +260,15 @@ Do not edit released sections by hand pretty please.
   no longer report a false QNT002 or QNT003.
 - A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and
   `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
+- QNT010 compares the parameters and return of a function pointer and the pointee of a pointer. An override of
+  `Metre* Get()` that returns `Second*` compiled before and now reports.
 
 ### Other
 
 - A mismatch below the root now names its position. A delegate reads `'return of length'` or
   `'parameter #1 of length'`, and another generic type reads `'type argument T of length'`. These positions read
-  `'elements of length'` before. The message of a collection element, a tuple element, and the root is the same. The
-  value of a dictionary reads `'type argument TValue of length'`.
+  `'elements of length'` before, and QNT010 read them as `'length'`. The message of a collection element, a tuple
+  element, and the root is the same. The value of a dictionary reads `'type argument TValue of length'`.
 - The docs are rewritten and expanded. This covers the catalog, diagnostics, gotchas, how-it-works, missing, and install
   pages, and the README.
 

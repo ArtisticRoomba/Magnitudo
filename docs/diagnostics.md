@@ -178,6 +178,7 @@ Dictionary<int, Second> d = byIndex;   // byIndex is a Dictionary<int, Metre>
 ```
 
 A tuple element and the root keep the plain form, as in `Cannot assign 'length' (Metre) to 'time' (Second)`.
+[QNT010](#qnt010) names positions the same way.
 
 A collection expression, an array initializer, and a spread check each element against the target. The report goes on
 the element:
@@ -485,8 +486,9 @@ class Derived : Base { public override Second Size() => 1f; }
 // warning QNT010: 'Derived.Size' has quantity 'time' (Second), but 'Base.Size' declares 'length' (Metre)
 ```
 
-The rule covers properties, indexers, method returns, parameters, and element quantities. It reports at the type of the
-member or parameter. A member that conflicts with several base members gets one report for each. The fix is to change
+The rule covers properties, indexers, method returns, parameters, and element quantities. It compares every position of
+the written type, including tuple elements and the type arguments of a generic base. In `class D : B<Metre>`, an
+override of `T Get()` that returns `Second` reports. It reports at the type of the member or parameter. A member that conflicts with several base members gets one report for each. The fix is to change
 the quantity of the member or of the base member.
 
 A member with no quantity of its own that implements interfaces with different quantities takes the first one and

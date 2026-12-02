@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Magnitudo.Analyzers;
@@ -9,6 +10,211 @@ public sealed partial class DimensionalAnalysisAnalyzer
 {
     internal sealed partial class QuantityAnalysis
     {
+        /// <summary>
+        ///     Returns the shadow that the base list of <paramref name="derived" /> writes for the type
+        ///     <paramref name="owner" />.
+        /// </summary>
+        /// <param name="derived">The type that overrides or implements a member.</param>
+        /// <param name="owner">The generic type that declares the base member.</param>
+        /// <param name="depth">The depth of the walk through intermediate base types.</param>
+        /// <returns>
+        ///     The shadow of the base list entry, such as <c>IShape&lt;Metre&gt;</c>. An entry that only derives from
+        ///     <paramref name="owner" /> is projected through its own base list. The result is
+        ///     <see cref="Shadow.Opaque" /> when no declaration in this compilation names the base.
+        /// </returns>
+        private Shadow BaseListShadow(INamedTypeSymbol derived, INamedTypeSymbol owner, int depth = 0)
+        {
+            if (depth > MaxAliasDepth)
+                return Shadow.Opaque;
+
+            foreach (var declaration in SourceDeclarations(derived))
+            {
+                if (declaration is not BaseTypeDeclarationSyntax { BaseList: { } list })
+                    continue;
+
+                foreach (var entry in list.Types)
+                {
+                    var shadow = ReadType(entry.Type, null);
+                    if (shadow.Type is not INamedTypeSymbol named || !DerivesFrom(named, owner))
+                        continue;
+
+                    if (SameDefinition(named, owner))
+                        return shadow;
+
+                    var parameters = AllTypeParameters(named.OriginalDefinition);
+                    var inner = BaseListShadow(named.OriginalDefinition, owner, depth + 1);
+                    if (inner.Kind != ShadowKind.Opaque && shadow.Children.Length == parameters.Count)
+                    {
+                        return Substitute(
+                            inner,
+                            parameter =>
+                            {
+                                var index = IndexOf(parameters, parameter);
+                                return index < 0 ? null : shadow.Children[index];
+                            });
+                    }
+
+                    var aligned = AsDefinition(shadow, owner);
+                    if (aligned.Kind != ShadowKind.Opaque)
+                        return aligned;
+                }
+            }
+
+            return Shadow.Opaque;
+        }
+
+        private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol owner)
+        {
+            var definition = owner.OriginalDefinition;
+            if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, definition))
+                return true;
+
+            // An interface that the type implements twice is ambiguous for FindBase, and it is still a base.
+            return FindBase(type, definition, out var ambiguous) is not null || ambiguous;
+        }
+
+        /// <summary>
+        ///     Returns the shadow that stands for the base type of an override or implementation, as the derived
+        ///     type writes it.
+        /// </summary>
+        /// <remarks>
+        ///     The result is <see cref="Shadow.Opaque" /> when the base member belongs to a type with no type
+        ///     parameters, because the base member then needs no substitution.
+        /// </remarks>
+        private Shadow BaseReceiver(ISymbol symbol, ISymbol baseSymbol)
+        {
+            var baseOwner = (baseSymbol.OriginalDefinition is IParameterSymbol baseParameter
+                ? baseParameter.ContainingSymbol
+                : baseSymbol.OriginalDefinition).ContainingType;
+
+            var derivedOwner = (symbol is IParameterSymbol parameter ? parameter.ContainingSymbol : symbol).ContainingType;
+            if (baseOwner is null || derivedOwner is null)
+                return Shadow.Opaque;
+
+            for (var container = baseOwner; container is not null; container = container.ContainingType)
+            {
+                if (container.TypeParameters.Length > 0)
+                    return BaseListShadow(derivedOwner, baseOwner);
+            }
+
+            return Shadow.Opaque;
+        }
+
+        /// <summary>
+        ///     Reads the quantity that a base member declares, with the type arguments that the derived type writes.
+        /// </summary>
+        /// <remarks>
+        ///     When the base member is not in a generic type, or the derived type writes no alias for it, this is
+        ///     <see cref="GetDeclaredQuantity" /> of the base member. A base member that inherits through a second
+        ///     generic base is not projected.
+        /// </remarks>
+        private QuantityValue GetBaseQuantity(
+            ISymbol symbol, ISymbol baseSymbol, string attributeName, bool element, ITypeSymbol? expectedType)
+        {
+            var receiver = BaseReceiver(symbol, baseSymbol);
+            if (receiver.Kind != ShadowKind.Opaque)
+            {
+                var attributed = GetAttributeQuantity(QuantityAttributes(baseSymbol), attributeName);
+                if (attributed.IsKnown)
+                    return attributed;
+
+                var shadow = MemberShadow(receiver, baseSymbol);
+                var projected = LeafQuantity(element ? LegacyElementOf(shadow) : shadow, expectedType);
+                if (projected.IsKnown)
+                    return projected;
+            }
+
+            return GetDeclaredQuantity(baseSymbol, attributeName, element, expectedType);
+        }
+
+        // The written shadow of a member plus the quantities of its own attributes. A Task return takes the
+        // awaited quantity from [Quantity].
+        private Shadow OwnDeclaredShadow(ISymbol symbol, bool task)
+        {
+            return OverlayAttributes(GetSyntaxShadow(symbol), symbol, task);
+        }
+
+        private Shadow OverlayAttributes(Shadow shadow, ISymbol symbol, bool task)
+        {
+            var attributes = QuantityAttributes(symbol);
+            var root = GetAttributeQuantity(attributes, QuantityAttributeName);
+            return task
+                ? Overlay(shadow, QuantityValue.Unknown, root)
+                : Overlay(shadow, root, GetAttributeQuantity(attributes, ElementQuantityAttributeName));
+        }
+
+        // The shadow of a base member as the derived type sees it: the projected written type, then the
+        // attributes and inherited quantities of the base member in the positions that are still unknown.
+        private Shadow BaseMemberShadow(ISymbol symbol, ISymbol baseSymbol, bool task)
+        {
+            var shadow = OverlayAttributes(MemberShadow(BaseReceiver(symbol, baseSymbol), baseSymbol), baseSymbol, task);
+            var root = task || IsKnownLeaf(shadow)
+                ? QuantityValue.Unknown
+                : GetDeclaredQuantity(baseSymbol, QuantityAttributeName, false);
+
+            var elementShadow = LegacyElementOf(shadow);
+            var element = IsKnownLeaf(elementShadow)
+                ? QuantityValue.Unknown
+                : task
+                    ? GetDeclaredQuantity(baseSymbol, QuantityAttributeName, true)
+                    : GetDeclaredQuantity(baseSymbol, ElementQuantityAttributeName, true);
+
+            return Overlay(shadow, root, element);
+        }
+
+        private static bool IsKnownLeaf(Shadow shadow)
+        {
+            return shadow.Kind == ShadowKind.Leaf && shadow.Quantity.IsKnown;
+        }
+
+        // Walks both shadows together and collects each position where both sides are known and disagree. A position
+        // below the root carries the last edge that led to it, so the message can name it. A tuple only groups
+        // positions and keeps the edge of its parent. The awaited quantity of a task is the quantity of the member,
+        // so the argument of the task itself has no edge.
+        private void CollectBaseConflicts(
+            Shadow own, Shadow other, FlowEdge? edge, bool task,
+            List<(QuantityValue Own, QuantityValue Base, FlowEdge? Edge)> found)
+        {
+            switch (own.Kind)
+            {
+                case ShadowKind.Leaf when other.Kind == ShadowKind.Leaf:
+                    if (AreIncompatible(own.Quantity, other.Quantity))
+                        found.Add((own.Quantity, other.Quantity, edge));
+
+                    break;
+                case ShadowKind.Array when other.Kind == ShadowKind.Array:
+                    CollectBaseConflicts(own.Children[0], other.Children[0], new FlowEdge(own, 0), task, found);
+                    break;
+                case ShadowKind.Pointer when other.Kind == ShadowKind.Pointer:
+                    CollectBaseConflicts(own.Children[0], other.Children[0], new FlowEdge(own, 0), task, found);
+                    break;
+                case ShadowKind.FunctionPointer when other.Kind == ShadowKind.FunctionPointer &&
+                                                     own.Children.Length == other.Children.Length:
+                    for (var i = 0; i < own.Children.Length; i++)
+                        CollectBaseConflicts(own.Children[i], other.Children[i], new FlowEdge(own, i), task, found);
+
+                    break;
+                case ShadowKind.Named when other.Kind == ShadowKind.Named &&
+                                           own.Children.Length == other.Children.Length &&
+                                           own.Type is not null && other.Type is not null &&
+                                           SameDefinition(own.Type, other.Type):
+                {
+                    var plain = task && edge is null && IsTaskType(own.Type);
+                    for (var i = 0; i < own.Children.Length; i++)
+                    {
+                        CollectBaseConflicts(
+                            own.Children[i],
+                            other.Children[i],
+                            own.IsTuple ? edge : plain ? null : new FlowEdge(own, i),
+                            task,
+                            found);
+                    }
+
+                    break;
+                }
+            }
+        }
+
         private QuantityValue GetSymbolElementQuantity(ISymbol symbol)
         {
             return GetDeclaredQuantity(symbol, ElementQuantityAttributeName, true);
@@ -105,7 +311,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
             var result = QuantityValue.Unknown;
             foreach (var baseSymbol in GetBaseSymbols(symbol))
             {
-                result = GetDeclaredQuantity(baseSymbol, attributeName, element, expectedType);
+                result = GetBaseQuantity(symbol, baseSymbol, attributeName, element, expectedType);
                 if (result.IsKnown)
                     break;
             }
@@ -237,42 +443,64 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 return;
 
             // `Task<Metre>` has the awaited quantity. Reading it as elements too would report twice.
-            var lookups = symbol is IMethodSymbol method && IsTaskType(method.ReturnType)
-                ? new[] { (QuantityAttributeName, true) }
-                : new[] { (QuantityAttributeName, false), (ElementQuantityAttributeName, true) };
+            var task = symbol is IMethodSymbol method && IsTaskType(method.ReturnType);
+            var own = OwnDeclaredShadow(symbol, task);
+            if (own.Kind == ShadowKind.Opaque)
+                return;
 
-            foreach (var (attributeName, element) in lookups)
+            var found = new List<(QuantityValue Own, QuantityValue Base, FlowEdge? Edge)>();
+            foreach (var baseSymbol in bases)
             {
-                var own = GetOwnQuantity(symbol, attributeName, element);
-                if (!own.IsKnown)
-                    continue;
-
-                var isElements = attributeName == ElementQuantityAttributeName;
-                foreach (var baseSymbol in bases)
+                found.Clear();
+                CollectBaseConflicts(own, BaseMemberShadow(symbol, baseSymbol, task), null, task, found);
+                foreach (var (ownQuantity, baseQuantity, edge) in found)
                 {
-                    var inherited = GetDeclaredQuantity(baseSymbol, attributeName, element);
-                    if (!AreIncompatible(own, inherited))
-                        continue;
-
                     context.ReportDiagnostic(
                         Diagnostic.Create(
                             Diagnostics.ConflictingBaseQuantity,
                             GetTypeLocation(symbol),
                             Describe(symbol),
-                            isElements ? ElementsText(own) : Text(own),
+                            QuantityAt(edge, ownQuantity),
                             Describe(baseSymbol),
-                            isElements ? ElementsText(inherited) : Text(inherited)));
+                            QuantityAt(edge, baseQuantity)));
                 }
             }
         }
 
         private static string Describe(ISymbol symbol)
         {
-            return symbol is IParameterSymbol parameter
-                ? Describe(parameter.ContainingSymbol is IMethodSymbol { AssociatedSymbol: { } associated }
+            if (symbol is IParameterSymbol parameter)
+            {
+                return Describe(parameter.ContainingSymbol is IMethodSymbol { AssociatedSymbol: { } associated }
                     ? associated
-                    : parameter.ContainingSymbol) + "." + parameter.Name
-                : symbol.ContainingType.Name + "." + (symbol is IPropertySymbol { IsIndexer: true } ? "this[]" : symbol.Name);
+                    : parameter.ContainingSymbol) + "." + parameter.Name;
+            }
+
+            return symbol.ContainingType.Name + "." + MemberName(symbol);
+        }
+
+        // An explicit implementation is named `IG<Metre>.Get` as written. The symbol name has the erased type
+        // arguments, as in `IG<System.Single>.Get`, and that hides the alias.
+        private static string MemberName(ISymbol symbol)
+        {
+            foreach (var reference in symbol.DeclaringSyntaxReferences)
+            {
+                var written = reference.GetSyntax() switch
+                {
+                    MethodDeclarationSyntax { ExplicitInterfaceSpecifier: { } specifier } method =>
+                        specifier.Name.WithoutTrivia() + "." + method.Identifier.ValueText,
+                    PropertyDeclarationSyntax { ExplicitInterfaceSpecifier: { } specifier } property =>
+                        specifier.Name.WithoutTrivia() + "." + property.Identifier.ValueText,
+                    IndexerDeclarationSyntax { ExplicitInterfaceSpecifier: { } specifier } =>
+                        specifier.Name.WithoutTrivia() + ".this[]",
+                    _ => null
+                };
+
+                if (written is not null)
+                    return written;
+            }
+
+            return symbol is IPropertySymbol { IsIndexer: true } ? "this[]" : symbol.Name;
         }
 
         private Location GetTypeLocation(ISymbol symbol)
