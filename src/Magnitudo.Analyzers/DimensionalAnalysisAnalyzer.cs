@@ -73,6 +73,10 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeArgument, OperationKind.Argument);
             startContext.RegisterOperationAction(analysis.AnalyzeReturn, OperationKind.Return);
             startContext.RegisterOperationAction(analysis.AnalyzeInvocation, OperationKind.Invocation);
+            startContext.RegisterOperationAction(
+                analysis.AnalyzeExtensionReceiver,
+                OperationKind.Invocation,
+                OperationKind.PropertyReference);
             startContext.RegisterOperationAction(analysis.AnalyzeCast, OperationKind.Conversion);
             startContext.RegisterOperationAction(analysis.AnalyzeConditional, OperationKind.Conditional);
             startContext.RegisterOperationAction(analysis.AnalyzeCoalesce, OperationKind.Coalesce);

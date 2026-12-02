@@ -395,6 +395,15 @@ an answer, so `Pick(length, time)` for `T Pick<T>(T a, T b)` has an unknown resu
 plain `float` never binds. Inferred type arguments feed the result of the call and the lambdas. They do not check
 arguments, so `Pick(length, raw)` is silent. A join returns the shape of its `select`.
 
+A member of a C# 14 extension block takes the type parameters of the block from the receiver. With
+`extension<T>(IEnumerable<T> xs)` and a `T Head` property, `lengths.Head` on a `Metre[]` is a length.
+
+The receiver also meets the parameter of the block. A classic extension method such as `Plus(this Metre x, Metre y)`
+receives the receiver as its first argument. A block member has no such argument, so the analyzer compares the receiver
+with the block parameter itself. With `extension(Metre x)`, the call `time.Plus(length)` and the property `time.Doubled`
+are [QNT003](diagnostics.md#qnt003) on `time`. A generic block binds its type parameters from the receiver, so it never
+conflicts with it.
+
 ### Params, out, and ref arguments
 
 A `params` parameter checks each value of the expanded call against its element. `Sum(a, time)` reports QNT003 for

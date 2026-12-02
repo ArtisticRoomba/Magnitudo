@@ -18,6 +18,12 @@ public sealed partial class DimensionalAnalysisAnalyzer
         // Asks for the answer after every delegate, as the result of the call uses it.
         private const int AllDelegates = -1;
 
+        // Roslyn 4.0.1 has neither property. Roslyn 5 has both on INamedTypeSymbol, so the analyzer reads them by name.
+        private static readonly PropertyInfo? s_isExtensionProperty = typeof(INamedTypeSymbol).GetProperty("IsExtension");
+
+        private static readonly PropertyInfo? s_extensionParameterProperty =
+            typeof(INamedTypeSymbol).GetProperty("ExtensionParameter");
+
         // The type arguments of a call, after the non-delegate arguments and after each leading run of its lambdas and
         // method groups. The key is the syntax node, which compares by reference, and the length of the run. Two
         // threads can compute the same entry, and both get the same answer.
@@ -27,7 +33,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         [ThreadStatic] private static HashSet<(SyntaxNode Syntax, int DelegateCount)>? t_inferenceGuard;
 
         /// <summary>
-        ///     The shadows that unification bound to the type parameters of one generic method.
+        ///     The shadows that unification bound to the type parameters of one generic method or extension block.
         /// </summary>
         /// <remarks>
         ///     A parameter has no entry when no argument gave a known quantity. A parameter in conflict has no entry
@@ -462,6 +468,50 @@ public sealed partial class DimensionalAnalysisAnalyzer
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        ///     Decides whether a type is a C# 14 extension block.
+        /// </summary>
+        /// <remarks>
+        ///     Roslyn 4.0.1 has no such type, so the answer comes from reflection. It is <see langword="false" /> when the
+        ///     host runs an older Roslyn. A block is always nested in a static class, so any other type skips the
+        ///     reflection call.
+        /// </remarks>
+        private static bool IsExtensionBlock(INamedTypeSymbol type)
+        {
+            return s_isExtensionProperty is not null && type.ContainingType is { IsStatic: true } &&
+                   ReadOptionalProperty(s_isExtensionProperty, type) is true;
+        }
+
+        private static IParameterSymbol? ExtensionParameterOf(INamedTypeSymbol type)
+        {
+            return ReadOptionalProperty(s_extensionParameterProperty, type) as IParameterSymbol;
+        }
+
+        /// <summary>
+        ///     Binds the type parameters of an extension block to the shadow of the receiver.
+        /// </summary>
+        /// <param name="block">The extension block that declares the member.</param>
+        /// <param name="receiver">The shadow of the value that the member is called on.</param>
+        /// <remarks>
+        ///     The receiver is not an instance of the block type. The block writes the receiver as its extension
+        ///     parameter, so <c>extension&lt;T&gt;(IEnumerable&lt;T&gt; xs)</c> meets a <c>Metre[]</c> at <c>T</c>.
+        /// </remarks>
+        private TypeArgumentBindings BindExtensionBlock(INamedTypeSymbol block, Shadow receiver)
+        {
+            block = block.OriginalDefinition;
+            var bindings = new TypeArgumentBindings(block, block.TypeParameters.Length);
+            if (ExtensionParameterOf(block) is { } extensionParameter)
+            {
+                var template = DeclaredOrStructure(
+                    GetSyntaxShadow(extensionParameter.OriginalDefinition),
+                    extensionParameter.OriginalDefinition.Type);
+
+                Unify(bindings, template, receiver, 0);
+            }
+
+            return bindings;
         }
     }
 }

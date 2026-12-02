@@ -159,8 +159,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     The template is the declared shadow of the original definition, or the structure of its type when no
         ///     source declaration writes one. Each type parameter of the containing types comes from the receiver.
         ///     A parameter of the method comes from <paramref name="methodTypeArguments" />. A parameter with no
-        ///     answer stays a <see cref="ShadowKind.TypeParameter" /> node. The members of a synthesized delegate read
-        ///     <see cref="Shadow.Members" /> of the receiver.
+        ///     answer stays a <see cref="ShadowKind.TypeParameter" /> node. The members of a C# 14 extension block
+        ///     take their type parameters from the extension parameter instead, matched against the receiver. The
+        ///     members of a synthesized delegate read <see cref="Shadow.Members" /> of the receiver.
         /// </remarks>
         internal Shadow MemberShadow(
             Shadow receiver, ISymbol member, ImmutableArray<Shadow> methodTypeArguments = default)
@@ -184,13 +185,19 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
 
             var method = definition as IMethodSymbol ?? (definition as IParameterSymbol)?.ContainingSymbol as IMethodSymbol;
+            TypeArgumentBindings? extension = null;
             return Substitute(
                 template,
                 parameter =>
                 {
                     Shadow? result = null;
                     if (parameter.TypeParameterKind == TypeParameterKind.Type)
-                        result = TypeArgument(receiver, parameter);
+                    {
+                        // The receiver of an extension block member is not an instance of the block type.
+                        result = parameter.ContainingSymbol is INamedTypeSymbol owner && IsExtensionBlock(owner)
+                            ? (extension ??= BindExtensionBlock(owner, receiver)).Get(parameter.Ordinal)
+                            : TypeArgument(receiver, parameter);
+                    }
                     else if (parameter.TypeParameterKind == TypeParameterKind.Method &&
                              !methodTypeArguments.IsDefault &&
                              method is not null &&
@@ -622,9 +629,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Decides whether <see cref="MemberShadow" /> can read the receiver for a member.
         /// </summary>
         /// <remarks>
-        ///     Only a type parameter of a containing type reads the receiver. So does a member of a synthesized
-        ///     delegate, which keeps its positions in <see cref="Shadow.Members" />. Callers pass
-        ///     <see cref="Shadow.Opaque" /> for any other member, so the instance chain is not walked.
+        ///     Only a type parameter of a containing type (an extension block included) reads the receiver. So does a
+        ///     member of a synthesized delegate, which keeps its positions in <see cref="Shadow.Members" />. Callers
+        ///     pass <see cref="Shadow.Opaque" /> for any other member, so the instance chain is not walked.
         /// </remarks>
         private static bool ReadsReceiver(ISymbol member)
         {

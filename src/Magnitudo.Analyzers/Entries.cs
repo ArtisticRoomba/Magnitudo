@@ -194,6 +194,45 @@ public sealed partial class DimensionalAnalysisAnalyzer
         }
 
         /// <summary>
+        ///     Reports QNT003 when the receiver of a C# 14 extension block member differs from the block parameter.
+        /// </summary>
+        /// <remarks>
+        ///     <c>extension(Metre x) { public Metre Plus(Metre y) =&gt; x + y; }</c> called as <c>time.Plus(length)</c>
+        ///     has no argument for <c>x</c>, so the receiver is the instance of the call. The receiver follows the
+        ///     argument rule against the parameter of the block, projected through the receiver. A generic block binds
+        ///     its type parameters from the receiver, so it never conflicts with it.
+        /// </remarks>
+        internal void AnalyzeExtensionReceiver(OperationAnalysisContext context)
+        {
+            var (instance, member) = context.Operation switch
+            {
+                IInvocationOperation invocation => (invocation.Instance, (ISymbol)invocation.TargetMethod),
+                IPropertyReferenceOperation property => (property.Instance, property.Property),
+                _ => (null, null!)
+            };
+
+            if (instance is null || member.IsStatic || member.ContainingType is not { } block ||
+                !IsExtensionBlock(block) || ExtensionParameterOf(block.OriginalDefinition) is not { } parameter)
+                return;
+
+            var definition = parameter.OriginalDefinition;
+            var value = ValueShadow(instance);
+            var target = OverlayDeclared(DeclaredOrStructure(MemberShadow(value, definition), definition.Type), definition);
+
+            if (target.IsUnconstrained)
+                return;
+
+            Compare(
+                context,
+                target,
+                value,
+                FlowPosition.Argument,
+                instance,
+                instance.Syntax,
+                definition.Name);
+        }
+
+        /// <summary>
         ///     Returns the shadow of the parameter that an argument binds to, as seen through the receiver of the call.
         /// </summary>
         /// <remarks>

@@ -107,6 +107,9 @@ Do not edit released sections by hand pretty please.
   length. `Apply(() => time)` for `T Apply<T>(Func<T> f)` returns a `Second`, so `float f = Apply(() => time);` reports
   QNT002. Arguments that disagree, as in `Pick(length, time)`, give an unknown result. Inferred type arguments do not
   check arguments.
+- A member of a C# 14 extension block takes the type parameters of the block from the receiver.
+  `Second s = lengths.Head;` for `extension<T>(IEnumerable<T> xs) { public T Head => ...; }` compiled before and now
+  reports QNT002.
 - A target-typed `new(...)` of a generic type now checks its arguments. `Box<Metre> b = new(time);` and
   `List<Metre> l = new(seconds);` compiled before and now report QNT003.
 - An assignment used as a value has the quantity of its target. `Second s = (length = 5f);` and
@@ -118,6 +121,9 @@ Do not edit released sections by hand pretty please.
   QNT002. A bare `default` and `default(float)` stay literals.
 - A lambda with a default parameter keeps its signature. `var f = (Metre x = 5f) => x; Second s = f();` compiled before
   and now reports QNT002.
+- The receiver of a C# 14 extension block member is checked against the block parameter. With
+  `extension(Metre x) { public Metre Plus(Metre y) => x + y; }`, `time.Plus(length)` and `time.Doubled` compiled before
+  and now report QNT003 on `time`. A generic block such as `extension<T>(IEnumerable<T> xs)` stays silent.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
 

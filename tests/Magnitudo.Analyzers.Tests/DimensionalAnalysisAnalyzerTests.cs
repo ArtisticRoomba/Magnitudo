@@ -12388,6 +12388,53 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ExtensionBlockMembersBindTheirTypeParametersToTheReceiver()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+                              using System.Linq;
+
+                              internal static class Extensions
+                              {
+                                  extension<T>(IEnumerable<T> xs)
+                                  {
+                                      public T Head => xs.First();
+                                      public T Second() => xs.First();
+                                  }
+
+                                  extension(List<Metre> xs)
+                                  {
+                                      public Metre First2 => xs[0];
+                                      public Second Wrong => xs[0];
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths, List<Metre> list)
+                                  {
+                                      Metre m = lengths.Head;
+                                      Metre n = lengths.Second();
+                                      Metre o = list.First2;
+                                  }
+
+                                  internal static void Invalid(Metre[] lengths, List<Metre> list)
+                                  {
+                                      Second s = lengths.Head;
+                                      Second t = lengths.Second();
+                                      Second u = list.First2;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EquivalentTo(new[] { "QNT004 xs[0]", "QNT002 lengths.Head", "QNT002 lengths.Second()", "QNT002 list.First2" }));
+    }
+
+    [Test]
     public async Task TargetTypedNewTakesTheShadowOfItsTarget()
     {
         const string source = """
@@ -12690,6 +12737,66 @@ public sealed class DimensionalAnalysisAnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
         Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task ExtensionBlockReceiversAreCheckedAgainstTheBlockParameter()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+                              using System.Linq;
+
+                              internal static class Extensions
+                              {
+                                  extension(Metre x)
+                                  {
+                                      public Metre Plus(Metre y) => x + y;
+                                      public Metre Doubled => x * 2f;
+                                      public static Metre Zero => 0f;
+                                  }
+
+                                  extension(List<Metre> list)
+                                  {
+                                      public Metre Head => list[0];
+                                  }
+
+                                  extension<T>(IEnumerable<T> xs)
+                                  {
+                                      public T First2 => xs.First();
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Metre length, Second time, List<Second> times)
+                                  {
+                                      var a = time.Plus(length);
+                                      var b = time.Doubled;
+                                      var c = times.Head;
+                                  }
+
+                                  internal static void Valid(Metre length, List<Metre> lengths, Second[] times)
+                                  {
+                                      Metre a = length.Plus(length);
+                                      Metre b = length.Doubled;
+                                      Metre c = lengths.Head;
+                                      Metre d = lengths.First2;
+                                      Second e = times.First2;
+                                      Metre f = 5f.Plus(length);
+                                      Metre g = Metre.Zero;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT003 time", "QNT003 time", "QNT003 times" }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Argument has quantity 'time' (Second), but parameter 'x' requires 'length' (Metre)"));
     }
 
     private const string AddCatalog = """

@@ -226,6 +226,9 @@ requires 'elements of length' (Metre)`, followed by the factor sentence. A `floa
 For `out`, the caller's variable must accept the parameter's quantity. `Read(out p)` with `Pascal p` and an
 `out Kelvin` parameter fails. The message still names the argument first.
 
+A member of a C# 14 extension block checks its receiver against the parameter of the block. With
+`extension(Metre x)`, the call `time.Plus(length)` reports `time` as an argument for the parameter `x`.
+
 `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, and `MinMagnitude` on `Math` and `MathF` need matching arguments. The
 first known argument sets the expected quantity:
 
