@@ -186,8 +186,20 @@ public sealed partial class DimensionalAnalysisAnalyzer
         private Shadow InferredShadow(IOperation value)
         {
             var shadow = DeclaredOrStructure(ShadowOfCore(value, out var rootInferred), value.Type);
-            var element = IsCollectionType(shadow.Type) ? GetElementQuantity(value, null) : QuantityValue.Unknown;
-            return Overlay(shadow, rootInferred ? QuantityValue.Unknown : Infer(value), element);
+
+            // A shadow that already holds its inferred quantities needs neither call. Only a leaf takes a root, so a
+            // structured shadow skips the inference too.
+            if (rootInferred)
+                return shadow;
+
+            var element = IsCollectionType(shadow.Type)
+                ? GetElementQuantity(value, null, shadow)
+                : QuantityValue.Unknown;
+            var root = shadow.Kind is ShadowKind.Leaf or ShadowKind.Opaque or ShadowKind.TypeParameter
+                ? Infer(value)
+                : QuantityValue.Unknown;
+
+            return Overlay(shadow, root, element);
         }
 
         /// <summary>

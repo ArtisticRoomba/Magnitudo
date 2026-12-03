@@ -344,8 +344,14 @@ every level, as in `Metre[][] n = [[time]];`.
 - A lambda with a default value, such as `(Metre x = 5f) => x`, has a delegate type of its own. The analyzer keeps its
   parameters and its return, so calling `f()` gives a length.
 - A slice has the shape of its receiver, so `Second[] s = lengths[1..3];` is QNT002.
+- A span or memory made from a collection keeps the element quantity. `lengths.AsSpan()`, `lengths.AsSpan(1, 2)`,
+  `lengths.AsMemory()`, `CollectionsMarshal.AsSpan(list)`, and `span.Slice(1)` hold lengths for a `Metre[]`. So
+  `Second s = lengths.AsSpan()[0];` is [QNT002](diagnostics.md#qnt002). `AsSpan<T>` is a generic method, and its `T`
+  comes from the array, see [inferred type arguments](#inferred-type-arguments).
 - An element of an `[InlineArray]` struct has the quantity of its field. `Second s = buf[0];` is QNT002 for a `Buf` of
   lengths.
+- A `Span<T>` meets a `ReadOnlySpan<T>`, and a `Memory<T>` meets a `ReadOnlyMemory<T>`, at the element. So
+  `ReadOnlySpan<Second> r = lengthSpan;` is QNT002, and `ReadOnlySpan<float> r = lengthSpan;` passes.
 - A `with` expression has the shape of its operand.
 - `await` reads the result of any awaitable, including a custom one. `Second s = await t;` is QNT002 for a
   `Task<Metre>`.
@@ -526,7 +532,8 @@ A broadcast of a quantity keeps it: `new Vector<float>(pressure)` is a pressure 
 A load takes the element quantity of its source. These forms keep it:
 
 - `new Vector<float>(values)`, `new Vector<float>(values, index)`, and `Vector128.Create(values)` with a typed array or
-  span.
+  span. A span made with `AsSpan` or a slice keeps the quantity. `new Vector<float>(values.AsSpan(i))` and
+  `new Vector<float>(span[i..])` load the elements of `values` and `span`.
 - `Vector.LoadUnsafe(ref values[i])` and `Vector.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(values), offset)`.
   The analyzer follows `MemoryMarshal.GetArrayDataReference`, `MemoryMarshal.GetReference`, and `Unsafe.Add`.
 - `MemoryMarshal.Cast<Pascal, Vector<Pascal>>(values)[i]`.

@@ -1226,13 +1226,23 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         ///     alias target. Without the check, <c>ILookup&lt;string, Metre&gt;</c> would give its
         ///     <c>IEnumerable&lt;Metre&gt;</c> results a length.
         /// </param>
-        private QuantityValue GetElementQuantity(IOperation? operation, ITypeSymbol? resultType)
+        /// <param name="structure">
+        ///     The shadow of <paramref name="operation" /> when the caller has it, so the structural reads below skip
+        ///     <see cref="ShadowOf" />. It applies only while <paramref name="operation" /> is not wrapped in a
+        ///     conversion or a placeholder.
+        /// </param>
+        private QuantityValue GetElementQuantity(
+            IOperation? operation, ITypeSymbol? resultType, Shadow? structure = null)
         {
+            var written = operation;
             operation = Unwrap(operation);
 
             // In `values?[0]` the indexed expression is a placeholder for the receiver of the `?`.
             if (operation is IConditionalAccessInstanceOperation)
                 operation = Unwrap(FindConditionalAccess(operation)?.Operation);
+
+            if (!ReferenceEquals(operation, written))
+                structure = null;
 
             // `MemoryMarshal.Cast<Pascal, Vector<Pascal>>(pressures)` reinterprets elements without changing lanes.
             if (operation is IInvocationOperation cast && LaneVectors.IsLaneCast(cast.TargetMethod))
@@ -1240,7 +1250,12 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
             if (operation is IInvocationOperation invocation)
             {
-                return GetDeclaredQuantity(invocation.TargetMethod, ElementQuantityAttributeName, true, resultType);
+                var returned = GetDeclaredQuantity(invocation.TargetMethod, ElementQuantityAttributeName, true, resultType);
+                if (returned.IsKnown)
+                    return returned;
+
+                // `values.AsSpan(i)` returns a span with the elements of `values`, through the inferred type argument.
+                return StructuredElementQuantity(structure ?? ShadowOf(invocation), resultType);
             }
 
             // `[a, b]` holds the elements of the type that it converts to. The position or cast that gives the
@@ -1270,17 +1285,37 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             };
 
             if (symbol is null)
-                return QuantityValue.Unknown;
+            {
+                // `values[i..]` holds the elements of `values`.
+                return IsSlice(operation)
+                    ? StructuredElementQuantity(structure ?? ShadowOf(operation), resultType)
+                    : QuantityValue.Unknown;
+            }
 
             var declared = GetDeclaredQuantity(symbol, ElementQuantityAttributeName, true, resultType);
             if (declared.IsKnown)
                 return declared;
 
-            // A leaf has no structure to project. A lane vector keeps its declared element quantity above.
-            var shadow = ShadowOf(operation);
+            return StructuredElementQuantity(structure ?? ShadowOf(operation), resultType);
+        }
+
+        // A leaf has no structure to project. A lane vector keeps its declared element quantity before this point.
+        private QuantityValue StructuredElementQuantity(Shadow shadow, ITypeSymbol? resultType)
+        {
             return shadow.Kind == ShadowKind.Leaf
                 ? QuantityValue.Unknown
                 : LeafQuantity(LegacyElementOf(shadow), resultType);
+        }
+
+        private static bool IsSlice(IOperation? operation)
+        {
+            return operation switch
+            {
+                IArrayElementReferenceOperation { Indices.Length: 1 } array => IsRangeOperand(array.Indices[0]),
+                { } indexer when (int)indexer.Kind == ImplicitIndexerReferenceKind =>
+                    GetLastChild(indexer) is { } index && IsRangeOperand(index),
+                _ => false
+            };
         }
 
         private static IOperation? Unwrap(IOperation? operation)

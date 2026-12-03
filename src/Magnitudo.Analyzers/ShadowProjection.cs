@@ -49,6 +49,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     if (SymbolEqualityComparer.Default.Equals(valueDefinition, definition))
                         return value;
 
+                    if (value.Children.Length == 1 && IsReadOnlyCounterpart(valueDefinition, definition))
+                        return ReadOnlyCounterpart(value, named, definition);
+
                     var parameters = AllTypeParameters(valueDefinition);
                     if (value.Children.Length != parameters.Count)
                         return Shadow.Opaque;
@@ -859,6 +862,29 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 return ReadType(type, containing);
 
             return FromSymbol(containing);
+        }
+
+        // `Span<T>` converts implicitly to `ReadOnlySpan<T>`, and `Memory<T>` to `ReadOnlyMemory<T>`. Neither type
+        // derives from the other, so the base walk cannot align them.
+        private static bool IsReadOnlyCounterpart(INamedTypeSymbol value, INamedTypeSymbol definition)
+        {
+            return value.TypeParameters.Length == 1 && definition.TypeParameters.Length == 1 &&
+                   LaneVectors.IsSpanOrMemory(value) && LaneVectors.IsSpanOrMemory(definition) &&
+                   (value.Name, definition.Name) is ("Span", "ReadOnlySpan") or ("Memory", "ReadOnlyMemory");
+        }
+
+        private static Shadow ReadOnlyCounterpart(Shadow value, INamedTypeSymbol named, INamedTypeSymbol definition)
+        {
+            INamedTypeSymbol? constructed = null;
+            try
+            {
+                constructed = definition.Construct(named.TypeArguments[0]);
+            }
+            catch (ArgumentException)
+            {
+            }
+
+            return Shadow.Named(constructed, value.Children);
         }
 
         private Shadow ArrayAsDefinition(Shadow value, INamedTypeSymbol definition)

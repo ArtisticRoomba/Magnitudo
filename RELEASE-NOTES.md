@@ -136,6 +136,9 @@ Do not edit released sections by hand pretty please.
   and now report QNT003 on `time`. A generic block such as `extension<T>(IEnumerable<T> xs)` stays silent.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
+- A span from `AsSpan` or a slice now keeps its element quantity in a vector load.
+  `Vector<Kelvin> v = new Vector<float>(pressures.AsSpan(i));` compiled before and now reports QNT002, and so does
+  `new Vector<float>(span[i..])`.
 
 ### New features
 
@@ -270,6 +273,8 @@ Do not edit released sections by hand pretty please.
   `Grid<Metre>` reported QNT002 before and now passes.
 - A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and
   `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
+- A `Span<Metre>` meets a `ReadOnlySpan<Second>`, and a `Memory<Metre>` meets a `ReadOnlyMemory<Second>`, at the
+  element. Both compiled before and now report QNT002.
 - QNT010 compares the parameters and return of a function pointer and the pointee of a pointer. An override of
   `Metre* Get()` that returns `Second*` compiled before and now reports.
 
@@ -281,6 +286,7 @@ Do not edit released sections by hand pretty please.
   element, and the root is the same. The value of a dictionary reads `'type argument TValue of length'`.
 - The docs are rewritten and expanded. This covers the catalog, diagnostics, gotchas, how-it-works, missing, and install
   pages, and the README.
+- The missing page no longer lists `AsSpan` or slices as unchecked.
 
 ### Internal
 

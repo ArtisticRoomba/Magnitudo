@@ -28,10 +28,9 @@ reasons a mistake gets through.
   is unknown.
 - Generic helpers. `Load<T>(T[] values, int i) => new Vector<T>(values, i)` returns an unknown vector, because `T` is
   `float` at the call site. Load with `new Vector<float>(values, i)` directly, or write one helper per quantity.
-- Spans made with `AsSpan` or a slice. `new Vector<float>(values, i)` keeps the element quantity, but
-  `new Vector<float>(values.AsSpan(i))` does not. Scalar code has the same limit for `values.AsSpan()[0]`.
-- `MemoryMarshal.Cast` assigned to a local. That is a whole-collection assignment, so the local needs its own
-  declared type, such as `Span<Vector<Pascal>>`.
+- `MemoryMarshal.Cast` assigned to a local with a declared type that writes a plain lane, as in
+  `ReadOnlySpan<Vector<float>> d = ...`. The assignment has a plain side, so the quantity is lost. Write
+  `ReadOnlySpan<Vector<Pascal>>`. A `var` local keeps the quantity.
 - Components of `Vector2`, `Vector3`, and `Vector4`. `.X` has no quantity.
 - Lanes that hold different quantities, such as an interleaved `xyzw` layout. A vector has one lane quantity.
 

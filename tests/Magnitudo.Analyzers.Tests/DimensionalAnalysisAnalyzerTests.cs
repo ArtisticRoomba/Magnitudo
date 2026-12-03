@@ -8970,6 +8970,121 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task AsSpanAsMemoryAndSlicesKeepTheElementQuantity()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+                              using System.Runtime.InteropServices;
+                              using Magnitudo;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeMetre(Metre length) { }
+
+                                  internal static void Valid(
+                                      Metre[] lengths, List<Metre> list, [ElementQuantity("length")] float[] raws)
+                                  {
+                                      TakeMetre(lengths.AsSpan()[0]);
+                                      TakeMetre(lengths.AsSpan(1)[0]);
+                                      TakeMetre(lengths.AsSpan(1, 2)[0]);
+                                      TakeMetre(lengths.AsSpan().Slice(1)[0]);
+                                      TakeMetre(lengths.AsMemory().Span[0]);
+                                      TakeMetre(CollectionsMarshal.AsSpan(list)[0]);
+                                      TakeMetre(raws.AsSpan(1)[0]);
+                                      Span<Metre> span = lengths.AsSpan()[1..];
+                                      ReadOnlySpan<Metre> readOnly = lengths.AsSpan();
+                                      Metre last = readOnly.Slice(1)[^1];
+                                  }
+
+                                  internal static void Invalid(
+                                      Metre[] lengths, Second[] times, List<Metre> list,
+                                      [ElementQuantity("length")] float[] raws)
+                                  {
+                                      Second a = lengths.AsSpan()[0];
+                                      Second b = lengths.AsSpan(1)[0];
+                                      Second c = lengths.AsSpan(1, 2)[0];
+                                      Second d = lengths.AsSpan().Slice(1)[0];
+                                      Second e = lengths.AsMemory().Span[0];
+                                      Second f = CollectionsMarshal.AsSpan(list)[0];
+                                      Second g = raws.AsSpan(1)[0];
+                                      TakeMetre(times.AsSpan()[0]);
+                                      Span<Second> h = lengths.AsSpan();
+                                      var span = lengths.AsSpan();
+                                      Second i = span[0];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 lengths.AsSpan()[0]", "QNT002 lengths.AsSpan(1)[0]", "QNT002 lengths.AsSpan(1, 2)[0]",
+                    "QNT002 lengths.AsSpan().Slice(1)[0]", "QNT002 lengths.AsMemory().Span[0]",
+                    "QNT002 CollectionsMarshal.AsSpan(list)[0]", "QNT002 raws.AsSpan(1)[0]",
+                    "QNT003 times.AsSpan()[0]", "QNT002 lengths.AsSpan()", "QNT002 span[0]"
+                }));
+    }
+
+    [Test]
+    public async Task VectorLoadFromASpanKeepsTheElementQuantity()
+    {
+        const string source = """
+                              using System;
+                              using System.Numerics;
+                              using Magnitudo;
+
+                              internal static class Lanes
+                              {
+                                  internal static void Valid(
+                                      Pascal[] pressures, Span<Pascal> span,
+                                      [ElementQuantity("pressure")] float[] raws, int i)
+                                  {
+                                      Vector<Pascal> a = new Vector<float>(pressures.AsSpan(i));
+                                      Vector<Pascal> b = new Vector<float>(pressures.AsSpan());
+                                      Vector<Pascal> c = new Vector<float>(pressures.AsSpan().Slice(i));
+                                      Vector<Pascal> d = new Vector<float>(span[i..]);
+                                      Vector<Pascal> e = new Vector<float>(pressures[i..]);
+                                      Vector<Pascal> f = new Vector<float>(raws.AsSpan(i, 4));
+                                      Vector<Pascal> g = new Vector<float>(span.Slice(i));
+                                      a.CopyTo(pressures.AsSpan(i));
+                                  }
+
+                                  internal static void Invalid(
+                                      Pascal[] pressures, Span<Pascal> span, Kelvin[] temperatures,
+                                      [ElementQuantity("pressure")] float[] raws, int i)
+                                  {
+                                      Vector<Kelvin> a = new Vector<float>(pressures.AsSpan(i));
+                                      Vector<Kelvin> b = new Vector<float>(pressures.AsSpan().Slice(i));
+                                      Vector<Kelvin> c = new Vector<float>(span[i..]);
+                                      Vector<Kelvin> d = new Vector<float>(pressures[i..]);
+                                      Vector<Kelvin> e = new Vector<float>(raws.AsSpan(i));
+                                      Vector<Pascal> f = new Vector<float>(temperatures.AsSpan(i));
+                                      Vector<Pascal> g = default;
+                                      g.CopyTo(temperatures.AsSpan(i));
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 new Vector<float>(pressures.AsSpan(i))",
+                    "QNT002 new Vector<float>(pressures.AsSpan().Slice(i))", "QNT002 new Vector<float>(span[i..])",
+                    "QNT002 new Vector<float>(pressures[i..])", "QNT002 new Vector<float>(raws.AsSpan(i))",
+                    "QNT002 new Vector<float>(temperatures.AsSpan(i))", "QNT002 g.CopyTo(temperatures.AsSpan(i))"
+                }));
+    }
+
+    [Test]
     public async Task CastToAStructuredTypeComparesEveryPosition()
     {
         const string source = """
@@ -13709,6 +13824,67 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT002 length", "QNT002 length", "QNT004 length" }));
+    }
+
+    [Test]
+    public async Task SpanAndMemoryAlignToTheirReadOnlyCounterparts()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void Take(ReadOnlySpan<Second> values) { }
+
+                                  internal static void Run(Span<Metre> metres, Memory<Metre> memory, Metre[] array)
+                                  {
+                                      ReadOnlySpan<Second> a = metres;
+                                      ReadOnlyMemory<Second> b = memory;
+                                      ReadOnlySpan<Second> c = array;
+                                      Span<Second> d = array;
+                                      Take(metres);
+                                      ReadOnlySpan<Second> e = array.AsSpan();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 metres", "QNT002 memory", "QNT002 array", "QNT002 array", "QNT003 metres",
+                    "QNT002 array.AsSpan()"
+                }));
+    }
+
+    [Test]
+    public async Task SpanAndMemoryOfTheSameOrNoQuantityAreSilentAgainstReadOnlyCounterparts()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void Take(ReadOnlySpan<Metre> values) { }
+
+                                  internal static void Run(Span<Metre> metres, Memory<Metre> memory, Metre[] array, float[] raw)
+                                  {
+                                      ReadOnlySpan<Metre> a = metres;
+                                      ReadOnlyMemory<Metre> b = memory;
+                                      ReadOnlySpan<float> c = metres;
+                                      ReadOnlySpan<float> d = array.AsSpan();
+                                      ReadOnlySpan<Metre> e = raw;
+                                      Take(metres);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
     }
 
     [Test]
