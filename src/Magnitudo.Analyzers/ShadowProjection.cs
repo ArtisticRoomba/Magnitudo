@@ -25,7 +25,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// <remarks>
         ///     A base type or interface of a definition is written in terms of the type parameters of that
         ///     definition. The method builds a template from it and replaces each parameter with the matching child of
-        ///     <paramref name="value" />. The template does not recurse into the children, so a type such as
+        ///     <paramref name="value" />. A source type supplies the template from its base list, so
+        ///     <c>class B : A&lt;Metre&gt;</c> aligns to <c>A&lt;Metre&gt;</c> and not to <c>A&lt;float&gt;</c>. The template does not recurse into the children, so a type such as
         ///     <c>Node&lt;T&gt; : IEnumerable&lt;Node&lt;T&gt;&gt;</c> ends after one step. The type of the result is the
         ///     erased base type or interface of the type of <paramref name="value" />. An array aligns to the
         ///     single-dimension collection and span types, and the result holds the element as its only child. Its
@@ -57,8 +58,13 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
                     FindBase(named, definition, out _, out var constructed);
 
+                    // The base list of a source type writes the aliases that the erased base type lost. A metadata
+                    // type or a base list without the definition gives the structure of the template.
+                    var written = BaseListShadow(valueDefinition, definition);
                     var projected = Substitute(
-                        FromSymbol(template),
+                        written.Kind == ShadowKind.Named && written.Children.Length == AllTypeParameters(definition).Count
+                            ? written
+                            : FromSymbol(template),
                         parameter =>
                         {
                             var index = IndexOf(parameters, parameter);
@@ -314,6 +320,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return MemberReferenceShadow(property.Property, property.Instance, property.Syntax);
                 case IEventReferenceOperation @event:
                     return MemberReferenceShadow(@event.Event, @event.Instance, @event.Syntax);
+                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } self:
+                    return SelfShadow(self, out rootInferred);
                 case IConditionalAccessInstanceOperation:
                     return FindConditionalAccess(operation) is { } access ? ShadowOf(access.Operation) : Shadow.Opaque;
                 case IConditionalAccessOperation { Type: { } accessType } nullConditional
@@ -422,6 +430,26 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return Shadow.Leaf(UnwrapNullable(original.Type), Infer(original));
                 }
             }
+        }
+
+        // `this` has the type parameters of its type, which a base list can answer. `base` is `this` seen as the
+        // base type, so it aligns the shadow of `this` to that type.
+        private Shadow SelfShadow(IInstanceReferenceOperation self, out bool rootInferred)
+        {
+            rootInferred = IsLeafType(self.Type);
+            if (rootInferred)
+                return Shadow.Leaf(UnwrapNullable(self.Type), Infer(self));
+
+            var shadow = FromSymbol(self.Type);
+            if (self.Syntax is BaseExpressionSyntax && self.Type is INamedTypeSymbol baseType &&
+                GetSemanticModel(self.Syntax).GetEnclosingSymbol(self.Syntax.SpanStart)?.ContainingType is { } derived)
+            {
+                var aligned = AsDefinition(FromSymbol(derived), baseType);
+                if (aligned.Kind != ShadowKind.Opaque)
+                    shadow = aligned;
+            }
+
+            return shadow;
         }
 
         // `Box<Metre> b = new(s)` writes no type. The slot that receives the value gives it, and the slot always

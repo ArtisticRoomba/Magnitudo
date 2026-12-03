@@ -12648,6 +12648,203 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task MembersOfAClosedGenericBaseTakeTheAliasFromTheBaseList()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal class Holder<T>
+                              {
+                                  public T Field = default!;
+                                  public T Property { get; set; } = default!;
+                                  public T this[int index] => default!;
+                                  public T Get() => default!;
+                                  public void Put(T value) { }
+                              }
+
+                              internal class LengthHolder : Holder<Metre>
+                              {
+                                  internal void Inside(Second time)
+                                  {
+                                      Second a = Field;
+                                      Second b = base.Property;
+                                      Put(time);
+                                  }
+                              }
+
+                              internal class Generic<T> : Holder<Metre>
+                              {
+                                  internal void Inside(Second time)
+                                  {
+                                      Second a = Field;
+                                      base.Put(time);
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Invalid(LengthHolder holder, Generic<Second> generic, Second time)
+                                  {
+                                      Second a = holder.Field;
+                                      Second b = holder.Property;
+                                      Second c = holder.Get();
+                                      Second d = holder[0];
+                                      holder.Put(time);
+                                      Second e = generic.Field;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 Field", "QNT002 base.Property", "QNT003 time", "QNT002 Field", "QNT003 time",
+                    "QNT002 holder.Field", "QNT002 holder.Property", "QNT002 holder.Get()", "QNT002 holder[0]",
+                    "QNT003 time", "QNT002 generic.Field"
+                }));
+    }
+
+    [Test]
+    public async Task MembersOfAClosedGenericBaseMatchTheirQuantityInTheDerivedType()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal class Holder<T>
+                              {
+                                  public T Field = default!;
+                                  public T Property { get; set; } = default!;
+                                  public T this[int index] => default!;
+                                  public T Get() => default!;
+                                  public void Put(T value) { }
+                              }
+
+                              internal class LengthHolder : Holder<Metre>
+                              {
+                                  internal void Inside(Metre length)
+                                  {
+                                      Metre a = Field;
+                                      Metre b = base.Property;
+                                      Put(length);
+                                  }
+                              }
+
+                              internal class Generic<T> : Holder<Metre>
+                              {
+                                  internal void Inside(Metre length)
+                                  {
+                                      Metre a = Field;
+                                      base.Put(length);
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Valid(LengthHolder holder, Generic<Second> generic, Metre length)
+                                  {
+                                      TakeLength(holder.Field);
+                                      TakeLength(holder.Property);
+                                      TakeLength(holder.Get());
+                                      TakeLength(holder[0]);
+                                      holder.Put(length);
+                                      Metre a = generic.Field;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task BaseTypesOfFrameworkGenericsKeepTheirAliasesThroughASubclass()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal class Lengths : List<Metre> { }
+                              internal class Table : Dictionary<int, Metre> { }
+                              internal interface IHolder<T> { T Value { get; } }
+                              internal interface ILengthHolder : IHolder<Metre> { }
+                              internal record Wrapper<T>(T Value);
+                              internal record LengthWrapper(Metre Value) : Wrapper<Metre>(Value);
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Invalid(Lengths lengths, Table table, ILengthHolder holder, LengthWrapper wrapper, Second time)
+                                  {
+                                      Second a = lengths[0];
+                                      lengths.Add(time);
+                                      Second b = table[0];
+                                      Second c = holder.Value;
+                                      Second d = wrapper.Value;
+                                      foreach (var item in lengths)
+                                      {
+                                          Second e = item;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 lengths[0]", "QNT003 time", "QNT002 table[0]", "QNT002 holder.Value",
+                    "QNT002 wrapper.Value", "QNT002 item"
+                }));
+    }
+
+    [Test]
+    public async Task FrameworkSubclassesAndInterfaceInheritanceMatchTheirQuantity()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal class Lengths : List<Metre> { }
+                              internal class Table : Dictionary<int, Metre> { }
+                              internal interface IHolder<T> { T Value { get; } }
+                              internal interface ILengthHolder : IHolder<Metre> { }
+                              internal record Wrapper<T>(T Value);
+                              internal record LengthWrapper(Metre Value) : Wrapper<Metre>(Value);
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Valid(Lengths lengths, Table table, ILengthHolder holder, LengthWrapper wrapper, Metre length)
+                                  {
+                                      TakeLength(lengths[0]);
+                                      lengths.Add(length);
+                                      TakeLength(table[0]);
+                                      TakeLength(holder.Value);
+                                      TakeLength(wrapper.Value);
+                                      foreach (var item in lengths)
+                                          TakeLength(item);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
     public async Task TargetTypedNewTakesTheShadowOfItsTarget()
     {
         const string source = """

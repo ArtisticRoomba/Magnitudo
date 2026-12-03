@@ -113,6 +113,10 @@ Do not edit released sections by hand pretty please.
 - A member of a C# 14 extension block takes the type parameters of the block from the receiver.
   `Second s = lengths.Head;` for `extension<T>(IEnumerable<T> xs) { public T Head => ...; }` compiled before and now
   reports QNT002.
+- A member of a closed generic base takes the alias that the derived type writes in its base list. With
+  `class B : A<Metre>`, `Second s = b.V;` and `b.Put(time)` compiled before and now report QNT002 and QNT003. The same
+  holds for `class Lengths : List<Metre>`, a record with a generic base, and an interface that extends a generic
+  interface. It also holds for reads of the member inside the derived type, and for `foreach` over the subclass.
 - A target-typed `new(...)` of a generic type now checks its arguments. `Box<Metre> b = new(time);` and
   `List<Metre> l = new(seconds);` compiled before and now report QNT003.
 - An assignment used as a value has the quantity of its target. `Second s = (length = 5f);` and

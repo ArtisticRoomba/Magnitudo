@@ -157,6 +157,12 @@ length, so `Second s = box.Item;` is [QNT002](diagnostics.md#qnt002). With `List
 length, so `xs.Add(time)` is [QNT003](diagnostics.md#qnt003). The same holds for explicit method type arguments, as in
 `Apply<Metre>(time)`, and for members that a type inherits from a generic base or interface.
 
+A derived type passes the aliases of its base list the same way. After `class Lengths : List<Metre>`, a `Lengths` holds
+lengths. After `class B : A<Metre>` and `interface J : I<Metre>`, the members `b.V` and `j.V` are lengths. The erased
+base type is `A<float>`, so the analyzer aligns the receiver to the base list of the derived type first. The rule covers
+fields, properties, indexers, method returns, and parameters, also inside the derived type. It covers records too, as in
+`record R(Metre V) : Wrapper<Metre>(V)`.
+
 Every flow compares the positions of the target with the positions of the value. The flows are assignments,
 initializers, arguments, returns, casts, and conversions between delegates. A `Func<(Second, Metre)>` assigned to a
 `Func<(Metre, Second)>` reports once for each mismatched position.
