@@ -8175,6 +8175,90 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task PartialPropertyReadsTheQuantityOfItsDefinition()
+    {
+        const string source = """
+                              internal partial class Box
+                              {
+                                  public partial Metre Width { get; }
+                              }
+
+                              internal partial class Box
+                              {
+                                  public partial float Width => 1f;
+                              }
+
+                              internal static class Use
+                              {
+                                  internal static void Run(Box box)
+                                  {
+                                      Second s = box.Width;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task PartialPropertyReadsTheQuantityWhenBothPartsWriteIt()
+    {
+        const string source = """
+                              internal partial class Box
+                              {
+                                  public partial Metre Width => 1f;
+                              }
+
+                              internal partial class Box
+                              {
+                                  public partial Metre Width { get; }
+                              }
+
+                              internal static class Use
+                              {
+                                  internal static void Run(Box box)
+                                  {
+                                      Second s = box.Width;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
+    public async Task PartialPropertyReadsTheDefinitionWhenTheImplementationComesFirst()
+    {
+        const string source = """
+                              internal partial class Box
+                              {
+                                  public partial float Width => 1f;
+                              }
+
+                              internal partial class Box
+                              {
+                                  public partial Metre Width { get; }
+                              }
+
+                              internal static class Use
+                              {
+                                  internal static void Run(Box box)
+                                  {
+                                      Second s = box.Width;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => item.Id), Is.EqualTo(new[] { "QNT002" }));
+    }
+
+    [Test]
     public async Task DisagreeingInterfacesGiveTheFirstQuantityWithoutQnt010()
     {
         const string source = """

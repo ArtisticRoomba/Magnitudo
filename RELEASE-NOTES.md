@@ -249,6 +249,7 @@ Do not edit released sections by hand pretty please.
   `K<int, Metre> k` with `class K<A, B> : G<B>` now report QNT003 or QNT004.
 - A member that overrides or implements a member of a generic base now inherits the quantity that the derived type
   writes for the type argument. `class Box : IShape<Metre>` makes `float Width` a length.
+- A partial property, indexer, or event reads the quantity from its defining declaration first.
 
 ### Bugfixes
 

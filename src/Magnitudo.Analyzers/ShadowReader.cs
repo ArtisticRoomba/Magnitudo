@@ -150,7 +150,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
             return _syntaxShadows.GetOrAdd(symbol, key =>
             {
                 var builder = ImmutableArray.CreateBuilder<Shadow>();
-                foreach (var reference in InCompilation(key.DeclaringSyntaxReferences))
+                foreach (var reference in InCompilation(DeclaringReferences(key)))
                 {
                     var type = GetDeclaredType(reference.GetSyntax());
                     if (type is null)
@@ -161,6 +161,52 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
                 return builder.ToImmutable();
             });
+        }
+
+        private static readonly System.Reflection.PropertyInfo?[] PartialPartProperties =
+        {
+            typeof(IPropertySymbol).GetProperty("PartialDefinitionPart"),
+            typeof(IPropertySymbol).GetProperty("PartialImplementationPart"),
+            typeof(IEventSymbol).GetProperty("PartialDefinitionPart"),
+            typeof(IEventSymbol).GetProperty("PartialImplementationPart")
+        };
+
+        /// <summary>
+        ///     Lists the declaring references of a symbol, with the defining declaration of a partial member first.
+        /// </summary>
+        /// <remarks>
+        ///     Partial properties, indexers, and events exist only in newer Roslyn versions, so the other part is
+        ///     found by reflection. A host without them gives the references in declaration order.
+        /// </remarks>
+        private static IEnumerable<SyntaxReference> DeclaringReferences(ISymbol symbol)
+        {
+            ISymbol? definition = null;
+            ISymbol? implementation = null;
+            switch (symbol)
+            {
+                case IMethodSymbol method:
+                    definition = method.PartialDefinitionPart;
+                    implementation = method.PartialImplementationPart;
+                    break;
+                case IPropertySymbol:
+                    definition = ReadOptionalProperty(PartialPartProperties[0], symbol) as ISymbol;
+                    implementation = ReadOptionalProperty(PartialPartProperties[1], symbol) as ISymbol;
+                    break;
+                case IEventSymbol:
+                    definition = ReadOptionalProperty(PartialPartProperties[2], symbol) as ISymbol;
+                    implementation = ReadOptionalProperty(PartialPartProperties[3], symbol) as ISymbol;
+                    break;
+            }
+
+            if (definition is null && implementation is null)
+                return symbol.DeclaringSyntaxReferences;
+
+            // The symbol is one part. A definition part names its implementation, and the reverse.
+            var parts = definition is not null
+                ? new[] { definition, symbol }
+                : new[] { symbol, implementation! };
+
+            return parts.SelectMany(part => part.DeclaringSyntaxReferences).Distinct();
         }
 
         /// <summary>
