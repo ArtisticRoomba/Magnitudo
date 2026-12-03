@@ -13777,6 +13777,56 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task InlineArrayIsACollectionOfItsFieldForSlicesLoopsAndSpans()
+    {
+        const string source = """
+                              using System;
+                              using System.Runtime.CompilerServices;
+
+                              [InlineArray(4)]
+                              internal struct Buf
+                              {
+                                  private Metre _element;
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeSeconds(Span<Second> values) { }
+                                  private static void TakeLengths(Span<Metre> values) { }
+
+                                  internal static void Valid(Buf buf)
+                                  {
+                                      ReadOnlySpan<Metre> a = buf[1..3];
+                                      Span<Metre> b = buf;
+                                      ReadOnlySpan<Metre> c = buf;
+                                      foreach (var x in buf) { Metre m = x; }
+                                      foreach (Metre y in buf) { }
+                                      TakeLengths(buf);
+                                      TakeLengths(buf[..2]);
+                                      float[] copy = buf[..2].ToArray();
+                                  }
+
+                                  internal static void Invalid(Buf buf)
+                                  {
+                                      Span<Second> a = buf[1..3];
+                                      Span<Second> b = buf;
+                                      ReadOnlySpan<Second> c = buf;
+                                      foreach (var x in buf) { Second t = x; }
+                                      foreach (Second y in buf) { }
+                                      TakeSeconds(buf);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[] { "QNT002 buf[1..3]", "QNT002 buf", "QNT002 buf", "QNT002 x", "QNT002 Second", "QNT003 buf" }));
+    }
+
+    [Test]
     public async Task BoxingAKnownQuantityDropsNoUnit()
     {
         const string source = """

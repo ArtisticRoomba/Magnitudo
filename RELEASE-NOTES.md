@@ -271,6 +271,9 @@ Do not edit released sections by hand pretty please.
   no longer report a false QNT002 or QNT003.
 - A `float` indexer of a generic type no longer takes the quantity of a type argument. `float f = grid[0, 0];` for a
   `Grid<Metre>` reported QNT002 before and now passes.
+- An `[InlineArray]` struct is a collection of its field. `ReadOnlySpan<Metre> r = buf[1..3];` reported QNT002 before
+  and now passes. `foreach (var x in buf) { Second t = x; }` and `Span<Second> s = buf;` compiled before and now report
+  QNT002.
 - A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and
   `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
 - A `Span<Metre>` meets a `ReadOnlySpan<Second>`, and a `Memory<Metre>` meets a `ReadOnlyMemory<Second>`, at the

@@ -40,6 +40,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
             {
                 case ShadowKind.Array:
                     return ArrayAsDefinition(value, definition);
+                case ShadowKind.Leaf when InlineArrayField(value.Type) is { } inlineField:
+                    return InlineArrayAsDefinition(value, inlineField, definition);
                 case ShadowKind.Named or ShadowKind.Leaf when value.Type is INamedTypeSymbol named:
                 {
                     if (named.IsTupleType && named.TupleUnderlyingType is { } underlying)
@@ -396,9 +398,17 @@ public sealed partial class DimensionalAnalysisAnalyzer
                         : written;
                 }
                 case { } inline when (int)inline.Kind == InlineArrayAccessKind:
-                    return GetInlineArrayField(inline) is { } inlineField
-                        ? MemberReferenceShadow(inlineField, GetFirstChild(inline), inline.Syntax)
-                        : Shadow.Opaque;
+                {
+                    if (GetInlineArrayField(inline) is not { } inlineField)
+                        return Shadow.Opaque;
+
+                    // A slice is a span over the elements, not one element.
+                    return GetLastChild(inline) is { } inlineIndex && IsRangeOperand(inlineIndex)
+                        ? inline.Type is INamedTypeSymbol sliceType && GetFirstChild(inline) is { } inlineSource
+                            ? InlineArraySpan(InferredShadow(inlineSource), inlineField, sliceType)
+                            : Shadow.Opaque
+                        : MemberReferenceShadow(inlineField, GetFirstChild(inline), inline.Syntax);
+                }
                 case IUnaryOperation { OperatorMethod: { } unaryMethod } userUnary when IsQuantityOperator(unaryMethod):
                     return OperatorResultShadow(unaryMethod, new[] { userUnary.Operand });
                 case IBinaryOperation { OperatorMethod: { } binaryMethod } userBinary when IsQuantityOperator(binaryMethod):
@@ -655,7 +665,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Returns the shadow of one element of a collection shadow.
         /// </summary>
         /// <param name="shadow">
-        ///     The shadow of an array, span, memory, enumerable, or lane vector.
+        ///     The shadow of an array, span, memory, enumerable, <c>[InlineArray]</c> struct, or lane vector.
         /// </param>
         /// <remarks>
         ///     This is the structural element, so a dictionary gives its <c>KeyValuePair</c>. Use
@@ -670,6 +680,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 case ShadowKind.Leaf:
                     if (LaneVectors.TryGetLaneType(shadow.Type, out var lane))
                         return Shadow.Leaf(lane, shadow.Quantity);
+
+                    if (InlineArrayField(shadow.Type) is { } inlineField)
+                        return DeclaredMemberShadow(shadow, inlineField);
 
                     // A type with no type arguments can still enumerate, as in `class Lengths : List<Metre>`.
                     return shadow.Type is INamedTypeSymbol { SpecialType: SpecialType.None }
@@ -862,6 +875,22 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 return ReadType(type, containing);
 
             return FromSymbol(containing);
+        }
+
+        // An inline array converts to `Span<T>` and `ReadOnlySpan<T>` with the element of its field.
+        private Shadow InlineArrayAsDefinition(Shadow value, IFieldSymbol field, INamedTypeSymbol definition)
+        {
+            if (definition.TypeParameters.Length != 1 || !LaneVectors.IsSpanOrMemory(definition))
+                return Shadow.Opaque;
+
+            try
+            {
+                return InlineArraySpan(value, field, definition.Construct(field.Type));
+            }
+            catch (ArgumentException)
+            {
+                return Shadow.Opaque;
+            }
         }
 
         // `Span<T>` converts implicitly to `ReadOnlySpan<T>`, and `Memory<T>` to `ReadOnlyMemory<T>`. Neither type

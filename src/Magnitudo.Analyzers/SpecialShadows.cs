@@ -8,6 +8,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
 {
     internal sealed partial class QuantityAnalysis
     {
+        private static readonly string[] CompilerServicesNamespace = { "System", "Runtime", "CompilerServices" };
+
         /// <summary>
         ///     Returns the property that an implicit accessor symbol stands for.
         /// </summary>
@@ -74,9 +76,30 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// </summary>
         private static IFieldSymbol? GetInlineArrayField(IOperation access)
         {
-            if (GetFirstChild(access)?.Type is not INamedTypeSymbol type)
+            return GetFirstChild(access)?.Type is INamedTypeSymbol type ? FirstInstanceField(type) : null;
+        }
+
+        /// <summary>
+        ///     Returns the field that gives the element of an <c>[InlineArray]</c> struct, or
+        ///     <see langword="null" /> when the type is not one.
+        /// </summary>
+        private static IFieldSymbol? InlineArrayField(ITypeSymbol? type)
+        {
+            if (type is not INamedTypeSymbol { TypeKind: TypeKind.Struct } named)
                 return null;
 
+            foreach (var attribute in named.GetAttributes())
+            {
+                if (attribute.AttributeClass is { Name: "InlineArrayAttribute" } attributeClass &&
+                    LaneVectors.IsInNamespace(attributeClass.ContainingNamespace, CompilerServicesNamespace))
+                    return FirstInstanceField(named);
+            }
+
+            return null;
+        }
+
+        private static IFieldSymbol? FirstInstanceField(INamedTypeSymbol type)
+        {
             foreach (var member in type.GetMembers())
             {
                 if (member is IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } field)
@@ -84,6 +107,17 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
 
             return null;
+        }
+
+        /// <summary>
+        ///     Returns the shadow of a span over the elements of an <c>[InlineArray]</c> struct.
+        /// </summary>
+        /// <param name="inlineArray">The shadow of the struct value.</param>
+        /// <param name="field">The element field of the struct.</param>
+        /// <param name="spanType">The span type that the slice or the conversion produces.</param>
+        private Shadow InlineArraySpan(Shadow inlineArray, IFieldSymbol field, INamedTypeSymbol spanType)
+        {
+            return Shadow.Named(spanType, ImmutableArray.Create(DeclaredMemberShadow(inlineArray, field)));
         }
     }
 }

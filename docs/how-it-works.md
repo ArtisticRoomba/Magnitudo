@@ -348,8 +348,9 @@ every level, as in `Metre[][] n = [[time]];`.
   `lengths.AsMemory()`, `CollectionsMarshal.AsSpan(list)`, and `span.Slice(1)` hold lengths for a `Metre[]`. So
   `Second s = lengths.AsSpan()[0];` is [QNT002](diagnostics.md#qnt002). `AsSpan<T>` is a generic method, and its `T`
   comes from the array, see [inferred type arguments](#inferred-type-arguments).
-- An element of an `[InlineArray]` struct has the quantity of its field. `Second s = buf[0];` is QNT002 for a `Buf` of
-  lengths.
+- An `[InlineArray]` struct is a collection of its field. An element, a loop variable, and a slice have the quantity of
+  the field. A slice is a span, so `Span<Second> s = buf[1..3];` is QNT002 for a `Buf` of lengths. The struct converts
+  to `Span<T>` and `ReadOnlySpan<T>` with the same element.
 - A `Span<T>` meets a `ReadOnlySpan<T>`, and a `Memory<T>` meets a `ReadOnlyMemory<T>`, at the element. So
   `ReadOnlySpan<Second> r = lengthSpan;` is QNT002, and `ReadOnlySpan<float> r = lengthSpan;` passes.
 - A `with` expression has the shape of its operand.

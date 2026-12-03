@@ -419,8 +419,10 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 return;
             }
 
-            // A scalar into a structured target is invalid C#. The scalar rule still reports the lost unit.
-            if (path == FlowPath.Root && value.Kind == ShadowKind.Leaf)
+            // A scalar into a structured target is invalid C#. The scalar rule still reports the lost unit. An inline
+            // array is the exception, because it converts to a span.
+            if (path == FlowPath.Root && value.Kind == ShadowKind.Leaf &&
+                !(target.Kind == ShadowKind.Named && InlineArrayField(value.Type) is not null))
             {
                 CompareLeaves(site, Shadow.Leaf(target.Type, QuantityValue.Unknown), value, path, origin, edge);
                 return;
