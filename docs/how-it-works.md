@@ -134,6 +134,9 @@ A type that is not enumerable, such as `Span<T>` or `Task<T>`, uses its last arg
 An indexer that declares its own quantity, such as `public Metre this[int i]`, takes precedence over the element type.
 Across assemblies, use `[ElementQuantity("length")]` because the element alias is erased.
 
+An indexer takes the element only when it returns a type parameter. A `float this[int x, int y]` of a `Grid<TCell>` is
+plain, whatever `TCell` is.
+
 SIMD vectors are the exception. A `Vector<Metre>` is itself a length, as
 [SIMD vectors](#simd-vectors-carry-the-quantity-of-their-lanes) explains.
 
@@ -322,8 +325,15 @@ every level, as in `Metre[][] n = [[time]];`.
 
 ### Other expressions that carry a shape
 
-- A null-conditional access has the shape of its member. With `Metre[] Arr`, `holder?.Arr` is a `Metre[]`, and so is
-  `var a = holder?.Arr;`.
+- An element access gives the element of its receiver, and the element can be a structure. `jagged[0][1]` is a length
+  for a `Metre[][]`, `jagged[0]` is a `Metre[]`, and `pairs[0].Item2` is the second element of a `(Metre, Second)[]`. An
+  indexer of a type or a delegate in a collection works the same way, so `handlers["a"](time)` checks `time` against the
+  parameter of a `Dictionary<string, Func<Metre, Metre>>`.
+- An index on a call result reads the element of the call. `Array.Empty<Metre>()[0]` is a length.
+- A `^1` index on a type with a `Length` or `Count` and an `int` indexer reads that indexer. `list[^1]` is the element
+  of a `List<Metre>`.
+- A null-conditional access has the shape of its member. With `Metre[] Arr`, `holder?.Arr` is a `Metre[]`, and so are
+  `var a = holder?.Arr;` and `(holder?.Arr)![0]`.
 - A target-typed `new(...)` takes the shape of the slot that receives it. `Box<Metre> b = new(time);` is
   [QNT003](diagnostics.md#qnt003) on `time`.
 - An assignment used as a value has the shape of its target. `Second s = (length = 5f);` is

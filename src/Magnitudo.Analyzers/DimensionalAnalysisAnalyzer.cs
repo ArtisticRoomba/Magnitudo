@@ -863,28 +863,17 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     return QuantityValue.LiteralScalar;
                 case IObjectCreationOperation creation when LaneVectors.IsLaneVector(creation.Type):
                     return InferVectorCreation(creation);
-                case IPropertyReferenceOperation property when property.Property.IsIndexer:
-                {
-                    // An indexer that declares its own quantity takes precedence over the element type.
-                    var declared = GetSymbolQuantity(property.Property);
-                    if (declared.IsKnown)
-                        return declared;
-
-                    var projected = LeafQuantity(
-                        MemberShadow(
-                            ReadsReceiver(property.Property) ? ShadowOf(property.Instance) : Shadow.Opaque,
-                            property.Property),
-                        null);
-
-                    return projected.IsKnown ? projected : GetElementQuantity(property.Instance, property.Type);
-                }
+                case IPropertyReferenceOperation { Property.IsIndexer: true } indexer:
+                    // The shadow reads the quantity that the indexer declares, then the one it projects through its
+                    // receiver, then the element quantity of the indexed symbol.
+                    return LeafQuantity(ShadowOf(indexer), null);
                 case IPropertyReferenceOperation property:
                     return DeclaredOrProjected(property.Property, property);
                 case IArrayElementReferenceOperation { Indices.Length: 1 } slice when IsRangeOperand(slice.Indices[0]):
                     // `values[1..3]` is a new array, so it has no element quantity of its own.
                     return QuantityValue.Unknown;
-                case IArrayElementReferenceOperation arrayElement:
-                    return GetElementQuantity(arrayElement.ArrayReference, arrayElement.Type);
+                case IArrayElementReferenceOperation:
+                case { } when (int)operation.Kind == ImplicitIndexerReferenceKind:
                 case IAssignmentOperation { Target: not IDiscardOperation }
                     when operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation:
                     return LeafQuantity(ShadowOf(operation), null);

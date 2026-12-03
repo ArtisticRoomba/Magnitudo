@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -262,10 +263,11 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Builds a shadow of an operation from its declarations, for use as a receiver.
         /// </summary>
         /// <remarks>
-        ///     This covers references to locals, parameters, fields, properties, and events, calls, object and array
-        ///     creation (a target-typed <c>new(...)</c> takes its target), assignments, <c>default(T)</c>, conditional
-        ///     access, <c>this</c> and <c>base</c>, and the implicit receiver of an initializer. Any other operation
-        ///     gives <see cref="Shadow.Opaque" />. A <c>var</c> local follows its initializer.
+        ///     This covers references to locals, parameters, fields, properties, indexers, array elements, and events,
+        ///     calls, object and array creation (a target-typed <c>new(...)</c> takes its target), assignments,
+        ///     <c>default(T)</c>, conditional, coalesce, and switch expressions, <c>??=</c>, conditional access,
+        ///     <c>this</c> and <c>base</c>, and the implicit receiver of an initializer. Any other operation gives
+        ///     <see cref="Shadow.Opaque" />. A <c>var</c> local follows its initializer.
         /// </remarks>
         internal Shadow ShadowOf(IOperation? operation)
         {
@@ -363,9 +365,19 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return AwaitedShadow(InferredShadow(awaited.Operation));
                 case IArrayElementReferenceOperation { Indices.Length: 1 } slice when IsRangeOperand(slice.Indices[0]):
                     return InferredShadow(slice.ArrayReference);
+                case IArrayElementReferenceOperation element:
+                    rootInferred = true;
+                    return ElementOf(InferredShadow(element.ArrayReference));
+                case IPropertyReferenceOperation { Property.IsIndexer: true } indexer
+                    when !LaneVectors.IsLaneVector(indexer.Instance?.Type):
+                    rootInferred = true;
+                    return IndexerShadow(indexer.Property, indexer.Instance, indexer.Type);
                 case { } indexer when (int)indexer.Kind == ImplicitIndexerReferenceKind &&
                                       GetLastChild(indexer) is { } index && IsRangeOperand(index):
                     return GetFirstChild(indexer) is { } sliced ? InferredShadow(sliced) : Shadow.Opaque;
+                case { } implicitIndexer when (int)implicitIndexer.Kind == ImplicitIndexerReferenceKind:
+                    rootInferred = true;
+                    return ImplicitIndexerShadow(implicitIndexer);
                 case IAssignmentOperation { Target: not IDiscardOperation } assignment
                     when assignment is ISimpleAssignmentOperation or ICompoundAssignmentOperation:
                     // The value of an assignment is the value of its target, with the declared type.
@@ -462,6 +474,54 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 ? target
                 : FromSymbol(creation.Type);
         }
+
+        // The element of an indexer reference, as the property returns it through its receiver. A quantity that the
+        // indexer declares wins. An element quantity on the indexed symbol, or on a lane cast, fills a root that the
+        // property leaves unknown. It applies only when the indexer returns a type parameter, so a `float` indexer of
+        // `Grid<Metre>` stays plain.
+        private Shadow IndexerShadow(IPropertySymbol property, IOperation? instance, ITypeSymbol? type)
+        {
+            var receiver = instance is not null && ReadsReceiver(property) ? InferredShadow(instance) : Shadow.Opaque;
+            var shadow = DeclaredMemberShadow(receiver, property);
+            if (shadow.Kind is ShadowKind.Leaf or ShadowKind.Opaque or ShadowKind.TypeParameter &&
+                !IsKnownLeaf(shadow) &&
+                MentionsTypeParameter(property.OriginalDefinition.Type) &&
+                GetElementQuantity(instance, type) is { IsKnown: true } element)
+                return WithLeafQuantity(shadow, element);
+
+            return shadow;
+        }
+
+        private static bool MentionsTypeParameter(ITypeSymbol? type)
+        {
+            return type switch
+            {
+                ITypeParameterSymbol => true,
+                IArrayTypeSymbol array => MentionsTypeParameter(array.ElementType),
+                IPointerTypeSymbol pointer => MentionsTypeParameter(pointer.PointedAtType),
+                INamedTypeSymbol named => named.TypeArguments.Any(MentionsTypeParameter),
+                _ => false
+            };
+        }
+
+        // `values[^1]` on a type with a `Length` or `Count` and an `int` indexer. The compiler indexes with an
+        // `int`, so the shadow is the one of that indexer.
+        private Shadow ImplicitIndexerShadow(IOperation access)
+        {
+            if (GetFirstChild(access) is not { } instance)
+                return Shadow.Opaque;
+
+            var symbol = ReadOptionalProperty(s_indexerSymbolProperty, access) as ISymbol ??
+                         GetSemanticModel(access.Syntax).GetSymbolInfo(access.Syntax).Symbol;
+
+            return symbol is IPropertySymbol property ? IndexerShadow(property, instance, access.Type) : Shadow.Opaque;
+        }
+
+        // Roslyn 4.0 has no interface for an implicit indexer reference, so the indexer is read by name. When the host
+        // lacks the property, the semantic model gives the symbol.
+        private static readonly PropertyInfo? s_indexerSymbolProperty = typeof(IOperation).Assembly
+            .GetType("Microsoft.CodeAnalysis.Operations.IImplicitIndexerReferenceOperation")
+            ?.GetProperty("IndexerSymbol");
 
         // The explicit cast that a value is, ignoring parentheses and implicit conversions. A user-defined cast
         // computes a new value, so it is not a claim about the shape of its operand.

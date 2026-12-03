@@ -12929,6 +12929,165 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ElementAccessIntoACompositeElementKeepsItsInnerShape()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+                              using System.Linq;
+
+                              internal class Box<T> { public T Item = default!; }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Invalid(
+                                      Metre[][] jagged, List<List<Metre>> nested, (Metre, Second)[] pairs,
+                                      Dictionary<int, (Metre, Second)> table, Box<Metre>[] boxes,
+                                      Dictionary<string, Func<Metre, Metre>> handlers, Metre[,] grid, Second time)
+                                  {
+                                      Second a = jagged[0][1];
+                                      Second[] b = jagged[0];
+                                      Second c = nested[0][0];
+                                      Second d = pairs[0].Item1;
+                                      pairs[0].Item1 = time;
+                                      Second e = table[0].Item1;
+                                      Second f = boxes[0].Item;
+                                      handlers["a"](time);
+                                      Second g = jagged.First()[0];
+                                      Second h = grid[0, 1];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 jagged[0][1]", "QNT002 jagged[0]", "QNT002 nested[0][0]", "QNT002 pairs[0].Item1",
+                    "QNT002 pairs[0].Item1 = time", "QNT002 table[0].Item1", "QNT002 boxes[0].Item",
+                    "QNT003 time", "QNT002 jagged.First()[0]", "QNT002 grid[0, 1]"
+                }));
+    }
+
+    [Test]
+    public async Task ElementAccessIntoACompositeElementMatchesItsQuantity()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+                              using System.Linq;
+
+                              internal class Box<T> { public T Item = default!; }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Valid(
+                                      Metre[][] jagged, List<List<Metre>> nested, (Metre, Second)[] pairs,
+                                      Dictionary<int, (Metre, Second)> table, Box<Metre>[] boxes,
+                                      Dictionary<string, Func<Metre, Metre>> handlers, Metre[,] grid, Metre length, Second time)
+                                  {
+                                      TakeLength(jagged[0][1]);
+                                      Metre[] a = jagged[0];
+                                      TakeLength(nested[0][0]);
+                                      TakeLength(pairs[0].Item1);
+                                      Second b = pairs[0].Item2;
+                                      TakeLength(table[0].Item1);
+                                      TakeLength(boxes[0].Item);
+                                      handlers["a"](length);
+                                      TakeLength(jagged.First()[0]);
+                                      TakeLength(grid[0, 1]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task HatIndexAndCallResultIndexReadTheElementQuantity()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal class Grid
+                              {
+                                  public int Length => 0;
+                                  public Metre this[int index] => default;
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Invalid(List<Metre> list, Grid grid, Span<Metre> span, Metre[] array, Func<Metre[]> make)
+                                  {
+                                      Second a = list[^1];
+                                      Second b = grid[^1];
+                                      Second c = span[^1];
+                                      Second d = array[^1];
+                                      Second e = Array.Empty<Metre>()[0];
+                                      Second f = make()[0];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 list[^1]", "QNT002 grid[^1]", "QNT002 span[^1]", "QNT002 array[^1]",
+                    "QNT002 Array.Empty<Metre>()[0]", "QNT002 make()[0]"
+                }));
+    }
+
+    [Test]
+    public async Task HatIndexAndCallResultIndexMatchTheElementQuantity()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal class Grid
+                              {
+                                  public int Length => 0;
+                                  public Metre this[int index] => default;
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Valid(List<Metre> list, Grid grid, Span<Metre> span, Metre[] array, Func<Metre[]> make)
+                                  {
+                                      TakeLength(list[^1]);
+                                      TakeLength(grid[^1]);
+                                      TakeLength(span[^1]);
+                                      TakeLength(array[^1]);
+                                      TakeLength(Array.Empty<Metre>()[0]);
+                                      TakeLength(make()[0]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
     public async Task TargetTypedNewTakesTheShadowOfItsTarget()
     {
         const string source = """
@@ -13352,6 +13511,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                       if (pairs != null)
                                           foreach (var pair in pairs) TakeLength(pair.Item1);
 
+                                      TakeLength((holder?.Arr)![0]);
                                       var made = holder?.Make();
                                       TakeLength(made![0]);
                                       var deep = holder?.Next?.Items;
@@ -13419,6 +13579,86 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT002 a", "QNT002 b", "QNT002 c[0]" }));
+    }
+
+    [Test]
+    public async Task IndexerOfAGenericTypeTakesTheTypeArgumentOnlyWhereItReturnsOne()
+    {
+        const string source = """
+                              using System.Collections;
+                              using System.Collections.Generic;
+
+                              internal sealed class Grid<TCell>
+                              {
+                                  public float this[int x, int y] => 0f;
+                              }
+
+                              internal sealed class Cells<TCell>
+                              {
+                                  public TCell this[int x, int y] => default!;
+                                  public (TCell, float) this[int x] => default;
+                              }
+
+                              internal sealed class Lengths : List<Metre>
+                              {
+                                  public float this[string name] => 0f;
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static Grid<Metre> MakeGrid() => new();
+
+                                  internal static void Valid(Grid<Metre> grid, Cells<Metre> cells, Lengths lengths)
+                                  {
+                                      float a = grid[0, 0];
+                                      float b = MakeGrid()[0, 0];
+                                      Metre c = cells[0, 0];
+                                      Metre d = cells[0].Item1;
+                                      float e = cells[0].Item2;
+                                      float f = lengths["a"];
+                                      Metre g = lengths[0];
+                                  }
+
+                                  internal static void Invalid(Cells<Metre> cells, Lengths lengths)
+                                  {
+                                      Second a = cells[0, 0];
+                                      Second b = cells[0].Item1;
+                                      Second c = lengths[0];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 cells[0, 0]", "QNT002 cells[0].Item1", "QNT002 lengths[0]" }));
+    }
+
+    [Test]
+    public async Task ElementQuantityStillFillsTheIndexerOfACollection()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+                              using Magnitudo;
+
+                              internal static class Physics
+                              {
+                                  [ElementQuantity("length")]
+                                  private static readonly List<float> s_values = new();
+
+                                  internal static void Invalid()
+                                  {
+                                      Second t = s_values[0];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 s_values[0]" }));
     }
 
     [Test]

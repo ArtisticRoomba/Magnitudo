@@ -117,6 +117,9 @@ Do not edit released sections by hand pretty please.
   `class B : A<Metre>`, `Second s = b.V;` and `b.Put(time)` compiled before and now report QNT002 and QNT003. The same
   holds for `class Lengths : List<Metre>`, a record with a generic base, and an interface that extends a generic
   interface. It also holds for reads of the member inside the derived type, and for `foreach` over the subclass.
+- An element access into a structured element is now checked. `Second s = jagged[0][1];`, `pairs[0].Item1 = time`, and
+  `table[0].Item1` for a `Dictionary<int, (Metre, Second)>` compiled before and now report QNT002. So does an index on a
+  call result such as `Array.Empty<Metre>()[0]` or `make()[0]`, and a `^1` index such as `list[^1]`.
 - A target-typed `new(...)` of a generic type now checks its arguments. `Box<Metre> b = new(time);` and
   `List<Metre> l = new(seconds);` compiled before and now report QNT003.
 - An assignment used as a value has the quantity of its target. `Second s = (length = 5f);` and
@@ -256,13 +259,15 @@ Do not edit released sections by hand pretty please.
 - QNT000 for a conversion with an unknown quantity now reports the file and line of the `convert` line. The generator
   no longer emits that conversion.
 - The analyzer no longer reports a false QNT003 for a value that it could not follow. `Take(length = 5f)`,
-  `Take(length += 5f)` and `Take(maybe.Value)` for a `Take(Metre length)` parameter pass. A raw `float` in the same
-  place still reports.
+  `Take(length += 5f)`, `Take(jagged[0][1])`, and `Take(maybe.Value)` for a `Take(Metre length)` parameter pass. A
+  raw `float` in the same place still reports.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
   `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
   `Second[]? b = holder?.Arr;` now reports QNT002.
 - A `var` local keeps the quantity of an initializer that ends in `!`. `var f = lengths.First()!;` and `var c = m!;`
   no longer report a false QNT002 or QNT003.
+- A `float` indexer of a generic type no longer takes the quantity of a type argument. `float f = grid[0, 0];` for a
+  `Grid<Metre>` reported QNT002 before and now passes.
 - A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and
   `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
 - QNT010 compares the parameters and return of a function pointer and the pointee of a pointer. An override of
