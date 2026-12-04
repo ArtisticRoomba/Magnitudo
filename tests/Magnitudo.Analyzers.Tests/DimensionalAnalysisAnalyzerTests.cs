@@ -13336,6 +13336,65 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ThrowBranchesLeaveTheOtherBranchOfAConditionalOrCoalesce()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Invalid(Metre length, Metre? maybe, bool flag)
+                                  {
+                                      Second a = flag ? length : throw new Exception();
+                                      Second b = maybe ?? throw new Exception();
+                                      var c = flag ? length : throw new Exception();
+                                      Second d = c;
+                                      Second e = flag ? throw new Exception() : length;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 flag ? length : throw new Exception()", "QNT002 maybe ?? throw new Exception()",
+                    "QNT002 c", "QNT002 flag ? throw new Exception() : length"
+                }));
+    }
+
+    [Test]
+    public async Task ThrowBranchesOfAConditionalOrCoalesceHaveNoDiagnostics()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Valid(Metre length, Metre? maybe, bool flag)
+                                  {
+                                      TakeLength(flag ? length : throw new Exception());
+                                      TakeLength(maybe ?? throw new Exception());
+                                      TakeLength(flag ? throw new Exception() : length);
+                                      var c = flag ? length : throw new Exception();
+                                      TakeLength(c);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
     public async Task NullableMembersProjectTheShadowOfTheUnderlyingValue()
     {
         const string source = """
@@ -13498,6 +13557,72 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                       var f = (Metre x = 5f) => x;
                                       Metre a = f();
                                       Metre b = f(length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task ConditionalAndCoalesceCompareCollectionsAndTuples()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLengths(Metre[] lengths) { }
+
+                                  internal static void Invalid(Metre length, Second time, Metre[] lengths, Second[] times, bool flag)
+                                  {
+                                      Metre[] a = flag ? lengths : times;
+                                      var b = flag ? lengths : times;
+                                      var c = lengths ?? times;
+                                      (Metre, Second) d = flag ? (length, length) : (length, time);
+                                      TakeLengths(flag ? lengths : times);
+                                      Second e = (flag ? lengths : lengths)[0];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 flag ? lengths : times", "QNT001 flag ? lengths : times", "QNT001 lengths ?? times",
+                    "QNT001 flag ? (length, length) : (length, time)", "QNT001 flag ? lengths : times",
+                    "QNT002 (flag ? lengths : lengths)[0]"
+                }));
+    }
+
+    [Test]
+    public async Task ConditionalAndCoalesceOfAgreeingCollectionsAndTuplesHaveNoDiagnostics()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLengths(Metre[] lengths) { }
+
+                                  internal static void Valid(
+                                      Metre length, Second time, Metre[] lengths, List<Metre> list, IEnumerable<Metre> sequence, bool flag)
+                                  {
+                                      Metre[] a = flag ? lengths : null;
+                                      Metre[] b = lengths ?? new Metre[0];
+                                      Metre[] c = flag ? [] : lengths;
+                                      (Metre, Second) d = flag ? (length, time) : (length, time);
+                                      (Metre, Second) e = flag ? (length, 0f) : (length, time);
+                                      TakeLengths(flag ? lengths : lengths);
+                                      IEnumerable<Metre> f = flag ? list : sequence;
+                                      var g = flag ? (length, time) : (length, time);
+                                      Second h = g.Item2;
                                   }
                               }
                               """;
@@ -13935,6 +14060,42 @@ public sealed class DimensionalAnalysisAnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
         Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task PlainFloatInAnArgumentPositionIsReported()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void Take(Metre value) { }
+
+                                  internal static void Run(Metre length, bool flag, float raw, float[][] jagged, float? maybe)
+                                  {
+                                      Take(raw = 5f);
+                                      Take(raw += 5f);
+                                      Take(flag ? raw : throw new Exception());
+                                      Take(jagged[0][1]);
+                                      Take(maybe.Value);
+                                      Take(maybe ?? 1f);
+                                      Take(flag ? length : throw new Exception());
+                                      Take(length += 5f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT003 raw = 5f", "QNT003 raw += 5f", "QNT003 flag ? raw : throw new Exception()",
+                    "QNT003 jagged[0][1]", "QNT003 maybe.Value", "QNT003 maybe ?? 1f"
+                }));
     }
 
     [Test]

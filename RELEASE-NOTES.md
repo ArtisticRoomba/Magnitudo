@@ -124,6 +124,8 @@ Do not edit released sections by hand pretty please.
   `List<Metre> l = new(seconds);` compiled before and now report QNT003.
 - An assignment used as a value has the quantity of its target. `Second s = (length = 5f);` and
   `(length = 5f) + time` compiled before and now report QNT002 and QNT001.
+- A `throw` branch of a conditional or coalesce no longer hides the other branch.
+  `Second s = flag ? length : throw ...;` and `Second s = maybe ?? throw ...;` compiled before and now report QNT002.
 - The members of a nullable value have its quantity. `Second s = maybe.Value;`, `maybe.GetValueOrDefault(time)`,
   `new Nullable<Metre>(time)`, and `maybe is { } m` followed by `Second s = m;` compiled before and now report QNT002 or
   QNT003.
@@ -131,6 +133,9 @@ Do not edit released sections by hand pretty please.
   QNT002. A bare `default` and `default(float)` stay literals.
 - A lambda with a default parameter keeps its signature. `var f = (Metre x = 5f) => x; Second s = f();` compiled before
   and now reports QNT002.
+- The branches of a conditional or coalesce are compared as a whole. `Metre[] a = flag ? lengths : seconds;` and
+  `(Metre, Second) t = flag ? (length, length) : (length, time);` compiled before and now report QNT001, as does
+  `lengths ?? seconds`.
 - The receiver of a C# 14 extension block member is checked against the block parameter. With
   `extension(Metre x) { public Metre Plus(Metre y) => x + y; }`, `time.Plus(length)` and `time.Doubled` compiled before
   and now report QNT003 on `time`. A generic block such as `extension<T>(IEnumerable<T> xs)` stays silent.
@@ -262,8 +267,8 @@ Do not edit released sections by hand pretty please.
 - QNT000 for a conversion with an unknown quantity now reports the file and line of the `convert` line. The generator
   no longer emits that conversion.
 - The analyzer no longer reports a false QNT003 for a value that it could not follow. `Take(length = 5f)`,
-  `Take(length += 5f)`, `Take(jagged[0][1])`, and `Take(maybe.Value)` for a `Take(Metre length)` parameter pass. A
-  raw `float` in the same place still reports.
+  `Take(length += 5f)`, `Take(flag ? length : throw ...)`, `Take(jagged[0][1])`, and `Take(maybe.Value)` for a
+  `Take(Metre length)` parameter pass. A raw `float` in the same place still reports.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
   `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
   `Second[]? b = holder?.Arr;` now reports QNT002.

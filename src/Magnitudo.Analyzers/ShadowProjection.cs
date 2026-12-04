@@ -397,6 +397,12 @@ public sealed partial class DimensionalAnalysisAnalyzer
                         ? written.WithQuantity(QuantityValue.LiteralScalar)
                         : written;
                 }
+                case IConditionalOperation { WhenFalse: { } whenFalse, Type: not null } conditional:
+                    rootInferred = true;
+                    return BranchShadow(conditional, new[] { conditional.WhenTrue, whenFalse }, conditional.Type);
+                case ICoalesceOperation coalesce:
+                    rootInferred = true;
+                    return BranchShadow(coalesce, new[] { coalesce.Value, coalesce.WhenNull }, coalesce.Type);
                 case { } inline when (int)inline.Kind == InlineArrayAccessKind:
                 {
                     if (GetInlineArrayField(inline) is not { } inlineField)
@@ -535,6 +541,87 @@ public sealed partial class DimensionalAnalysisAnalyzer
         private static readonly PropertyInfo? s_indexerSymbolProperty = typeof(IOperation).Assembly
             .GetType("Microsoft.CodeAnalysis.Operations.IImplicitIndexerReferenceOperation")
             ?.GetProperty("IndexerSymbol");
+
+        // A branch that throws, that is a bare `null` or `default`, or that takes its type from the other branches,
+        // as `new()` and `[]` do, says nothing about the value.
+        private static bool IsEmptyBranch(IOperation? operation)
+        {
+            if (IsThrow(operation))
+                return true;
+
+            operation = SkipImplicit(operation);
+            return operation is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } } ||
+                   operation is IDefaultValueOperation { Syntax: LiteralExpressionSyntax } ||
+                   operation is IObjectCreationOperation { Syntax: ImplicitObjectCreationExpressionSyntax } ||
+                   operation is not null && (int)operation.Kind == CollectionExpressionKind;
+        }
+
+        /// <summary>
+        ///     Returns the shadow of a conditional or a coalesce.
+        /// </summary>
+        /// <param name="owner">The expression whose value is one of the branches.</param>
+        /// <param name="branches">
+        ///     The <c>true</c> and <c>false</c> branches, or the value that <c>??</c> tests and its fallback.
+        /// </param>
+        /// <param name="type">The type of the whole expression.</param>
+        /// <remarks>
+        ///     A branch that throws, is a bare <c>null</c> or <c>default</c>, or is a <c>new()</c> or collection
+        ///     expression that takes its type from the others, drops out. The rest merge in order.
+        ///     Two scalar branches merge with <see cref="Merge" />, so a mismatch gives an unknown quantity. Structured
+        ///     branches merge position by position under the same rule. The branches of other shapes give the one
+        ///     whose type is the type of the expression. A lambda or method group checks its own returns and
+        ///     parameters against the slot that receives it, so the result is <see cref="Shadow.Opaque" />.
+        /// </remarks>
+        internal Shadow BranchShadow(IOperation owner, IReadOnlyList<IOperation> branches, ITypeSymbol? type)
+        {
+            if (branches.Any(IsDelegateLiteral))
+                return Shadow.Opaque;
+
+            var live = branches.Where(branch => !IsEmptyBranch(branch)).ToList();
+            if (live.Count == 0)
+                live = branches.ToList();
+
+            var merged = InferredShadow(live[0]);
+            for (var i = 1; i < live.Count; i++)
+                merged = MergeBranches(merged, InferredShadow(live[i]), type);
+
+            return merged;
+        }
+
+        private Shadow MergeBranches(Shadow first, Shadow second, ITypeSymbol? type)
+        {
+            if (first.Kind == ShadowKind.Opaque)
+                return second;
+
+            if (second.Kind == ShadowKind.Opaque)
+                return first;
+
+            if (first.Kind == ShadowKind.Leaf && second.Kind == ShadowKind.Leaf)
+                return Shadow.Leaf(UnwrapNullable(type) ?? first.Type, Merge(first.Quantity, second.Quantity));
+
+            if (first.Kind == second.Kind && first.Kind is ShadowKind.Array or ShadowKind.Named &&
+                first.Children.Length == second.Children.Length &&
+                (first.Kind == ShadowKind.Array ||
+                 first.Type is not null && second.Type is not null && SameDefinition(first.Type, second.Type)))
+            {
+                var builder = ImmutableArray.CreateBuilder<Shadow>(first.Children.Length);
+                for (var i = 0; i < first.Children.Length; i++)
+                    builder.Add(MergeBranches(first.Children[i], second.Children[i], first.Children[i].Type));
+
+                return first.WithChildren(builder.MoveToImmutable());
+            }
+
+            if (type is not null)
+            {
+                if (first.Type is { } firstType && SameDefinition(firstType, type))
+                    return first;
+
+                if (second.Type is { } secondType && SameDefinition(secondType, type))
+                    return second;
+            }
+
+            return Shadow.Opaque;
+        }
 
         // The explicit cast that a value is, ignoring parentheses and implicit conversions. A user-defined cast
         // computes a new value, so it is not a claim about the shape of its operand.

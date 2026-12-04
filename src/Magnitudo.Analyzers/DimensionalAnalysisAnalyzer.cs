@@ -308,21 +308,40 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         internal void AnalyzeConditional(OperationAnalysisContext context)
         {
             var operation = (IConditionalOperation)context.Operation;
-            if (operation.WhenFalse is null)
+            if (operation.WhenFalse is null || operation.Type is null)
                 return;
 
-            ReportBranchMismatch(
-                context,
-                operation.Syntax,
-                "?:",
-                Infer(operation.WhenTrue),
-                Infer(operation.WhenFalse));
+            CompareBranches(context, operation, "?:", operation.WhenTrue, operation.WhenFalse);
         }
 
         internal void AnalyzeCoalesce(OperationAnalysisContext context)
         {
             var operation = (ICoalesceOperation)context.Operation;
-            ReportBranchMismatch(context, operation.Syntax, "??", Infer(operation.Value), Infer(operation.WhenNull));
+            CompareBranches(context, operation, "??", operation.Value, operation.WhenNull);
+        }
+
+        /// <summary>
+        ///     Reports QNT001 for each position where the two branches of a conditional or coalesce differ.
+        /// </summary>
+        /// <remarks>
+        ///     A branch that throws, or is a bare <c>null</c> or <c>default</c>, has no quantity to compare. A scalar
+        ///     branch pair is the root position. An array, a collection, or a tuple compares its elements too.
+        /// </remarks>
+        private void CompareBranches(
+            OperationAnalysisContext context, IOperation operation, string operatorText, IOperation first,
+            IOperation second)
+        {
+            if (IsEmptyBranch(first) || IsEmptyBranch(second) || IsDelegateLiteral(first) || IsDelegateLiteral(second))
+                return;
+
+            Compare(
+                context,
+                InferredShadow(first),
+                InferredShadow(second),
+                FlowPosition.Branch,
+                second,
+                operation.Syntax,
+                operatorText);
         }
 
         internal void AnalyzeSwitchExpression(OperationAnalysisContext context)
@@ -936,14 +955,14 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                         : QuantityValue.Unknown;
                 case IBinaryOperation binary:
                     return InferBinary(binary);
-                case IConditionalOperation conditional:
-                    return Merge(Infer(conditional.WhenTrue), Infer(conditional.WhenFalse));
+                case IConditionalOperation { WhenFalse: not null, Type: not null } conditional:
+                    return LeafQuantity(ShadowOf(conditional), null);
                 case ISwitchExpressionOperation switchExpression:
                     return InferSwitchExpression(switchExpression);
                 case IConditionalAccessOperation conditionalAccess:
                     return Infer(conditionalAccess.WhenNotNull);
                 case ICoalesceOperation coalesce:
-                    return Merge(Infer(coalesce.Value), Infer(coalesce.WhenNull));
+                    return LeafQuantity(ShadowOf(coalesce), null);
                 case IDefaultValueOperation { Syntax: DefaultExpressionSyntax } writtenDefault:
                     // `default(Second)` is a zero of a written quantity. `default(float)` stays a literal.
                     return LeafQuantity(ShadowOf(writtenDefault), null) is { IsKnown: true } defaulted

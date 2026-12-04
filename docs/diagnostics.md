@@ -94,7 +94,9 @@ error QNT001: Operator '?:' cannot combine 'length' (Metre) and 'time' (Second)
 ```
 
 The result of a mismatched expression is unknown, so the assignment adds no second diagnostic. A literal or unknown
-branch does not trigger the check. An arm that throws has no value and is skipped.
+branch does not trigger the check. An arm that throws has no value and is skipped. A conditional or coalesce of
+arrays, collections, or tuples compares every position, so `flag ? lengths : times` reports for `Metre[]` and
+`Second[]`.
 
 A dimensionless `Ratio` is a quantity, so `d + r` fails with `cannot combine 'length' (Metre) and 'dimensionless' (Ratio)`. Use
 `d * r`. A literal takes the other side's quantity, so `distance > 0f` passes.

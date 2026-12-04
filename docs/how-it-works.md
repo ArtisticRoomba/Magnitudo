@@ -186,7 +186,7 @@ $$
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Not a quantity | QNT001 if they differ |
 | `-a`, `+a`, `(a)`, casts to `float`, `double`, or a non-alias type | The operand's quantity | None |
 | `(Kelvin)a`, a cast to a catalog alias or a vector of one such as `(Vector<Pascal>)a` | The alias's quantity | [QNT008](diagnostics.md#qnt008) if `a` is known and differs |
-| `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown | QNT001 if both branches are known and differ |
+| `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown. A branch that throws is skipped. | QNT001 if both branches are known and differ |
 | `x switch { ... }` | The common dimension of the arms, otherwise unknown | QNT001 if two known arms differ. Arms that throw are skipped. |
 | `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double`. `MaxNumber`, `MinNumber`, `MaxMagnitudeNumber`, and `MinMagnitudeNumber` on `float` or `double` only. | The common dimension. `Hypot` is never absolute. The others stay absolute when every known argument is absolute. | [QNT003](diagnostics.md#qnt003) if arguments differ |
 | `CopySign(x, y)` on `Math`, `MathF`, `float`, or `double` | $[x]$ | None, because `y` only supplies a sign |
@@ -356,6 +356,16 @@ every level, as in `Metre[][] n = [[time]];`.
 - A `with` expression has the shape of its operand.
 - `await` reads the result of any awaitable, including a custom one. `Second s = await t;` is QNT002 for a
   `Task<Metre>`.
+
+### Conditionals and coalesce
+
+A conditional or a coalesce has the shape of its branches. Two scalar branches merge under the rule of the table above.
+Two arrays, collections, or tuples compare position by position, with the rule of a shared edge for elements.
+`Metre[] a = flag ? lengths : times;` is [QNT001](diagnostics.md#qnt001) when `times` holds `Second` values. A
+mismatched position is unknown in the result, like a mismatched scalar. A branch that throws is skipped. A branch
+written as `new()` or `[]` takes its type from the other branch, so it is skipped too.
+
+A lambda or method group in a branch is checked against the slot that receives the expression.
 
 ### Operators and compound assignment
 
