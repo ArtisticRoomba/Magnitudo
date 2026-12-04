@@ -227,7 +227,9 @@ parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2' 
 requires 'elements of length' (Metre)`, followed by the factor sentence. A `float[]` argument is silent.
 
 For `out`, the caller's variable must accept the parameter's quantity. `Read(out p)` with `Pascal p` and an
-`out Kelvin` parameter fails. The message still names the argument first.
+`out Kelvin` parameter fails. The message still names the argument first. The check reaches every position of a tuple
+or collection, so `out (Second, Second) p` fails for an `out (Metre, Second)` parameter. A `ref` argument is checked in
+both directions. A discard is never wrong.
 
 A member of a C# 14 extension block checks its receiver against the parameter of the block. With
 `extension(Metre x)`, the call `time.Plus(length)` reports `time` as an argument for the parameter `x`.

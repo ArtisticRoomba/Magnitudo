@@ -84,21 +84,20 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 return;
             }
 
-            var target = ParameterTarget(operation);
             var parameter = operation.Parameter;
-            if (parameter.RefKind is RefKind.Out or RefKind.Ref &&
-                !(target.Kind == ShadowKind.Array || target.Kind == ShadowKind.Named && !target.IsTuple))
+            var target = ParameterTarget(operation);
+
+            if (parameter.RefKind is RefKind.Out or RefKind.Ref)
             {
-                AnalyzeReferenceArgument(context, operation);
+                // A discard receives the value and keeps no quantity. A `var` declaration takes the parameter.
+                if (!IsDiscardArgument(operation.Value))
+                    CompareReferenceArgument(context, operation, target);
+
                 return;
             }
 
             // A plain or unknown parameter accepts any quantity, and a structured one needs a value to compare.
-            if (parameter.RefKind is not (RefKind.Out or RefKind.Ref) && target.IsUnconstrained)
-                return;
-
-            // The comparison is symmetric below the root, so `out` and `ref` collections need no separate case.
-            if (operation.Value is IDiscardOperation)
+            if (target.IsUnconstrained)
                 return;
 
             Compare(
@@ -111,53 +110,25 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 parameter.Name);
         }
 
-        /// <summary>
-        ///     Checks an <c>out</c> or <c>ref</c> argument whose parameter is not a structured type.
-        /// </summary>
-        /// <remarks>
-        ///     Data flows from an <c>out</c> parameter to the argument, so the caller's variable is the target and
-        ///     the quantity of the parameter is the value. A <c>ref</c> argument follows the argument rule. An
-        ///     unannotated <c>ref</c> parameter accepts anything, so <c>Swap&lt;T&gt;(ref T, ref T)</c> works.
-        /// </remarks>
-        private void AnalyzeReferenceArgument(OperationAnalysisContext context, IArgumentOperation operation)
+        private static bool IsDiscardArgument(IOperation value)
         {
-            var parameter = operation.Parameter!;
-            var declared = GetSymbolQuantity(parameter);
-            if (!declared.IsKnown)
-                declared = LeafQuantity(GetProjectedParameterShadow(operation), null);
-
-            var isOut = parameter.RefKind == RefKind.Out;
-            if (isOut && operation.Value is IDiscardOperation)
-                return;
-
-            var actual = Infer(operation.Value);
-            if (isOut ? !IsIncompatibleAssignment(actual, declared) : !IsIncompatibleArgument(declared, actual))
-                return;
-
-            context.ReportDiagnostic(
-                Diagnostic.Create(
-                    Diagnostics.IncompatibleArgument,
-                    operation.Value.Syntax.GetLocation(),
-                    Text(actual),
-                    parameter.Name,
-                    Text(declared),
-                    Difference(declared, actual, ValueFactor)));
+            return value is IDiscardOperation or IDeclarationExpressionOperation { Expression: IDiscardOperation };
         }
 
         /// <summary>
-        ///     Checks each value of the expanded form of a <c>params</c> parameter against its element quantity.
+        ///     Checks each value of the expanded form of a <c>params</c> parameter against its element shadow.
         /// </summary>
         /// <remarks>
-        ///     An unknown value is QNT003, as for a scalar parameter. Passing a whole array or collection uses the
+        ///     The element is a scalar, a tuple, or a collection, and the comparison reaches every position of it. An
+        ///     unknown value is QNT003, as for a scalar parameter. Passing a whole array or collection uses the
         ///     collection rule instead, because the compiler then builds nothing implicit. The values come from the
         ///     implicit array or the implicit collection expression of the call.
         /// </remarks>
         private void AnalyzeParamsValues(
             OperationAnalysisContext context, IArgumentOperation argument, IEnumerable<IOperation> values)
         {
-            var parameter = argument.Parameter!;
-            var declared = GetParameterElementQuantity(argument);
-            if (!declared.IsKnown)
+            var element = ElementOf(ParameterTarget(argument));
+            if (element.IsUnconstrained)
                 return;
 
             foreach (var value in values)
@@ -165,32 +136,15 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 if ((int)value.Kind == SpreadKind)
                     continue;
 
-                var actual = Infer(value);
-                if (!IsIncompatibleArgument(declared, actual))
-                    continue;
-
-                context.ReportDiagnostic(
-                    Diagnostic.Create(
-                        Diagnostics.IncompatibleArgument,
-                        value.Syntax.GetLocation(),
-                        actual.IsKnown ? null : AliasProperties("ParameterAliases", declared),
-                        Text(actual),
-                        parameter.Name,
-                        Text(declared),
-                        Difference(declared, actual, ValueFactor)));
+                Compare(
+                    context,
+                    element,
+                    ValueShadow(value),
+                    FlowPosition.Argument,
+                    value,
+                    value.Syntax,
+                    argument.Parameter!.Name);
             }
-        }
-
-        /// <summary>
-        ///     Reads the element quantity of the parameter that an argument binds to, projecting through the receiver
-        ///     when the parameter declares none.
-        /// </summary>
-        private QuantityValue GetParameterElementQuantity(IArgumentOperation argument)
-        {
-            var declared = GetSymbolElementQuantity(argument.Parameter!);
-            return declared.IsKnown
-                ? declared
-                : LeafQuantity(LegacyElementOf(GetProjectedParameterShadow(argument)), null);
         }
 
         /// <summary>

@@ -13633,6 +13633,172 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task OutAndRefArgumentsBelowTheRootAreChecked()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void OutPair(out (Metre, Second) pair) { pair = default; }
+                                  private static void RefPair(ref (Metre, Second) pair) { }
+                                  private static void OutLengths(out Metre[] lengths) { lengths = null!; }
+                                  private static void RefLengths(ref Metre[] lengths) { }
+
+                                  internal static void Invalid(Second[] times)
+                                  {
+                                      OutPair(out (Second, Second) a);
+                                      (Second, Second) b;
+                                      OutPair(out b);
+                                      (Second, Second) c = default;
+                                      RefPair(ref c);
+                                      OutLengths(out Second[] d);
+                                      OutLengths(out times);
+                                      RefLengths(ref times);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT003 (Second, Second) a", "QNT003 b", "QNT003 c", "QNT003 Second[] d", "QNT003 times",
+                    "QNT003 times"
+                }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Argument has quantity 'time' (Second), but parameter 'pair' requires 'length' (Metre)"));
+
+        Assert.That(
+            diagnostics[3].GetMessage(),
+            Is.EqualTo(
+                "Argument has quantity 'elements of time' (Second), but parameter 'lengths' requires 'elements of length' (Metre)"));
+    }
+
+    [Test]
+    public async Task OutAndRefArgumentsBelowTheRootOfTheMatchingQuantityHaveNoDiagnostics()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void OutPair(out (Metre, Second) pair) { pair = default; }
+                                  private static void RefPair(ref (Metre, Second) pair) { }
+                                  private static void OutLengths(out Metre[] lengths) { lengths = null!; }
+                                  private static void OutRaw(out (float, float) pair) { pair = default; }
+                                  private static void OutTime(out Second time) { time = default; }
+
+                                  internal static void Valid()
+                                  {
+                                      OutPair(out (Metre, Second) a);
+                                      OutPair(out var b);
+                                      Second t = b.Item2;
+                                      (Metre, Second) c = default;
+                                      RefPair(ref c);
+                                      OutLengths(out Metre[] d);
+                                      OutLengths(out var e);
+                                      OutPair(out _);
+                                      OutLengths(out _);
+                                      OutTime(out Second _);
+                                      OutTime(out _);
+                                      OutRaw(out (Metre, Second) f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task RefTupleWithAPlainElementDropsTheUnit()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void RefPair(ref (Metre, Second) pair) { }
+
+                                  internal static void Invalid()
+                                  {
+                                      (float, Second) pair = default;
+                                      RefPair(ref pair);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => $"{item.Id} {SpanText(item)}"), Is.EqualTo(new[] { "QNT003 pair" }));
+    }
+
+    [Test]
+    public async Task OutAndRefArgumentsReportEachMismatchedPosition()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void OutPair(out (Metre, Second) pair) { pair = default; }
+                                  private static void RefPair(ref (Metre, Second) pair) { }
+                                  private static void TakePair((Metre, Second) pair) { }
+
+                                  internal static void Invalid((Second, Metre) swapped)
+                                  {
+                                      OutPair(out swapped);
+                                      RefPair(ref swapped);
+                                      TakePair(swapped);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(Enumerable.Repeat("QNT003 swapped", 6)));
+    }
+
+    [Test]
+    public async Task ParamsValuesBelowTheRootAreChecked()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void Pairs(params (Metre, Second)[] pairs) { }
+                                  private static void PairSpan(params ReadOnlySpan<(Metre, Second)> pairs) { }
+                                  private static void Rows(params Metre[][] rows) { }
+
+                                  internal static void Invalid(Metre length, Second time, Second[] times)
+                                  {
+                                      Pairs((time, time));
+                                      PairSpan((length, length));
+                                      Pairs((length, time), (time, length));
+                                      Rows(times);
+                                  }
+
+                                  internal static void Valid(Metre length, Second time, Metre[] lengths)
+                                  {
+                                      Pairs((length, time));
+                                      Pairs((length, time), (length, time));
+                                      PairSpan((length, time));
+                                      Pairs();
+                                      Rows(lengths);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT003 time", "QNT003 length", "QNT003 time", "QNT003 length", "QNT003 times" }));
+    }
+
+    [Test]
     public async Task ExtensionBlockReceiversAreCheckedAgainstTheBlockParameter()
     {
         const string source = """

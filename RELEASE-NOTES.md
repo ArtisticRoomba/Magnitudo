@@ -140,6 +140,10 @@ Do not edit released sections by hand pretty please.
 - The branches of a conditional or coalesce are compared as a whole. `Metre[] a = flag ? lengths : seconds;` and
   `(Metre, Second) t = flag ? (length, length) : (length, time);` compiled before and now report QNT001, as does
   `lengths ?? seconds`.
+- `out`, `ref`, and `params` arguments are checked at every position of a tuple or collection. With
+  `void Read(out (Metre, Second) pair)`, `Read(out (Second, Second) p)` compiled before and now reports QNT003. So do
+  an `out Metre[]` parameter with a `Second[]` variable and `Pairs((time, time))` for `params (Metre, Second)[]`. A
+  `ref (Metre, Second)` parameter also reports a `(float, Second)` variable, because the unit would be lost.
 - The receiver of a C# 14 extension block member is checked against the block parameter. With
   `extension(Metre x) { public Metre Plus(Metre y) => x + y; }`, `time.Plus(length)` and `time.Doubled` compiled before
   and now report QNT003 on `time`. A generic block such as `extension<T>(IEnumerable<T> xs)` stays silent.

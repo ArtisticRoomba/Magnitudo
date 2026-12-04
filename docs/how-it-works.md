@@ -453,13 +453,19 @@ conflicts with it.
 ### Params, out, and ref arguments
 
 A `params` parameter checks each value of the expanded call against its element. `Sum(a, time)` reports QNT003 for
-`time`, and `Sum(raw)` reports it too, as for a scalar parameter. Passing a whole array, as in `Sum(heights)`, uses
-the collection rule. The expanded form of a C# 13 `params` collection works the same way, including
-`params ReadOnlySpan<Metre>`.
+`time`, and `Sum(raw)` reports it too, as for a scalar parameter. The element can be a tuple. With
+`params (Metre, Second)[]`, the call `Pairs((time, time))` reports the first `time`. Passing a whole array, as in
+`Sum(heights)`, uses the collection rule. The expanded form of a C# 13 `params` collection works the same way,
+including `params ReadOnlySpan<Metre>`.
 
-An `out` argument is checked in reverse: the caller's variable must accept the parameter's quantity. A `ref` argument
-is checked like a plain argument. An unannotated `ref float` or generic `ref T` accepts anything, so `Swap(ref a, ref b)`
-works on two `Metre` locals.
+An `out` argument is checked in reverse. The parameter hands its value to the variable of the caller, so the variable
+is the target. With `void Read(out (Metre, Second) pair)`, the call `Read(out (Second, Second) p)` reports QNT003. The
+same holds for an `out Metre[]` parameter and a `Second[]` variable. A discard such as `out _` and an `out var`
+declaration cannot disagree, so the analyzer skips them.
+
+A `ref` argument flows in both directions. Going in, it follows the argument rule. Coming out, it follows the
+assignment rule, so a `(float, Second)` variable for a `ref (Metre, Second)` parameter is QNT003 on the dropped unit. An
+unannotated `ref float` or generic `ref T` accepts anything, so `Swap(ref a, ref b)` works on two `Metre` locals.
 
 ## Loops, tuples, and patterns
 

@@ -76,6 +76,29 @@ public sealed partial class DimensionalAnalysisAnalyzer
         }
 
         /// <summary>
+        ///     The way a value flows between an argument and its parameter.
+        /// </summary>
+        private enum ArgumentFlow
+        {
+            /// <summary>
+            ///     The value flows from the argument into the parameter.
+            /// </summary>
+            In,
+
+            /// <summary>
+            ///     The value flows from the parameter into the argument, as for <c>out</c>. The target is then the
+            ///     argument and the value is the parameter, and the leaf rule is the assignment rule.
+            /// </summary>
+            Out,
+
+            /// <summary>
+            ///     The value also flows back from the parameter into the argument, as for <c>ref</c>. A leaf is then
+            ///     also checked by the assignment rule with the argument as the target.
+            /// </summary>
+            Ref
+        }
+
+        /// <summary>
         ///     The last shared edge that a walk crossed: the parent shadow and the index of the child.
         /// </summary>
         /// <remarks>
@@ -103,7 +126,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
             internal FlowSite(
                 OperationAnalysisContext context, FlowPosition position, IOperation valueOperation,
                 SyntaxNode reportSyntax, string? parameterName, bool fixable, bool allowPlain,
-                Location? reportLocation = null, bool probe = false)
+                ArgumentFlow flow = ArgumentFlow.In, Location? reportLocation = null, bool probe = false)
             {
                 Context = context;
                 Position = position;
@@ -112,11 +135,14 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 ParameterName = parameterName;
                 Fixable = fixable;
                 AllowPlain = allowPlain;
+                Flow = flow;
                 ReportLocation = reportLocation;
                 Probe = probe;
             }
 
             internal OperationAnalysisContext Context { get; }
+
+            internal ArgumentFlow Flow { get; }
 
             /// <summary>
             ///     Whether the walk only records that it would report. A probe never reaches the context.
@@ -403,6 +429,34 @@ public sealed partial class DimensionalAnalysisAnalyzer
             CompareCore(site, target, value, shared ? FlowPath.Shared : FlowPath.ValueOnly, null);
         }
 
+        /// <summary>
+        ///     Compares an <c>out</c> or <c>ref</c> argument with its parameter at every position.
+        /// </summary>
+        /// <param name="context">The analysis context that receives the reports.</param>
+        /// <param name="argument">The argument. Its parameter has <see cref="RefKind.Out" /> or <see cref="RefKind.Ref" />.</param>
+        /// <param name="parameter">The shadow of the parameter, see <see cref="ParameterTarget" />.</param>
+        /// <remarks>
+        ///     An <c>out</c> parameter hands its value to the variable of the caller, so the variable is the target and
+        ///     the parameter is the value. A <c>ref</c> parameter flows both ways. Each of its positions follows the
+        ///     argument rule, and also the assignment rule with the argument as the target, so a plain number cannot
+        ///     receive a quantity. One walk checks both rules, so one position gives at most one diagnostic. The
+        ///     message names the argument as the actual value in both cases. The reports carry no code fix.
+        /// </remarks>
+        internal void CompareReferenceArgument(
+            OperationAnalysisContext context, IArgumentOperation argument, Shadow parameter)
+        {
+            var name = argument.Parameter!.Name;
+            var value = ValueShadow(argument.Value);
+            var syntax = argument.Value.Syntax;
+
+            var flow = argument.Parameter.RefKind == RefKind.Ref ? ArgumentFlow.Ref : ArgumentFlow.Out;
+            var site = new FlowSite(context, FlowPosition.Argument, argument.Value, syntax, name, false, true, flow);
+            if (flow == ArgumentFlow.Out)
+                CompareCore(site, value, parameter, FlowPath.Root, null);
+            else
+                CompareCore(site, parameter, value, FlowPath.Root, null);
+        }
+
         private void CompareCore(
             FlowSite site, Shadow target, Shadow value, FlowPath path, SyntaxNode? origin, FlowEdge edge = default)
         {
@@ -460,8 +514,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
         private void CompareLeaves(
             FlowSite site, Shadow target, Shadow value, FlowPath path, SyntaxNode? origin, FlowEdge edge)
         {
-            var expected = target.Quantity;
-            var actual = value.Quantity;
+            var targetQuantity = target.Quantity;
+            var valueQuantity = value.Quantity;
             if (site.Position is FlowPosition.MethodGroupReturn or FlowPosition.MethodGroupArgument or FlowPosition.Cast
                 or FlowPosition.Branch)
             {
@@ -470,14 +524,18 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
 
             bool incompatible;
-            if (site.Position == FlowPosition.Argument)
+            if (site.Position == FlowPosition.Argument && site.Flow is ArgumentFlow.In or ArgumentFlow.Ref)
             {
                 incompatible = path switch
                 {
-                    FlowPath.Root => IsIncompatibleArgument(expected, actual),
-                    FlowPath.ValueOnly => expected.IsKnown && IsIncompatibleAssignment(expected, actual),
-                    _ => AreIncompatible(expected, actual)
+                    FlowPath.Root => IsIncompatibleArgument(targetQuantity, valueQuantity),
+                    FlowPath.ValueOnly => targetQuantity.IsKnown && IsIncompatibleAssignment(targetQuantity, valueQuantity),
+                    _ => AreIncompatible(targetQuantity, valueQuantity)
                 };
+
+                // A `ref` argument also receives the parameter back, so the argument is a target too.
+                if (!incompatible && site.Flow == ArgumentFlow.Ref)
+                    incompatible = BreaksAssignmentRule(site, path, value, target);
             }
             else
             {
@@ -490,15 +548,19 @@ public sealed partial class DimensionalAnalysisAnalyzer
             var location = (origin ?? (path == FlowPath.ValueOnly ? site.ValueOperation.Syntax : site.ReportSyntax))
                 .GetLocation();
 
+            // In a backward pass the parameter is the value, and the message still names it as the requirement.
+            var expected = site.Flow == ArgumentFlow.Out ? valueQuantity : targetQuantity;
+            var actual = site.Flow == ArgumentFlow.Out ? targetQuantity : valueQuantity;
             var sharedEdge = path == FlowPath.Shared ? edge : (FlowEdge?)null;
             var actualText = QuantityAt(sharedEdge, actual);
             var expectedText = QuantityAt(sharedEdge, expected);
             var difference = Difference(expected, actual, ValueFactor);
             if (site.Position == FlowPosition.Argument)
             {
-                ImmutableDictionary<string, string?>? argumentProperties = path == FlowPath.Root && !actual.IsKnown
-                    ? AliasProperties("ParameterAliases", expected)
-                    : null;
+                ImmutableDictionary<string, string?>? argumentProperties =
+                    path == FlowPath.Root && site.Fixable && !actual.IsKnown
+                        ? AliasProperties("ParameterAliases", expected)
+                        : null;
 
                 site.Report(
                     Diagnostic.Create(
