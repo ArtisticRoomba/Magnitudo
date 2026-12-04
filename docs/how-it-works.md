@@ -366,8 +366,14 @@ the rule of a shared edge for elements. `Metre[] a = flag ? lengths : times;` is
 expression merges all of its arms in order and skips the arms that throw. An arm written as `new()` or `[]` takes its
 type from the other arms, so it is skipped too. Arms of a switch expression compare like the branches of a conditional.
 `Metre[] b = raw switch { 1f => lengths, _ => times };` is QNT001 when `times` holds `Second` values.
+When no slot names a type, as in `var a = flag ? lm : [time];` for a `List<Metre> lm`, the elements of the `[...]`
+branch meet the shape of the other branches. `time` is [QNT002](diagnostics.md#qnt002). `new() { time }` and
+`maybe ?? [time]` work the same way.
 
-A lambda or method group in a branch is checked against the slot that receives the expression.
+A lambda or method group in a branch is checked against the slot that receives the expression. When no slot names a
+type, as in `var pick = flag ? f : (Metre x = 1f) => x;`, the natural delegates of the branches merge. Then `pick()`
+is a length. When one branch has a delegate type, as in `var c = flag ? fl : () => time;` for a `Func<Metre> fl`, the
+conditional has that type and the lambda meets it. The lambda is [QNT004](diagnostics.md#qnt004), and `c()` is a length.
 
 ### Operators and compound assignment
 

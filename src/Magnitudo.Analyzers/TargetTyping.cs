@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
+using System.Reflection;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -132,6 +134,28 @@ public sealed partial class DimensionalAnalysisAnalyzer
                         return index < 0 ? Shadow.Opaque : TupleElement(tupleTarget, index);
                     }
                     case IConditionalOperation conditional
+                        when IsDelegateLiteral(current) &&
+                             (ReferenceEquals(conditional.WhenTrue, current) ||
+                              ReferenceEquals(conditional.WhenFalse, current)):
+                        return ConditionalDelegateTarget(
+                            conditional, current, out position, out parameterName, out allowPlain);
+                    case IConditionalOperation { WhenFalse: { } whenFalse } conditional
+                        when TakesTypeFromSiblings(current) &&
+                             (ReferenceEquals(conditional.WhenTrue, current) || ReferenceEquals(whenFalse, current)):
+                        return SiblingTarget(
+                            conditional, new[] { conditional.WhenTrue, whenFalse }, current, out position,
+                            out parameterName, out allowPlain);
+                    case ICoalesceOperation coalesce
+                        when ReferenceEquals(coalesce.WhenNull, current) && TakesTypeFromSiblings(current):
+                        return SiblingTarget(
+                            coalesce, new[] { coalesce.Value, coalesce.WhenNull }, current, out position,
+                            out parameterName, out allowPlain);
+                    case ISwitchExpressionArmOperation { Parent: ISwitchExpressionOperation owner } arm
+                        when ReferenceEquals(arm.Value, current) && TakesTypeFromSiblings(current):
+                        return SiblingTarget(
+                            owner, owner.Arms.Select(item => item.Value).ToList(), current, out position,
+                            out parameterName, out allowPlain);
+                    case IConditionalOperation conditional
                         when ReferenceEquals(conditional.WhenTrue, current) || ReferenceEquals(conditional.WhenFalse, current):
                     case ICoalesceOperation:
                     case ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Value, current):
@@ -146,6 +170,50 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
 
             return Shadow.Opaque;
+        }
+
+        // A lambda or method group in a branch meets the slot of the conditional. A conditional with no slot, as under
+        // `var`, has the delegate type of its other branch, and the lambda converts to that type.
+        private Shadow ConditionalDelegateTarget(
+            IConditionalOperation conditional, IOperation current, out FlowPosition position,
+            out string? parameterName, out bool allowPlain)
+        {
+            var outer = TargetShadow(conditional, out position, out parameterName, out allowPlain);
+            if (outer.Kind != ShadowKind.Opaque || conditional.Type is not { TypeKind: TypeKind.Delegate } type)
+                return outer;
+
+            var other = ReferenceEquals(conditional.WhenTrue, current) ? conditional.WhenFalse : conditional.WhenTrue;
+            if (other is null || IsDelegateLiteral(other))
+                return outer;
+
+            var sibling = InferredShadow(other);
+            return sibling.Kind == ShadowKind.Named && SymbolEqualityComparer.Default.Equals(sibling.Type, type)
+                ? sibling
+                : outer;
+        }
+
+        private static bool TakesTypeFromSiblings(IOperation? operation)
+        {
+            operation = SkipImplicit(operation);
+            return operation is IObjectCreationOperation { Syntax: ImplicitObjectCreationExpressionSyntax } ||
+                   operation is not null && (int)operation.Kind == CollectionExpressionKind;
+        }
+
+        // A branch that takes its type from the others, such as `[time]` or `new() { time }`, meets the slot of the
+        // expression. An expression with no slot, as under `var`, has the type of its other branches, so the merged
+        // shadow of those is the slot.
+        private Shadow SiblingTarget(
+            IOperation owner, IReadOnlyList<IOperation> branches, IOperation current, out FlowPosition position,
+            out string? parameterName, out bool allowPlain)
+        {
+            var outer = TargetShadow(owner, out position, out parameterName, out allowPlain);
+            if (outer.Kind != ShadowKind.Opaque)
+                return outer;
+
+            var others = branches
+                .Where(branch => !ReferenceEquals(branch, current) && !IsEmptyBranch(branch) && !IsDelegateLiteral(branch))
+                .ToList();
+            return others.Count == 0 ? outer : BranchShadow(owner, others, owner.Type);
         }
 
         /// <summary>

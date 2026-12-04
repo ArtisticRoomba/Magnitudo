@@ -31,6 +31,8 @@ Do not edit released sections by hand pretty please.
   `Metre m = flag ? length : time;` compiled before.
 - A switch expression with array, collection, or tuple arms of different quantities now reports QNT001.
   `Metre[] b = raw switch { 1f => ls, _ => ts };` compiled before.
+- A lambda or method group next to a typed delegate in a conditional is checked against that delegate. For a
+  `Func<Metre> fl`, `var c = flag ? fl : () => time;` compiled before and now reports QNT004.
 - Whole arrays and collections are now checked by element quantity. `Metre[] xs = pascals;` compiled before and now
   reports QNT002.
 - A cast to a catalog alias is now checked. `(Kelvin)pressure` compiled before and now reports QNT008. A cast to a
@@ -277,6 +279,11 @@ Do not edit released sections by hand pretty please.
 - A switch expression or a `??=` assignment with array, collection, or tuple arms keeps their shape. `Take(a[0])` for
   `var a = flag switch { true => lengths, _ => others };` no longer reports a false QNT003.
   An arm written as `new()` or `[]` takes its type from the other arms.
+- A lambda in a conditional or coalesce with no typed target keeps its signature. `Take(pick())` for
+  `var pick = flag ? f : (Metre x = 1f) => x;` no longer reports a false QNT003.
+- A collection expression or `new()` in a conditional, coalesce, or switch expression with no typed target is checked
+  against the other branches. For a `List<Metre> lm`, `var a = flag ? lm : [time];` compiled before and now reports
+  QNT002.
 - A `var` local keeps the quantity of an initializer that ends in `!`. `var f = lengths.First()!;` and `var c = m!;`
   no longer report a false QNT002 or QNT003.
 - A `float` indexer of a generic type no longer takes the quantity of a type argument. `float f = grid[0, 0];` for a

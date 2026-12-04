@@ -13770,6 +13770,102 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(diagnostics.Select(item => $"{item.Id} {SpanText(item)}"), Is.Empty);
     }
 
+    [Test]
+    public async Task TargetTypedSwitchArmsKeepTheShapeOfTheOtherArms()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeS(Second value) { }
+
+                                  internal static void Invalid(float raw, Metre[] ls, List<Metre> list)
+                                  {
+                                      var v = raw switch { 1f => list, _ => new() };
+                                      TakeS(v[0]);
+                                      var w = raw switch { 1f => ls, 2f => [] };
+                                      TakeS(w[0]);
+                                      var x = raw switch { 1f => new(), _ => list };
+                                      TakeS(x[0]);
+                                      var y = raw switch { 1f => [], _ => ls };
+                                      TakeS(y[0]);
+                                      var z = raw switch { 1f => ls, _ => [] };
+                                      TakeS(z[0]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT003 v[0]", "QNT003 w[0]", "QNT003 x[0]", "QNT003 y[0]", "QNT003 z[0]" }));
+    }
+
+    [Test]
+    public async Task TargetTypedCollectionBranchesMeetTheElementOfTheOtherBranch()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void Take(List<Metre> values) { }
+
+                                  internal static void Invalid(
+                                      float raw, bool flag, Metre length, Second time, List<Metre> lm, List<Metre>? maybe)
+                                  {
+                                      var a = raw switch { 1f => lm, _ => [time] };
+                                      var b = flag ? lm : [time];
+                                      var c = flag ? [time] : lm;
+                                      var d = flag ? lm : new() { time };
+                                      var e = maybe ?? [time];
+                                      var f = raw switch { 1f => [time], 2f => throw new System.Exception(), _ => lm };
+                                      Take(flag ? lm : [time]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[]
+            {
+                "QNT002 time", "QNT002 time", "QNT002 time", "QNT003 time", "QNT002 time", "QNT002 time", "QNT003 time"
+            }));
+    }
+
+    [Test]
+    public async Task TargetTypedCollectionBranchesAcceptElementsOfTheOtherBranch()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void Take(List<Metre> values) { }
+
+                                  internal static void Valid(
+                                      float raw, bool flag, Metre length, Second time, List<Metre> lm, List<Metre>? maybe)
+                                  {
+                                      var a = raw switch { 1f => lm, _ => [length] };
+                                      var b = flag ? lm : [length];
+                                      var c = flag ? lm : new() { length };
+                                      var d = maybe ?? [length];
+                                      var f = flag ? lm : [];
+                                      var g = raw switch { 1f => [length], 2f => [], _ => lm };
+                                      Take(flag ? lm : [length]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => $"{item.Id} {SpanText(item)}"), Is.Empty);
+    }
+
     private const string AddCatalog = """
                                       count | Count | global::System.Int32 | count=1
                                       length | Metre | global::System.Single | length=1
@@ -13798,6 +13894,45 @@ public sealed class DimensionalAnalysisAnalyzerTests
     private static string[] AsCallReports(string[] literalReports)
     {
         return literalReports.Select(item => item.Replace("QNT002", "QNT003")).ToArray();
+    }
+
+    [Test]
+    public async Task ConditionalLambdaBranchMeetsTheDelegateOfTheTypedBranch()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static Second GetT() => default;
+                                  private static Metre GetL() => default;
+
+                                  internal static void Invalid(bool flag, Func<Metre> fl, Metre length, Second time)
+                                  {
+                                      var a = flag ? fl : () => time;
+                                      var b = flag ? fl : GetT;
+                                      var c = flag ? () => time : fl;
+                                      var d = flag ? fl : () => length;
+                                      Second s = d();
+                                      var e = flag ? fl : () => time;
+                                      Second t = e();
+                                  }
+
+                                  internal static void Valid(bool flag, Func<Metre> fl, Metre length)
+                                  {
+                                      var a = flag ? fl : () => length;
+                                      var b = flag ? fl : GetL;
+                                      Metre m = a();
+                                      Metre n = b();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT004 time", "QNT004 GetT", "QNT004 time", "QNT002 d()", "QNT004 time", "QNT002 e()" }));
     }
 
     [Test]
@@ -13905,6 +14040,49 @@ public sealed class DimensionalAnalysisAnalyzerTests
                     "QNT003 b[0]",
                     "QNT002 (s_cache ??= first)[0]"
                 }));
+    }
+
+    [Test]
+    public async Task LambdaBranchesWithoutATargetMergeTheirNaturalDelegates()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre value) { }
+
+                                  internal static void Valid(bool flag)
+                                  {
+                                      var f = (Metre x = 5f) => x * 2f;
+                                      var pick = flag ? f : (Metre x = 1f) => x;
+                                      TakeLength(pick());
+
+                                      var g = (Metre x) => x;
+                                      var other = flag ? g : (Metre x) => x;
+                                      TakeLength(other(1f));
+                                  }
+
+                                  internal static void Invalid(bool flag)
+                                  {
+                                      var f = (Metre x = 5f) => x * 2f;
+                                      var pick = flag ? f : (Metre x = 1f) => x;
+                                      Second t = pick();
+
+                                      var g = (Metre x) => x;
+                                      var other = flag ? g : (Metre x) => x;
+                                      Second u = other(1f);
+
+                                      Func<Second> typed = flag ? () => (Metre)1f : () => 2f;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 pick()", "QNT002 other(1f)", "QNT004 (Metre)1f" }));
     }
 
     [Test]

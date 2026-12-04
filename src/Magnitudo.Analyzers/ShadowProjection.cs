@@ -583,12 +583,23 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Two scalar branches merge with <see cref="Merge" />, so a mismatch gives an unknown quantity. Structured
         ///     branches merge position by position under the same rule. The branches of other shapes give the one
         ///     whose type is the type of the expression. A lambda or method group checks its own returns and
-        ///     parameters against the slot that receives it, so the result is <see cref="Shadow.Opaque" />.
+        ///     parameters against the slot that receives it. The result is <see cref="Shadow.Opaque" /> when
+        ///     <paramref name="owner" /> has such a slot. Without one, as in
+        ///     <c>var pick = flag ? f : (Metre x = 1f) =&gt; x;</c>, the natural delegate shadows merge. When the
+        ///     expression has a delegate type, the branches that are not a lambda or method group decide it.
         /// </remarks>
         internal Shadow BranchShadow(IOperation owner, IReadOnlyList<IOperation> branches, ITypeSymbol? type)
         {
             if (branches.Any(IsDelegateLiteral))
-                return Shadow.Opaque;
+            {
+                if (TargetShadow(owner).Kind != ShadowKind.Opaque)
+                    return Shadow.Opaque;
+
+                // The typed branch gives the conditional its delegate type, and the lambda converts to it.
+                var typed = branches.Where(branch => !IsDelegateLiteral(branch)).ToList();
+                if (typed.Count > 0 && type is { TypeKind: TypeKind.Delegate })
+                    branches = typed;
+            }
 
             var live = branches.Where(branch => !IsEmptyBranch(branch)).ToList();
             if (live.Count == 0)
