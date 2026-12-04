@@ -259,7 +259,7 @@ For the root of a type, the place decides:
 
 | Position | Target is known | Target is unknown |
 | --- | --- | --- |
-| Assignment, initializer, `+=`, `-=`, `??=` | Same dimension, a literal, or unknown | Literal, unknown, or dimensionless |
+| Assignment, initializer, optional parameter default, `+=`, `-=`, `??=` | Same dimension, a literal, or unknown | Literal, unknown, or dimensionless |
 | `*=`, `/=` | The result must keep the target's dimension. A literal or unknown factor is accepted. | Literal, unknown, or dimensionless factor |
 | Argument | Same dimension or a literal. Unknown is an error. | Anything |
 | `params` argument | Each value is an argument checked against the element quantity | Anything |
@@ -417,6 +417,9 @@ way.
 A lambda passed as an argument follows the parameter of the method in source. With `void Run(Func<Metre> f)`, the call
 `Run(() => time)` is QNT004 on `time`. An alias written in the method signature still counts, as in
 `void Declared<T>(Func<T, Metre> f)`.
+
+A default value of a parameter is an initializer. `void Move(Metre step = Start)` is QNT002 when `Start` is a
+`const Second`. A literal default passes. The rule holds for a method, a lambda, and a local function.
 
 A method group takes the alias from the type as written. `Func<Metre> f = Gen<Second>;` is QNT004 because the group
 writes `Second` as the type argument. `Func<Metre> f = gs.Get;` reads `G<Second>` from the declaration of `gs`. An

@@ -297,6 +297,8 @@ Do not edit released sections by hand pretty please.
   QNT002.
 - A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and
   `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
+- The default value of an optional parameter is checked. `void M(Metre x = T0)` for a `const Second T0` compiled before
+  and now reports QNT002. The same holds for a lambda and a local function.
 - A `Span<Metre>` meets a `ReadOnlySpan<Second>`, and a `Memory<Metre>` meets a `ReadOnlyMemory<Second>`, at the
   element. Both compiled before and now report QNT002.
 - QNT010 compares the parameters and return of a function pointer and the pointee of a pointer. An override of

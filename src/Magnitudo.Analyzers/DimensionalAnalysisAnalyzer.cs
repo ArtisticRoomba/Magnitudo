@@ -70,6 +70,15 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 analysis.AnalyzePropertyInitializer,
                 OperationKind.PropertyInitializer);
 
+            startContext.RegisterOperationAction(
+                analysis.AnalyzeParameterInitializer,
+                OperationKind.ParameterInitializer);
+
+            startContext.RegisterOperationAction(
+                analysis.AnalyzeFunctionDefaults,
+                OperationKind.AnonymousFunction,
+                OperationKind.LocalFunction);
+
             startContext.RegisterOperationAction(analysis.AnalyzeArgument, OperationKind.Argument);
             startContext.RegisterOperationAction(analysis.AnalyzeReturn, OperationKind.Return);
             startContext.RegisterOperationAction(analysis.AnalyzeInvocation, OperationKind.Invocation);

@@ -49,6 +49,39 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 ReportInitializerIfNeeded(context, property, operation.Value);
         }
 
+        internal void AnalyzeParameterInitializer(OperationAnalysisContext context)
+        {
+            var operation = (IParameterInitializerOperation)context.Operation;
+            ReportInitializerIfNeeded(context, operation.Parameter, operation.Value);
+        }
+
+        /// <summary>
+        ///     Checks the default values of the parameters of a lambda or local function.
+        /// </summary>
+        /// <remarks>
+        ///     Roslyn gives a method parameter an initializer operation but gives these functions none, so the
+        ///     default value is bound from its syntax.
+        /// </remarks>
+        internal void AnalyzeFunctionDefaults(OperationAnalysisContext context)
+        {
+            var parameters = context.Operation switch
+            {
+                IAnonymousFunctionOperation lambda => lambda.Symbol.Parameters,
+                ILocalFunctionOperation local => local.Symbol.Parameters,
+                _ => default
+            };
+
+            foreach (var parameter in parameters)
+            {
+                foreach (var declaration in SourceDeclarations(parameter))
+                {
+                    if (declaration is ParameterSyntax { Default.Value: { } defaultValue } &&
+                        GetSemanticModel(defaultValue).GetOperation(defaultValue) is { } value)
+                        ReportInitializerIfNeeded(context, parameter, value);
+                }
+            }
+        }
+
         private void ReportInitializerIfNeeded(OperationAnalysisContext context, ISymbol symbol, IOperation initializer)
         {
             Compare(

@@ -14477,6 +14477,65 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task OptionalParameterDefaultIsCheckedAgainstTheParameter()
+    {
+        const string source = """
+                              using System;
+
+                              internal sealed class Device
+                              {
+                                  private const Second Start = 1f;
+
+                                  internal Device(Metre offset = Start) { }
+
+                                  internal void Move(Metre step = Start) { }
+
+                                  internal Metre this[Metre index = Start] => index;
+
+                                  internal void Run()
+                                  {
+                                      Func<Metre, Metre> lambda = (Metre x = Start) => x;
+                                      void Local(Metre x = Start) { }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 Start", "QNT002 Start", "QNT002 Start", "QNT002 Start", "QNT002 Start" }));
+    }
+
+    [Test]
+    public async Task OptionalParameterDefaultOfTheSameQuantityOrALiteralIsSilent()
+    {
+        const string source = """
+                              using System;
+
+                              internal sealed class Device
+                              {
+                                  private const Metre Near = 1f;
+                                  private const float Plain = 1f;
+
+                                  internal Device(Metre offset = Near, Metre other = 2f, Second time = default) { }
+
+                                  internal void Move(Metre step = Plain, float raw = 3f) { }
+
+                                  internal void Run()
+                                  {
+                                      Func<Metre, Metre> lambda = (Metre x = Near) => x;
+                                      void Local(Metre x = 2f, Metre y = Plain) { }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
     public async Task SpanAndMemoryAlignToTheirReadOnlyCounterparts()
     {
         const string source = """
