@@ -403,6 +403,13 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 case ICoalesceOperation coalesce:
                     rootInferred = true;
                     return BranchShadow(coalesce, new[] { coalesce.Value, coalesce.WhenNull }, coalesce.Type);
+                case ICoalesceAssignmentOperation { Type: { } coalesceType } assignment when !IsLeafType(coalesceType):
+                    rootInferred = true;
+                    return BranchShadow(assignment, new[] { assignment.Target, assignment.Value }, coalesceType);
+                case ISwitchExpressionOperation { Type: { } switchType } switchExpression when HasArmShape(switchType):
+                    rootInferred = true;
+                    return BranchShadow(
+                        switchExpression, switchExpression.Arms.Select(arm => arm.Value).ToList(), switchType);
                 case { } inline when (int)inline.Kind == InlineArrayAccessKind:
                 {
                     if (GetInlineArrayField(inline) is not { } inlineField)
@@ -556,12 +563,18 @@ public sealed partial class DimensionalAnalysisAnalyzer
                    operation is not null && (int)operation.Kind == CollectionExpressionKind;
         }
 
+        private static bool HasArmShape(ITypeSymbol type)
+        {
+            return !IsLeafType(type);
+        }
+
         /// <summary>
-        ///     Returns the shadow of a conditional or a coalesce.
+        ///     Returns the shadow of a conditional, coalesce, or switch expression, or of a <c>??=</c> assignment.
         /// </summary>
         /// <param name="owner">The expression whose value is one of the branches.</param>
         /// <param name="branches">
-        ///     The <c>true</c> and <c>false</c> branches, or the value that <c>??</c> tests and its fallback.
+        ///     The <c>true</c> and <c>false</c> branches, the value that <c>??</c> tests and its fallback, the target
+        ///     and value of <c>??=</c>, or the arms of a switch expression.
         /// </param>
         /// <param name="type">The type of the whole expression.</param>
         /// <remarks>

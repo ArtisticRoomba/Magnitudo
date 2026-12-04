@@ -359,11 +359,13 @@ every level, as in `Metre[][] n = [[time]];`.
 
 ### Conditionals and coalesce
 
-A conditional or a coalesce has the shape of its branches. Two scalar branches merge under the rule of the table above.
-Two arrays, collections, or tuples compare position by position, with the rule of a shared edge for elements.
-`Metre[] a = flag ? lengths : times;` is [QNT001](diagnostics.md#qnt001) when `times` holds `Second` values. A
-mismatched position is unknown in the result, like a mismatched scalar. A branch that throws is skipped. A branch
-written as `new()` or `[]` takes its type from the other branch, so it is skipped too.
+A conditional, a coalesce, a switch expression, or a `??=` assignment has the shape of its branches. Two scalar
+branches merge under the rule of the table above. Two arrays, collections, or tuples compare position by position, with
+the rule of a shared edge for elements. `Metre[] a = flag ? lengths : times;` is [QNT001](diagnostics.md#qnt001) when
+`times` holds `Second` values. A mismatched position is unknown in the result, like a mismatched scalar. A switch
+expression merges all of its arms in order and skips the arms that throw. An arm written as `new()` or `[]` takes its
+type from the other arms, so it is skipped too. Arms of a switch expression compare like the branches of a conditional.
+`Metre[] b = raw switch { 1f => lengths, _ => times };` is QNT001 when `times` holds `Second` values.
 
 A lambda or method group in a branch is checked against the slot that receives the expression.
 

@@ -29,6 +29,8 @@ Do not edit released sections by hand pretty please.
   reports QNT002.
 - A conditional or coalesce with branches of different known dimensions now reports QNT001.
   `Metre m = flag ? length : time;` compiled before.
+- A switch expression with array, collection, or tuple arms of different quantities now reports QNT001.
+  `Metre[] b = raw switch { 1f => ls, _ => ts };` compiled before.
 - Whole arrays and collections are now checked by element quantity. `Metre[] xs = pascals;` compiled before and now
   reports QNT002.
 - A cast to a catalog alias is now checked. `(Kelvin)pressure` compiled before and now reports QNT008. A cast to a
@@ -272,6 +274,9 @@ Do not edit released sections by hand pretty please.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
   `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
   `Second[]? b = holder?.Arr;` now reports QNT002.
+- A switch expression or a `??=` assignment with array, collection, or tuple arms keeps their shape. `Take(a[0])` for
+  `var a = flag switch { true => lengths, _ => others };` no longer reports a false QNT003.
+  An arm written as `new()` or `[]` takes its type from the other arms.
 - A `var` local keeps the quantity of an initializer that ends in `!`. `var f = lengths.First()!;` and `var c = m!;`
   no longer report a false QNT002 or QNT003.
 - A `float` indexer of a generic type no longer takes the quantity of a type argument. `float f = grid[0, 0];` for a

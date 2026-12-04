@@ -13692,6 +13692,84 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Is.EqualTo("Argument has quantity 'time' (Second), but parameter 'x' requires 'length' (Metre)"));
     }
 
+    [Test]
+    public async Task SwitchExpressionReportsStructuredArmsThatDiffer()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void Take(Metre[] values) { }
+
+                                  private static Metre[] R(float raw, Metre[] ls, Second[] ts) =>
+                                      raw switch { 1f => ls, _ => ts };
+
+                                  internal static void Invalid(
+                                      float raw, Metre length, Second time, Metre[] ls, Second[] ts, List<Metre> lm,
+                                      List<Second> lt)
+                                  {
+                                      (Metre, Second) a = raw switch { 1f => (time, time), _ => (length, time) };
+                                      Metre[] b = raw switch { 1f => ls, _ => ts };
+                                      Take(raw switch { 1f => ls, _ => ts });
+                                      var c = raw switch { 1f => lm, _ => lt };
+                                      var y = raw switch { 1f => ls, 2f => ls, _ => ts };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 raw switch { 1f => ls, _ => ts }",
+                    "QNT001 raw switch { 1f => (time, time), _ => (length, time) }",
+                    "QNT001 raw switch { 1f => ls, _ => ts }",
+                    "QNT001 raw switch { 1f => ls, _ => ts }",
+                    "QNT001 raw switch { 1f => lm, _ => lt }",
+                    "QNT001 raw switch { 1f => ls, 2f => ls, _ => ts }"
+                }));
+    }
+
+    [Test]
+    public async Task SwitchExpressionAcceptsStructuredArmsThatAgree()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeM(Metre value) { }
+
+                                  internal static void Valid(
+                                      float raw, Metre length, Second time, Metre[] ls, Metre[] more, List<Metre> list)
+                                  {
+                                      (Metre, Second) a = raw switch { 1f => (length, time), _ => (length, time) };
+                                      Metre[] b = raw switch { 1f => ls, _ => more };
+                                      var d = raw switch { 1f => ls, _ => throw new InvalidOperationException() };
+                                      var e = raw switch { 1f => list, _ => new() };
+                                      TakeM(e[0]);
+                                      var f = raw switch { 1f => ls, 2f => [], _ => more };
+                                      TakeM(f[0]);
+                                      var g = raw switch { 1f => ls, _ => default };
+                                      TakeM(g[0]);
+                                      var h = raw switch { 1f => new(), _ => list };
+                                      TakeM(h[0]);
+                                      var i = raw switch { 1f => ls, _ => [] };
+                                      TakeM(i[0]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => $"{item.Id} {SpanText(item)}"), Is.Empty);
+    }
+
     private const string AddCatalog = """
                                       count | Count | global::System.Int32 | count=1
                                       length | Metre | global::System.Single | length=1
@@ -13774,6 +13852,59 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT002 holder?.Arr", "QNT002 a![0]", "QNT002 holder?.Next?.Items" }));
+    }
+
+    [Test]
+    public async Task SwitchExpressionAndCoalesceAssignmentMergeTheShapeOfTheirArms()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  private static Metre[]? s_cache;
+                                  private static void TakeLength(Metre value) { }
+
+                                  internal static void Valid(bool flag, Metre[] first, Metre[] second, List<Metre> list)
+                                  {
+                                      var a = flag switch { true => first, _ => second };
+                                      TakeLength(a[0]);
+
+                                      var b = flag switch { true => (m: first[0], n: 1), _ => (m: 0f, n: 2) };
+                                      TakeLength(b.m);
+
+                                      var c = (s_cache ??= first);
+                                      TakeLength(c[0]);
+
+                                      var d = flag switch { true => first, false => throw new System.Exception() };
+                                      TakeLength(d[0]);
+
+                                      var e = flag switch { true => list, _ => new List<Metre>() };
+                                      TakeLength(e[0]);
+                                  }
+
+                                  internal static void Invalid(bool flag, Metre[] first, Second[] seconds)
+                                  {
+                                      Second[] a = flag switch { true => first, _ => first };
+                                      var b = flag switch { true => first, _ => seconds };
+                                      TakeLength(b[0]);
+                                      Second t = (s_cache ??= first)[0];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 flag switch { true => first, _ => first }",
+                    "QNT001 flag switch { true => first, _ => seconds }",
+                    "QNT003 b[0]",
+                    "QNT002 (s_cache ??= first)[0]"
+                }));
     }
 
     [Test]

@@ -347,6 +347,12 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         internal void AnalyzeSwitchExpression(OperationAnalysisContext context)
         {
             var operation = (ISwitchExpressionOperation)context.Operation;
+            if (operation.Type is { } type && HasArmShape(type))
+            {
+                CompareArms(context, operation);
+                return;
+            }
+
             QuantityValue first = default;
             foreach (var arm in operation.Arms)
             {
@@ -368,6 +374,35 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     ReportBranchMismatch(context, operation.Syntax, "switch", first, quantity);
                     return;
                 }
+            }
+        }
+
+        /// <summary>
+        ///     Reports QNT001 when an arm of a switch expression with a structured type differs from the first arm.
+        /// </summary>
+        /// <remarks>
+        ///     An arm that throws, takes its type from the others, or is a lambda or method group has nothing to
+        ///     compare. The first mismatch ends the walk, like the scalar rule.
+        /// </remarks>
+        private void CompareArms(OperationAnalysisContext context, ISwitchExpressionOperation operation)
+        {
+            IOperation? first = null;
+            foreach (var arm in operation.Arms)
+            {
+                var value = arm.Value;
+                if (IsEmptyBranch(value) || IsDelegateLiteral(value))
+                    continue;
+
+                if (first is null)
+                {
+                    first = value;
+                    continue;
+                }
+
+                if (Compare(
+                        context, InferredShadow(first), InferredShadow(value), FlowPosition.Branch, value,
+                        operation.Syntax, "switch"))
+                    return;
             }
         }
 
