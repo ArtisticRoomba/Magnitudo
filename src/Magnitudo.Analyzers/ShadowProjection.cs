@@ -337,10 +337,14 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return ShadowOfCore(nullConditional.WhenNotNull, out rootInferred);
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }:
                 {
-                    for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
+                    var child = operation;
+                    for (var parent = operation.Parent; parent is not null; child = parent, parent = parent.Parent)
                     {
                         switch (parent)
                         {
+                            case IMemberInitializerOperation nested when ReferenceEquals(nested.Initializer, child):
+                                // `Arr = { [0] = x }` initializes the member, not the object that holds it.
+                                return ShadowOf(nested.InitializedMember);
                             case IObjectCreationOperation creation:
                                 return ShadowOf(creation);
                             case IWithOperation with:

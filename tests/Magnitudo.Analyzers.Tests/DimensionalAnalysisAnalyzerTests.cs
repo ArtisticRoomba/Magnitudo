@@ -14767,6 +14767,62 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task NestedMemberInitializersCheckTheMemberAsTheCollection()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal sealed class Outer
+                              {
+                                  public Metre[] Arr = new Metre[3];
+                                  public Metre[][] Jag = new Metre[1][];
+                                  public List<Metre> List = new();
+                                  public Dictionary<int, Metre> Map = new();
+                                  public Outer? Child;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre length)
+                                  {
+                                      var a = new Outer { Arr = { [0] = length } };
+                                      var b = new Outer { Arr = { [^1] = length } };
+                                      var c = new Outer { List = { length } };
+                                      var c2 = new Outer { List = { [0] = length } };
+                                      var d = new Outer { Map = { [1] = length } };
+                                      var d2 = new Outer { Map = { { 2, length } } };
+                                      var e = new Outer { Jag = { [0] = new[] { length } } };
+                                      var f = new Outer { Child = { Arr = { [0] = length } } };
+                                      var g = new Dictionary<int, Metre> { [1] = length };
+                                  }
+
+                                  internal static void Invalid(Second time)
+                                  {
+                                      var a = new Outer { Arr = { [0] = time } };
+                                      var b = new Outer { List = { time } };
+                                      var c = new Outer { List = { [0] = time } };
+                                      var d = new Outer { Map = { [1] = time } };
+                                      var e = new Outer { Map = { { 1, time } } };
+                                      var f = new Outer { Jag = { [0] = new[] { time } } };
+                                      var g = new Outer { Child = { List = { time } } };
+                                      var h = new Dictionary<int, Metre> { [1] = time };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 [0] = time", "QNT003 time", "QNT002 [0] = time", "QNT002 [1] = time", "QNT003 time",
+                    "QNT002 time", "QNT003 time", "QNT002 [1] = time"
+                }));
+    }
+
+    [Test]
     public async Task BoxingAKnownQuantityDropsNoUnit()
     {
         const string source = """

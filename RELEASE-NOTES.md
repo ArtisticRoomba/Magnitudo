@@ -307,6 +307,9 @@ Do not edit released sections by hand pretty please.
 - An `[InlineArray]` struct is a collection of its field. `ReadOnlySpan<Metre> r = buf[1..3];` reported QNT002 before
   and now passes. `foreach (var x in buf) { Second t = x; }` and `Span<Second> s = buf;` compiled before and now report
   QNT002.
+- A nested member initializer checks the member as a collection. `new Outer { Arr = { [0] = length } }` reported
+  QNT002 before and now passes. `new Outer { List = { time } }`, `new Outer { Map = { [1] = time } }`, and
+  `new Outer { Map = { { 1, time } } }` compiled before and now report.
 - A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and
   `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
 - A mismatch in a merged implicit array element reports on the whole expression. It pointed into the first element

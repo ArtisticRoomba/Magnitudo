@@ -339,6 +339,9 @@ in `Metre[][] n = [[time]];`.
 - An assignment used as a value has the shape of its target. `Second s = (length = 5f);` is
   [QNT002](diagnostics.md#qnt002), and `Take(length += 5f)` passes a length. `??=` keeps the rule of `??`.
 - `default(Second)` has the quantity of the written type. A bare `default` is a literal, and so is `default(float)`.
+- A nested member initializer checks the member as a collection. In `new Outer { Arr = { [0] = length } }`, the target
+  is the `Metre[]` that `Arr` holds. `List = { time }`, `Map = { [1] = time }`, and `Map = { { 1, time } }` are checked
+  like the same calls on a `List<Metre>` and a `Dictionary<int, Metre>`.
 - A nullable value has the shape of its underlying value, and so do its members. With `Metre? n`, `n.Value`,
   `n.GetValueOrDefault()`, and the variable `q` of `n is { } q` are lengths. `Nullable<Metre>` reads like `Metre?`.
 - A lambda with a default value, such as `(Metre x = 5f) => x`, has a delegate type of its own. The analyzer keeps its
