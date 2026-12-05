@@ -531,6 +531,12 @@ foreach (float h in heights) { }               // QNT002: the loop variable drop
 The explicit type is compared with the element quantity like an initializer. A `Vector<Pascal>` loop variable follows
 the lane rules. A `var` dictionary entry is a `KeyValuePair`, so `kv.Value` has the value quantity.
 
+A type needs no `IEnumerable<T>` to be a loop source. The compiler also accepts a type with a `GetEnumerator` method
+whose result has a `MoveNext` method and a `Current` property. The analyzer projects `GetEnumerator()` through the
+collection and `Current` through the enumerator. A class that returns `IEnumerator<Metre>`, a struct enumerator with a
+`Metre Current`, a `Walker<T>` of a `Tape<Metre>`, and an extension `GetEnumerator` all give a length. `await foreach`
+reads `GetAsyncEnumerator` the same way.
+
 A tuple type written with aliases gives each element a quantity. `t.Distance`, `t.Item1`, and a field of a tuple
 returned by a method all read the declared tuple type of the symbol they come from. A `var` tuple has no written
 type, so its fields take the quantities of its initializer. `var t = (distance, time);` makes `t.Item1` a length.

@@ -94,7 +94,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 case ForEachVariableStatementSyntax loopSyntax
                     when model.GetOperation(loopSyntax) is IForEachLoopOperation loop:
                     target = loop.LoopControlVariable;
-                    value = ForEachElementShadow(loop.Collection);
+                    value = ForEachElementShadow(loop);
                     info = model.GetDeconstructionInfo(loopSyntax);
                     return true;
                 default:

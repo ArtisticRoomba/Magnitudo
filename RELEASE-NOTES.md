@@ -160,6 +160,9 @@ Do not edit released sections by hand pretty please.
 - A collection expression for a type with an `Add` method or `[CollectionBuilder]` takes its element from that method.
   `Bag b = [time];` for `Add(Metre)` and `Built b = [time];` for `Create(ReadOnlySpan<Metre>)` compiled before and now
   report QNT002. The same holds when the type is an argument.
+- `foreach` over a type that has only a `GetEnumerator` pattern gives the loop variable the quantity of `Current`. This
+  covers a struct enumerator, a generic enumerator, and an extension `GetEnumerator`. `Second s = x;` in the body of
+  `foreach (var x in strip)` and the loop `foreach (Second x in strip)` compiled before and now report QNT002.
 - The elements of an implicit array must agree. `var q = new[] { length, time };` compiled before and now reports
   QNT001 with the operator text `new[]`. `new[] { length, 5f }` is a `Metre[]`.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
@@ -292,6 +295,8 @@ Do not edit released sections by hand pretty please.
 - The analyzer no longer reports a false QNT003 for a value that it could not follow. `Take(length = 5f)`,
   `Take(length += 5f)`, `Take(flag ? length : throw ...)`, `Take(jagged[0][1])`, and `Take(maybe.Value)` for a
   `Take(Metre length)` parameter pass. A raw `float` in the same place still reports.
+- A pattern-based `foreach` loop variable is a length where the enumerator says so. `Take(x)` for a `Take(Metre length)`
+  parameter passes in `foreach (var x in strip)`. It reported QNT003 before.
 - A collection expression for a `[CollectionBuilder]` type no longer takes a plain element from `IEnumerable<float>`.
   With `Create(ReadOnlySpan<Metre>)`, `Built b = [length];` reported QNT002 before and now passes.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and

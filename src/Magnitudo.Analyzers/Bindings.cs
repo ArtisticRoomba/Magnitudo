@@ -98,8 +98,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return model.GetOperation(expression) is { } value ? InferredShadow(value) : Shadow.Opaque;
                 }
                 case ForEachStatementSyntax forEach when IsVarType(forEach.Type):
-                    return model.GetOperation(forEach.Expression) is { } collection
-                        ? ForEachElementShadow(collection)
+                    return model.GetOperation(forEach) is IForEachLoopOperation loop
+                        ? ForEachElementShadow(loop)
                         : Shadow.Opaque;
                 case SingleVariableDesignationSyntax { Parent: VarPatternSyntax pattern }:
                     return model.GetOperation(pattern) is { } operation ? PatternInputShadow(operation) : Shadow.Opaque;
@@ -168,16 +168,33 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// <summary>
         ///     Returns the shadow of the element that a <c>foreach</c> loop gives to its loop variable.
         /// </summary>
-        /// <param name="collection">The collection expression of the loop.</param>
+        /// <param name="loop">The loop, which may be asynchronous.</param>
         /// <remarks>
-        ///     The element comes from the enumerable interface. A collection that does not implement it, such as an
-        ///     <c>IAsyncEnumerable&lt;T&gt;</c>, uses the element that <see cref="LegacyElementOf" /> picks.
+        ///     The element comes from the enumerable interface or from a <c>GetEnumerator</c> method of the collection
+        ///     type, see <see cref="ElementOf" />. A <c>GetEnumerator</c> extension method and the async pattern have
+        ///     no member of the collection type, so the compiler's choice gives them. The method projects through the
+        ///     collection, and its enumerator projects to <c>Current</c>. A collection with no such member uses the
+        ///     element that <see cref="LegacyElementOf" /> picks.
         /// </remarks>
-        private Shadow ForEachElementShadow(IOperation collection)
+        private Shadow ForEachElementShadow(IForEachLoopOperation loop)
         {
-            var source = InferredShadow(collection);
+            var source = InferredShadow(loop.Collection);
             var element = ElementOf(source);
-            return element.Kind == ShadowKind.Opaque ? LegacyElementOf(source) : element;
+            if (element.Kind != ShadowKind.Opaque)
+                return element;
+
+            if (source.Kind != ShadowKind.Opaque && loop.Syntax is CommonForEachStatementSyntax syntax)
+            {
+                var info = GetSemanticModel(syntax).GetForEachStatementInfo(syntax);
+                if (info.GetEnumeratorMethod is { } getEnumerator && info.CurrentProperty is { } current)
+                {
+                    element = MemberShadow(MemberShadow(source, getEnumerator), current);
+                    if (element.Kind != ShadowKind.Opaque)
+                        return element;
+                }
+            }
+
+            return LegacyElementOf(source);
         }
 
         // The deconstruction that declares the variable, as its assignment or its `foreach` statement.

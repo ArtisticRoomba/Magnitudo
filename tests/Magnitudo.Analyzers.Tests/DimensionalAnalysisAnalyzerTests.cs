@@ -14000,6 +14000,54 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ForEachOverAPatternEnumeratorTakesTheCurrentQuantity()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal class Strip { public IEnumerator<Metre> GetEnumerator() => null!; }
+                              internal struct Cursor { public Metre Current => default; public bool MoveNext() => false; }
+                              internal class Reel { public Cursor GetEnumerator() => default; }
+                              internal class Tape<T> { public Walker<T> GetEnumerator() => default!; }
+                              internal class Walker<T> { public T Current => default!; public bool MoveNext() => false; }
+                              internal class Plain { }
+                              internal static class PlainExtensions
+                              {
+                                  public static IEnumerator<Metre> GetEnumerator(this Plain plain) => null!;
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre length) { }
+
+                                  internal static void Invalid(Strip strip, Reel reel, Tape<Metre> tape, Plain plain)
+                                  {
+                                      foreach (var a in strip) { Second z = a; }
+                                      foreach (var b in reel) { Second z = b; }
+                                      foreach (var c in tape) { Second z = c; }
+                                      foreach (var d in plain) { Second z = d; }
+                                      foreach (Second e in strip) { }
+                                  }
+
+                                  internal static void Valid(Strip strip, Reel reel, Tape<Metre> tape, Plain plain)
+                                  {
+                                      foreach (var a in strip) { TakeLength(a); }
+                                      foreach (var b in reel) { TakeLength(b); }
+                                      foreach (var c in tape) { TakeLength(c); }
+                                      foreach (var d in plain) { TakeLength(d); }
+                                      foreach (Metre e in strip) { TakeLength(e); }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 a", "QNT002 b", "QNT002 c", "QNT002 d", "QNT002 Second" }));
+    }
+
+    [Test]
     public async Task MixedElementsOfAnImplicitArrayAreReported()
     {
         const string source = """

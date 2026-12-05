@@ -397,7 +397,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 return;
 
             var elementType = GetSemanticModel(syntax).GetForEachStatementInfo(syntax).ElementType;
-            var value = LeafQuantity(ForEachElementShadow(loop.Collection), elementType);
+            var value = LeafQuantity(ForEachElementShadow(loop), elementType);
             if (!IsIncompatibleAssignment(target, value))
                 return;
 

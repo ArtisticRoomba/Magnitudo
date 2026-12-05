@@ -943,15 +943,68 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
         }
 
-        // The type argument of the `IEnumerable<T>` that a shadow implements.
+        // The type argument of the `IEnumerable<T>` that a shadow implements. A type that only has the pattern of a
+        // `foreach`, a `GetEnumerator` method whose result has a `Current`, gives the shadow of that `Current`.
         private Shadow EnumerableElement(Shadow shadow)
         {
             var aligned = AsDefinition(
                 shadow, _compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T));
 
-            return aligned.Kind == ShadowKind.Named && aligned.Children.Length == 1
-                ? aligned.Children[0]
+            if (aligned.Kind == ShadowKind.Named && aligned.Children.Length == 1)
+                return aligned.Children[0];
+
+            return shadow.Type is { } type && FindInstanceMember<IMethodSymbol>(
+                       type, "GetEnumerator", static method => method.Parameters.Length == 0) is { } getEnumerator
+                ? CurrentOf(MemberShadow(shadow, getEnumerator))
                 : Shadow.Opaque;
+        }
+
+        /// <summary>
+        ///     Returns the shadow of the <c>Current</c> property of an enumerator.
+        /// </summary>
+        /// <param name="enumerator">The shadow of the enumerator, such as the result of <c>GetEnumerator()</c>.</param>
+        /// <returns>
+        ///     The shadow of the property, seen through the type arguments of <paramref name="enumerator" />. The result
+        ///     is <see cref="Shadow.Opaque" /> when the type has no <c>Current</c>.
+        /// </returns>
+        private Shadow CurrentOf(Shadow enumerator)
+        {
+            if (enumerator.Type is not { } type)
+                return Shadow.Opaque;
+
+            var current = FindInstanceMember<IPropertySymbol>(
+                type, "Current", static property => property.Parameters.Length == 0);
+
+            // An interface such as IEnumerator<T> lists Current on itself, and a type parameter lists it on its bounds.
+            if (current is null)
+            {
+                foreach (var contract in type.AllInterfaces)
+                {
+                    current = FindInstanceMember<IPropertySymbol>(contract, "Current", static property => true);
+                    if (current is not null)
+                        break;
+                }
+            }
+
+            return current is null ? Shadow.Opaque : MemberShadow(enumerator, current);
+        }
+
+        // The first public instance member with the name on the type or one of its bases. Only a named type lists
+        // members here. A type parameter reaches its members through its interfaces instead.
+        private static TMember? FindInstanceMember<TMember>(
+            ITypeSymbol type, string name, Func<TMember, bool> accepts) where TMember : class, ISymbol
+        {
+            for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+            {
+                foreach (var member in current.GetMembers(name))
+                {
+                    if (member is TMember { IsStatic: false, DeclaredAccessibility: Accessibility.Public } found &&
+                        accepts(found))
+                        return found;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>
