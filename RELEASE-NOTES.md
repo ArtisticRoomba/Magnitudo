@@ -157,6 +157,9 @@ Do not edit released sections by hand pretty please.
 - The receiver of a C# 14 extension block member is checked against the block parameter. With
   `extension(Metre x) { public Metre Plus(Metre y) => x + y; }`, `time.Plus(length)` and `time.Doubled` compiled before
   and now report QNT003 on `time`. A generic block such as `extension<T>(IEnumerable<T> xs)` stays silent.
+- A collection expression for a type with an `Add` method or `[CollectionBuilder]` takes its element from that method.
+  `Bag b = [time];` for `Add(Metre)` and `Built b = [time];` for `Create(ReadOnlySpan<Metre>)` compiled before and now
+  report QNT002. The same holds when the type is an argument.
 - The elements of an implicit array must agree. `var q = new[] { length, time };` compiled before and now reports
   QNT001 with the operator text `new[]`. `new[] { length, 5f }` is a `Metre[]`.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
@@ -289,6 +292,8 @@ Do not edit released sections by hand pretty please.
 - The analyzer no longer reports a false QNT003 for a value that it could not follow. `Take(length = 5f)`,
   `Take(length += 5f)`, `Take(flag ? length : throw ...)`, `Take(jagged[0][1])`, and `Take(maybe.Value)` for a
   `Take(Metre length)` parameter pass. A raw `float` in the same place still reports.
+- A collection expression for a `[CollectionBuilder]` type no longer takes a plain element from `IEnumerable<float>`.
+  With `Create(ReadOnlySpan<Metre>)`, `Built b = [length];` reported QNT002 before and now passes.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
   `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
   `Second[]? b = holder?.Arr;` now reports QNT002.
@@ -316,6 +321,10 @@ Do not edit released sections by hand pretty please.
   before, as in `(Second, int) a = new[] { (length, 1), default }[1];`.
 - The default value of an optional parameter is checked. `void M(Metre x = T0)` for a `const Second T0` compiled before
   and now reports QNT002. The same holds for a lambda and a local function.
+- A collection expression checks an element against the `Add` overload that the compiler binds for it. `Labels l =
+  [time];` with `Add(string)` and `Add(Metre)` compiled before and now reports QNT002. So does `[.. times]`. A type with
+  `Add(Metre64)` next to `Add(Second)` checks a `float` element against `Second`. An `Add(params Second[])` checks the
+  element against `Second` in its expanded form. A generic `Add<T>` that wins the binding leaves the element unchecked.
 - A `Span<Metre>` meets a `ReadOnlySpan<Second>`, and a `Memory<Metre>` meets a `ReadOnlyMemory<Second>`, at the
   element. Both compiled before and now report QNT002.
 - QNT010 compares the parameters and return of a function pointer and the pointee of a pointer. An override of

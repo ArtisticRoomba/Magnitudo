@@ -13926,6 +13926,80 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task CollectionExpressionTakesItsElementFromTheAddMethodAndTheBuilder()
+    {
+        const string source = """
+                              using System;
+                              using System.Collections;
+                              using System.Collections.Generic;
+                              using System.Runtime.CompilerServices;
+
+                              internal class Bag : IEnumerable
+                              {
+                                  public void Add(Metre item) { }
+                                  IEnumerator IEnumerable.GetEnumerator() => null!;
+                              }
+
+                              [CollectionBuilder(typeof(Builders), nameof(Builders.Create))]
+                              internal class Built : IEnumerable<float>
+                              {
+                                  public IEnumerator<float> GetEnumerator() => null!;
+                                  IEnumerator IEnumerable.GetEnumerator() => null!;
+                              }
+
+                              internal static class Builders
+                              {
+                                  public static Built Create(ReadOnlySpan<Metre> items) => null!;
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeBuilt(Built built) { }
+
+                                  internal static void Invalid(Second time)
+                                  {
+                                      Bag a = [time];
+                                      Built b = [time];
+                                      TakeBuilt([time]);
+                                  }
+
+                                  internal static void Valid(Metre length)
+                                  {
+                                      Bag a = [length];
+                                      Built b = [length];
+                                      TakeBuilt([length]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 time", "QNT002 time", "QNT003 time" }));
+    }
+
+    [Test]
+    public async Task CollectionExpressionForAGenericBuilderKeepsThePlainElementRule()
+    {
+        const string source = """
+                              using System.Collections.Immutable;
+
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Metre length)
+                                  {
+                                      ImmutableArray<float> values = [length];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => $"{item.Id} {SpanText(item)}"), Is.EqualTo(new[] { "QNT002 length" }));
+    }
+
+    [Test]
     public async Task MixedElementsOfAnImplicitArrayAreReported()
     {
         const string source = """
@@ -14234,6 +14308,74 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task CollectionExpressionChecksTheElementAgainstTheBoundAddOverload()
+    {
+        const string catalog = """
+                               count | Count | global::System.Int32 | count=1
+                               mass | Kilogram | global::System.Single | mass=1
+                               length | Metre | global::System.Single | length=1
+                               time | Second | global::System.Single | time=1
+                               """;
+
+        const string source = """
+                              using System.Collections;
+
+                              internal sealed class Recipe : IEnumerable
+                              {
+                                  public void Add(Count eggs) { }
+                                  public void Add(Kilogram flour) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class Labels : IEnumerable
+                              {
+                                  public void Add(string label) { }
+                                  public void Add(Metre length) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class Ruler : IEnumerable
+                              {
+                                  public void Add(Metre length) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Count eggs, Kilogram flour, Metre length)
+                                  {
+                                      Recipe a = [eggs, flour];
+                                      Recipe b = new Recipe { eggs, flour };
+                                      Labels c = [length, "name"];
+                                      Ruler d = [length];
+                                  }
+
+                                  internal static void Invalid(Kilogram flour, Second time)
+                                  {
+                                      Recipe a = new Recipe { flour, time };
+                                      Ruler b = [time];
+                                  }
+
+                                  internal static void Refined(Count eggs, Kilogram flour, Second time)
+                                  {
+                                      Recipe a = [eggs, 3];
+                                      Labels b = [time];
+                                      Labels c = ["name", time];
+                                      Labels d = [flour, "name"];
+                                      Recipe e = [time];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[] { "QNT003 time", "QNT002 time", "QNT002 time", "QNT002 time", "QNT002 flour", "QNT002 time" }));
+    }
+
+    [Test]
     public async Task SwitchExpressionReportsStructuredArmsThatDiffer()
     {
         const string source = """
@@ -14435,6 +14577,394 @@ public sealed class DimensionalAnalysisAnalyzerTests
     private static string[] AsCallReports(string[] literalReports)
     {
         return literalReports.Select(item => item.Replace("QNT002", "QNT003")).ToArray();
+    }
+
+    [Test]
+    public async Task CollectionExpressionBindsTheAddOverloadThatTheCompilerPicks()
+    {
+        const string source = """
+                              using System.Collections;
+
+                              internal sealed class Numbers : IEnumerable
+                              {
+                                  public void Add(Count count) { }
+                                  public void Add(Metre length) { }
+                                  public void Add(Metre64 length) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class Mixed : IEnumerable
+                              {
+                                  public void Add(Metre64 length) { }
+                                  public void Add(Second time) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Literals(
+                                      Count count, Metre length, Metre64 length64, Second time, Second64 time64)
+                                  {
+                                      Numbers a = [count];
+                                      Numbers b = [length];
+                                      Numbers c = [length64];
+                                      Numbers d = [time];
+                                      Numbers e = [time64];
+                                      Numbers f = [1];
+                                      Numbers g = [1f];
+                                      Numbers h = [1.0];
+                                      Mixed i = [time];
+                                      Mixed j = [length];
+                                      Mixed k = [length64];
+                                      Mixed l = [time64];
+                                      Mixed m = [1];
+                                      Mixed n = [length64, time, length];
+                                  }
+
+                                  internal static void Calls(
+                                      Count count, Metre length, Metre64 length64, Second time, Second64 time64)
+                                  {
+                                      var a = new Numbers();
+                                      a.Add(count);
+                                      a.Add(length);
+                                      a.Add(length64);
+                                      a.Add(time);
+                                      a.Add(time64);
+                                      a.Add(1);
+                                      a.Add(1f);
+                                      a.Add(1.0);
+                                      var b = new Mixed();
+                                      b.Add(time);
+                                      b.Add(length);
+                                      b.Add(length64);
+                                      b.Add(time64);
+                                      b.Add(1);
+                                      b.Add(length64);
+                                      b.Add(time);
+                                      b.Add(length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, AddCatalog);
+
+        var (literals, calls) = SplitAtCalls(diagnostics);
+        var expected = new[]
+        {
+            "QNT002 time", "QNT002 time64", "QNT002 length", "QNT002 time64", "QNT002 length"
+        };
+
+        Assert.That(literals, Is.EqualTo(expected));
+        Assert.That(calls, Is.EqualTo(AsCallReports(expected)));
+    }
+
+    [Test]
+    public async Task CollectionExpressionLeavesAGenericAddOpenOnlyWhenItWins()
+    {
+        const string source = """
+                              using System.Collections;
+
+                              internal sealed class Generic : IEnumerable
+                              {
+                                  public void Add<T>(T item) { }
+                                  public void Add(Metre64 length) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class OnlyGeneric : IEnumerable
+                              {
+                                  public void Add<T>(T item) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Literals(
+                                      Metre length, Metre64 length64, Second time, Second64 time64)
+                                  {
+                                      Generic a = [time];
+                                      Generic b = [length64];
+                                      Generic c = [time64];
+                                      Generic d = [1];
+                                      OnlyGeneric e = [time, length64, 1];
+                                  }
+
+                                  internal static void Calls(
+                                      Metre length, Metre64 length64, Second time, Second64 time64)
+                                  {
+                                      var a = new Generic();
+                                      a.Add(time);
+                                      a.Add(length64);
+                                      a.Add(time64);
+                                      a.Add(1);
+                                      var b = new OnlyGeneric();
+                                      b.Add(time);
+                                      b.Add(length64);
+                                      b.Add(1);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, AddCatalog);
+
+        var (literals, calls) = SplitAtCalls(diagnostics);
+        Assert.That(literals, Is.EqualTo(new[] { "QNT002 time64" }));
+        Assert.That(calls, Is.EqualTo(new[] { "QNT003 time64" }));
+    }
+
+    [Test]
+    public async Task CollectionExpressionTakesTheParamsElementOfAnExpandedAdd()
+    {
+        const string source = """
+                              using System.Collections;
+
+                              internal sealed class Seconds : IEnumerable
+                              {
+                                  public void Add(params Second[] times) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class SecondsOrLength : IEnumerable
+                              {
+                                  public void Add(params Second[] times) { }
+                                  public void Add(Metre64 length) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Literals(
+                                      Second time, Metre length, Metre64 length64, Second64 time64, Second[] times,
+                                      Metre[] lengths)
+                                  {
+                                      Seconds a = [time];
+                                      Seconds b = [length];
+                                      Seconds c = [times];
+                                      Seconds d = [lengths];
+                                      Seconds e = [1f];
+                                      SecondsOrLength f = [time];
+                                      SecondsOrLength g = [length];
+                                      SecondsOrLength h = [length64];
+                                      SecondsOrLength i = [time64];
+                                      SecondsOrLength j = [times];
+                                      SecondsOrLength k = [lengths];
+                                  }
+
+                                  internal static void Calls(
+                                      Second time, Metre length, Metre64 length64, Second64 time64, Second[] times,
+                                      Metre[] lengths)
+                                  {
+                                      var a = new Seconds();
+                                      a.Add(time);
+                                      a.Add(length);
+                                      a.Add(times);
+                                      a.Add(lengths);
+                                      a.Add(1f);
+                                      var b = new SecondsOrLength();
+                                      b.Add(time);
+                                      b.Add(length);
+                                      b.Add(length64);
+                                      b.Add(time64);
+                                      b.Add(times);
+                                      b.Add(lengths);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, AddCatalog);
+
+        var (literals, calls) = SplitAtCalls(diagnostics);
+        var expected = new[]
+        {
+            "QNT002 length", "QNT002 lengths", "QNT002 length", "QNT002 time64", "QNT002 lengths"
+        };
+
+        Assert.That(literals, Is.EqualTo(expected));
+        Assert.That(calls, Is.EqualTo(AsCallReports(expected)));
+    }
+
+    [Test]
+    public async Task CollectionExpressionHonoursTheAccessAndBaseOfEachAddOverload()
+    {
+        const string source = """
+                              using System.Collections;
+
+                              internal sealed class Mixed : IEnumerable
+                              {
+                                  public void Add(Metre length) { }
+                                  internal void Add(Count count) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class Hidden : IEnumerable
+                              {
+                                  public void Add(Metre length) { }
+                                  private void Add(Count count) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+
+                                  internal static Hidden Make(Count count) => [count];
+                              }
+
+                              internal class Base : IEnumerable
+                              {
+                                  public void Add(Metre length) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class Narrow : Base
+                              {
+                                  public void Add(Count count) { }
+                              }
+
+                              internal sealed class Shadowing : Base
+                              {
+                                  public void Add(Second time) { }
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static readonly Mixed Field = [Time];
+                                  private static readonly Second Time = default;
+
+                                  internal static void Literals(Count count, Metre length, Second time)
+                                  {
+                                      Mixed a = [count];
+                                      Mixed b = [time];
+                                      Hidden c = [count];
+                                      Hidden d = [time];
+                                      Narrow e = [count];
+                                      Narrow f = [length];
+                                      Narrow g = [time];
+                                      Shadowing h = [time];
+                                      Shadowing i = [length];
+                                  }
+
+                                  internal static void Calls(Count count, Metre length, Second time)
+                                  {
+                                      var a = new Mixed();
+                                      a.Add(count);
+                                      a.Add(time);
+                                      var c = new Hidden();
+                                      c.Add(count);
+                                      c.Add(time);
+                                      var e = new Narrow();
+                                      e.Add(count);
+                                      e.Add(length);
+                                      e.Add(time);
+                                      var h = new Shadowing();
+                                      h.Add(time);
+                                      h.Add(length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, AddCatalog);
+
+        var (literals, calls) = SplitAtCalls(diagnostics);
+        Assert.That(
+            literals,
+            Is.EqualTo(
+                new[] { "QNT002 Time", "QNT002 time", "QNT002 count", "QNT002 time", "QNT002 time", "QNT002 length" }));
+
+        Assert.That(
+            calls,
+            Is.EqualTo(new[] { "QNT003 time", "QNT003 count", "QNT003 time", "QNT003 time", "QNT003 length" }));
+    }
+
+    [Test]
+    public async Task SpreadBindsTheAddOverloadForItsItems()
+    {
+        const string source = """
+                              using System.Collections;
+
+                              internal sealed class Numbers : IEnumerable
+                              {
+                                  public void Add(Count count) { }
+                                  public void Add(Metre length) { }
+                                  public void Add(Metre64 length) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class Seconds : IEnumerable
+                              {
+                                  public void Add(params Second[] times) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class Generic : IEnumerable
+                              {
+                                  public void Add<T>(T item) { }
+                                  public void Add(Metre64 length) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(
+                                      Count[] counts, Metre[] lengths, Metre64[] lengths64, Second[] times,
+                                      Second64[] times64, Second[][] rows)
+                                  {
+                                      Numbers a = [.. counts, .. lengths, .. lengths64];
+                                      Numbers b = [.. times];
+                                      Numbers c = [.. times64];
+                                      Seconds d = [.. times];
+                                      Seconds e = [.. lengths];
+                                      Seconds f = [.. rows];
+                                      Generic g = [.. times, .. lengths64];
+                                      Generic h = [.. times64];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, AddCatalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 times", "QNT002 times64", "QNT002 lengths", "QNT002 times64" }));
+    }
+
+    [Test]
+    public async Task SpreadIntoATypeWithSeveralAddOverloadsChecksTheElement()
+    {
+        const string source = """
+                              using System.Collections;
+
+                              internal sealed class Labels : IEnumerable
+                              {
+                                  public void Add(string label) { }
+                                  public void Add(Metre length) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal sealed class Both : IEnumerable
+                              {
+                                  public void Add(int count) { }
+                                  public void Add(float value) { }
+                                  public IEnumerator GetEnumerator() { yield break; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] ls, string[] names, int[] counts)
+                                  {
+                                      Labels a = [.. ls];
+                                      Labels b = [.. names];
+                                      Both c = [.. counts];
+                                  }
+
+                                  internal static void Invalid(Second[] ts, Metre[] ls)
+                                  {
+                                      Labels a = [.. ts];
+                                      Labels b = [.. ls, .. ts];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 ts", "QNT002 ts" }));
     }
 
     [Test]

@@ -323,6 +323,27 @@ has the element quantity of its lanes. A collection expression takes the element
 `foreach (var x in (Metre[])[a, b])` loops over lengths. `new[] { length }` and `stackalloc Metre[] { time }` follow the
 same rules at every level, as in `Metre[][] n = [[time]];`.
 
+A collection type that does not implement `IEnumerable<T>` has no element in its interface. A collection expression
+then takes the element from the way the compiler builds the collection. A type with `[CollectionBuilder]` takes the span
+parameter of the builder method. Any other type takes the parameter of its public `Add` method. Given a `Create` method
+with `ReadOnlySpan<Metre>`, the line `Built b = [time];` is [QNT002](diagnostics.md#qnt002). A plain
+`IEnumerable<float>` on the same type does not hide the builder.
+
+The compiler picks an `Add` overload for each element, and Roslyn does not say which. Magnitudo binds the same call
+itself, as `default(Labels).Add(time)` at the position of the literal. The compiler then applies its own rules for
+accessibility, base types, conversions, and generic or `params` overloads. A type with one plain `Add` method skips the
+binding. The bound overload gives the quantity of the element. With `Add(string)` next to `Add(Metre)`,
+`Labels l = [time];` is [QNT002](diagnostics.md#qnt002). The same holds for `[.. times]`, which binds with an item of
+`times`. `Add(Metre64)` next to `Add(Second)` takes a `Metre` element in `Add(Second)`, because `float` converts to
+itself better than to `double`. So `[length]` is QNT002 and `[time]` is not.
+
+A generic `Add<T>(T)` that wins the binding accepts any element, so the element is not checked. A non-generic overload
+with an equal conversion wins over it. A `params` overload binds in its normal form when the element converts to the
+array. Otherwise it binds in its expanded form, and the element meets the item type. Given `Add(params Second[] times)`,
+`[time]` and `[.. times]` meet `Second`, and `[times]` meets `Second[]`. An `Add` call that fails or stays ambiguous
+leaves the element unchecked, as does an extension `Add`. The collection initializer `new Recipe { eggs, flour }` binds
+the call itself and checks each argument.
+
 ### Other expressions that carry a shape
 
 - An element access gives the element of its receiver, and the element can be a structure. `jagged[0][1]` is a length

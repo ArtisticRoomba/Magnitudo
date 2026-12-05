@@ -130,7 +130,26 @@ public sealed partial class DimensionalAnalysisAnalyzer
         {
             var slot = ReadLiteralSlot(literal);
             if (slot.IsUsable)
+            {
                 CheckLiteralElements(context, slot, elements);
+                return;
+            }
+
+            // A type with several, generic, or `params` `Add` overloads has no slot for the whole literal. Each element
+            // can still meet the one overload that the compiler binds for it.
+            if ((int)literal.Kind != CollectionExpressionKind || literal.Type is not { } literalType ||
+                !NeedsBinding(AddOverloads(literalType, literal)))
+                return;
+
+            foreach (var element in elements)
+            {
+                if ((int)element.Kind != SpreadKind && IsTargetTypedLiteral(element))
+                    continue;
+
+                var elementSlot = ReadLiteralSlot(literal, element);
+                if (elementSlot.IsUsable)
+                    CheckLiteralElements(context, elementSlot, new[] { element });
+            }
         }
 
         /// <summary>
@@ -161,9 +180,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 !(Shadow.Kind == ShadowKind.TypeParameter || Shadow.IsEmpty && !(AllowPlain && Shadow.IsPlain));
         }
 
-        private LiteralSlot ReadLiteralSlot(IOperation literal)
+        private LiteralSlot ReadLiteralSlot(IOperation literal, IOperation? element = null)
         {
-            var slot = ElementTarget(literal, out var position, out var parameterName, out var allowPlain);
+            var slot = ElementTarget(literal, out var position, out var parameterName, out var allowPlain, element);
             return new LiteralSlot(slot, position, parameterName, allowPlain);
         }
 

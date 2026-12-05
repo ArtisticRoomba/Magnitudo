@@ -59,7 +59,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return Shadow.Opaque;
 
                 if ((int)parent.Kind == CollectionExpressionKind || IsStackAlloc(parent) && !ReferenceEquals(parent.Children.FirstOrDefault(), current))
-                    return ElementTarget(parent, out position, out parameterName, out allowPlain);
+                    return ElementTarget(parent, out position, out parameterName, out allowPlain, current);
 
                 switch (parent)
                 {
@@ -223,13 +223,18 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// <param name="position">The kind of flow that receives the literal.</param>
         /// <param name="parameterName">The parameter name when the literal is an argument.</param>
         /// <param name="allowPlain">Whether a plain numeric element follows the scalar rule.</param>
+        /// <param name="element">
+        ///     The element that the slot is for, or <see langword="null" /> for the slot of the whole literal. It picks
+        ///     the <c>Add</c> overload of a type that has several.
+        /// </param>
         /// <remarks>
         ///     A literal that writes its element type, such as <c>new Metre[] { ... }</c> or
         ///     <c>stackalloc Metre[] { ... }</c>, uses the written type. Any other literal uses the element of its own
         ///     target. The position comes from the target in both cases.
         /// </remarks>
         internal Shadow ElementTarget(
-            IOperation literal, out FlowPosition position, out string? parameterName, out bool allowPlain)
+            IOperation literal, out FlowPosition position, out string? parameterName, out bool allowPlain,
+            IOperation? element = null)
         {
             var target = TargetShadow(literal, out position, out parameterName, out allowPlain);
             switch (literal)
@@ -242,8 +247,157 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 case { Syntax: StackAllocArrayCreationExpressionSyntax { Type: ArrayTypeSyntax stackType } }:
                     return ReadType(stackType.ElementType, GetStackAllocElementType(literal.Type));
                 default:
-                    return ElementOf(target);
+                {
+                    var slot = ElementOf(target);
+                    return slot.IsUnconstrained ? ConstructedElement(literal, target, slot, element) : slot;
+                }
             }
+        }
+
+        // Roslyn 4.0 has no interface for a collection expression, so the construct method is read by name. It exists
+        // from Roslyn 4.8 on.
+        private static readonly PropertyInfo? s_constructMethodProperty = typeof(IOperation).Assembly
+            .GetType("Microsoft.CodeAnalysis.Operations.ICollectionExpressionOperation")
+            ?.GetProperty("ConstructMethod");
+
+        /// <summary>
+        ///     Finds the element slot of a collection expression for a type that the enumerable interface does not
+        ///     describe.
+        /// </summary>
+        /// <param name="literal">The collection expression.</param>
+        /// <param name="target">The shadow of the type that receives the literal.</param>
+        /// <param name="fallback">The element that <see cref="ElementOf" /> gave, which has no known quantity.</param>
+        /// <param name="item">The element expression, or <see langword="null" /> when the slot is for all of them.</param>
+        /// <remarks>
+        ///     A type with <c>[CollectionBuilder]</c> receives its elements as the span parameter of the builder
+        ///     method, so that parameter defines the element. Any other type receives them through its accessible
+        ///     instance <c>Add</c> method with one parameter. The enumerable interface of such a type can say nothing,
+        ///     as for <c>IEnumerable</c>, or say a plain number. The compiler binds <c>Add</c> once for each element
+        ///     and Roslyn does not expose the choice. A type with one plain overload defines every element. A type
+        ///     with several overloads, or with a generic or <c>params</c> overload, defines the element only when
+        ///     <paramref name="item" /> is known, because <see cref="BindAdd" /> then binds the call itself. The result
+        ///     is <paramref name="fallback" /> when neither source knows a quantity.
+        /// </remarks>
+        private Shadow ConstructedElement(IOperation literal, Shadow target, Shadow fallback, IOperation? item)
+        {
+            if ((int)literal.Kind != CollectionExpressionKind)
+                return fallback;
+
+            Shadow element = Shadow.Opaque;
+            if (ReadOptionalProperty(s_constructMethodProperty, literal) is IMethodSymbol
+                {
+                    MethodKind: MethodKind.Ordinary, IsStatic: true, Parameters.Length: 1
+                } builder)
+                element = ElementOf(MemberShadow(Shadow.Opaque, builder.Parameters[0]));
+            else if (target.Type is { } type)
+                element = AddElement(type, target, literal, item);
+
+            // A generic builder such as `ImmutableArray.Create<T>(ReadOnlySpan<T>)` leaves its parameter unbound. The
+            // element of the target then still decides, so `ImmutableArray<float> xs = [length];` keeps QNT002.
+            return element.IsUnconstrained || element.Kind == ShadowKind.TypeParameter ? fallback : element;
+        }
+
+        // The instance `Add` methods with a single parameter that the literal can call, in the order of the type and
+        // its bases. An inaccessible overload never takes part in the binding.
+        private List<IMethodSymbol> AddOverloads(ITypeSymbol type, IOperation literal)
+        {
+            var enclosing = GetSemanticModel(literal.Syntax).GetEnclosingSymbol(literal.Syntax.SpanStart);
+            ISymbol within = enclosing as INamedTypeSymbol ?? enclosing?.ContainingType ??
+                             (ISymbol)_compilation.Assembly;
+
+            var overloads = new List<IMethodSymbol>();
+            for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+            {
+                foreach (var member in current.GetMembers("Add"))
+                {
+                    if (member is IMethodSymbol { IsStatic: false, IsOverride: false, Parameters.Length: 1 } method &&
+                        _compilation.IsSymbolAccessibleWithin(method, within))
+                        overloads.Add(method);
+                }
+            }
+
+            return overloads;
+        }
+
+        // Whether the choice of `Add` depends on the element. A generic or `params` overload accepts a type that the
+        // analyzer cannot compare, and several overloads need the conversion rules of the compiler.
+        private static bool NeedsBinding(List<IMethodSymbol> overloads)
+        {
+            return overloads.Count > 1 || overloads.Count == 1 &&
+                (overloads[0].IsGenericMethod || overloads[0].Parameters[0].IsParams);
+        }
+
+        // The shadow of the slot that an element meets in `Add`, or opaque when the slot is not known.
+        private Shadow AddElement(ITypeSymbol type, Shadow target, IOperation literal, IOperation? item)
+        {
+            var overloads = AddOverloads(type, literal);
+            if (overloads.Count == 0)
+                return Shadow.Opaque;
+
+            if (!NeedsBinding(overloads))
+                return MemberShadow(target, overloads[0].Parameters[0]);
+
+            if (item is null || BindAdd(type, literal, item) is not { } add)
+                return Shadow.Opaque;
+
+            var slot = MemberShadow(target, add.Parameters[0]);
+            if (!add.Parameters[0].IsParams)
+                return slot;
+
+            // The call uses the normal form when the element converts to the parameter itself. Otherwise the
+            // element is one item of the `params` collection.
+            if (ItemType(item) is not { } itemType)
+                return Shadow.Opaque;
+
+            return _compilation.ClassifyCommonConversion(itemType, add.Parameters[0].Type).IsImplicit
+                ? slot
+                : ElementOf(slot);
+        }
+
+        // Binds `default(T).Add(element)` at the position of the literal, as the compiler does for each element. The
+        // result is null when the binding fails, is ambiguous, or reaches an extension method.
+        private IMethodSymbol? BindAdd(ITypeSymbol type, IOperation literal, IOperation item)
+        {
+            ExpressionSyntax argument;
+            if ((int)item.Kind == SpreadKind)
+            {
+                if (ItemType(item) is not { } spreadType)
+                    return null;
+
+                argument = SyntaxFactory.DefaultExpression(ParseType(spreadType));
+            }
+            else if (item.Syntax is ExpressionSyntax written)
+                argument = written;
+            else
+                return null;
+
+            var call = SyntaxFactory.InvocationExpression(
+                SyntaxFactory.MemberAccessExpression(
+                    SyntaxKind.SimpleMemberAccessExpression,
+                    SyntaxFactory.DefaultExpression(ParseType(type)),
+                    SyntaxFactory.IdentifierName("Add")),
+                SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(argument))));
+
+            var info = GetSemanticModel(literal.Syntax).GetSpeculativeSymbolInfo(
+                literal.Syntax.SpanStart, call, SpeculativeBindingOption.BindAsExpression);
+
+            return info.Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary, Parameters.Length: 1 } bound
+                ? bound
+                : null;
+        }
+
+        private static TypeSyntax ParseType(ITypeSymbol type)
+        {
+            return SyntaxFactory.ParseTypeName(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+        }
+
+        // The type that `Add` receives for an element. A spread adds each item of its source.
+        private ITypeSymbol? ItemType(IOperation? item)
+        {
+            if (item is null || (int)item.Kind != SpreadKind)
+                return item?.Type;
+
+            return item.Children.FirstOrDefault() is { } source ? ElementOf(ValueShadow(source)).Type : null;
         }
 
         /// <summary>
