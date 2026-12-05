@@ -58,7 +58,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 if (parent is null)
                     return Shadow.Opaque;
 
-                if ((int)parent.Kind == CollectionExpressionKind)
+                if ((int)parent.Kind == CollectionExpressionKind || IsStackAlloc(parent) && !ReferenceEquals(parent.Children.FirstOrDefault(), current))
                     return ElementTarget(parent, out position, out parameterName, out allowPlain);
 
                 switch (parent)
@@ -219,14 +219,14 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// <summary>
         ///     Finds the shadow of the slot of one element of a collection literal.
         /// </summary>
-        /// <param name="literal">A collection expression or an array creation.</param>
+        /// <param name="literal">A collection expression, an array creation, or a <c>stackalloc</c> expression.</param>
         /// <param name="position">The kind of flow that receives the literal.</param>
         /// <param name="parameterName">The parameter name when the literal is an argument.</param>
         /// <param name="allowPlain">Whether a plain numeric element follows the scalar rule.</param>
         /// <remarks>
-        ///     A literal that writes its element type, such as <c>new Metre[] { ... }</c>, uses the written
-        ///     type. Any other literal uses the element of its own target. The position comes from the target in both
-        ///     cases.
+        ///     A literal that writes its element type, such as <c>new Metre[] { ... }</c> or
+        ///     <c>stackalloc Metre[] { ... }</c>, uses the written type. Any other literal uses the element of its own
+        ///     target. The position comes from the target in both cases.
         /// </remarks>
         internal Shadow ElementTarget(
             IOperation literal, out FlowPosition position, out string? parameterName, out bool allowPlain)
@@ -239,6 +239,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     var written = ReadType(arrayType, creation.Type);
                     return written.Kind == ShadowKind.Array ? written.Children[0] : Shadow.Opaque;
                 }
+                case { Syntax: StackAllocArrayCreationExpressionSyntax { Type: ArrayTypeSyntax stackType } }:
+                    return ReadType(stackType.ElementType, GetStackAllocElementType(literal.Type));
                 default:
                     return ElementOf(target);
             }
@@ -248,9 +250,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Decides whether an expression takes its type from the slot that receives it and checks its own elements.
         /// </summary>
         /// <remarks>
-        ///     A collection expression and an implicit array such as <c>new[] { a }</c> or
-        ///     <c>Metre[] x = { a }</c> qualify. Parentheses and implicit conversions around the literal are skipped. A
-        ///     cast is a slot of its own, so it ends the search.
+        ///     A collection expression, an implicit array such as <c>new[] { a }</c> or <c>Metre[] x = { a }</c>, and an
+        ///     implicit <c>stackalloc</c> qualify. Parentheses and implicit conversions around the literal are skipped.
+        ///     A cast is a slot of its own, so it ends the search.
         /// </remarks>
         internal static bool IsTargetTypedLiteral(IOperation? operation)
         {
@@ -264,6 +266,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
             return operation switch
             {
                 IArrayCreationOperation { Initializer: not null, Syntax: not ArrayCreationExpressionSyntax } => true,
+                { Syntax: ImplicitStackAllocArrayCreationExpressionSyntax } => operation.Kind == OperationKind.None,
                 _ => false
             };
         }
@@ -284,6 +287,26 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
 
             return operation;
+        }
+
+        /// <summary>
+        ///     Decides whether an operation is a <c>stackalloc</c> expression with an initializer.
+        /// </summary>
+        internal static bool IsStackAlloc(IOperation operation)
+        {
+            return operation.Kind == OperationKind.None &&
+                   operation.Syntax is StackAllocArrayCreationExpressionSyntax { Initializer: not null }
+                       or ImplicitStackAllocArrayCreationExpressionSyntax;
+        }
+
+        private static ITypeSymbol? GetStackAllocElementType(ITypeSymbol? type)
+        {
+            return type switch
+            {
+                IPointerTypeSymbol pointer => pointer.PointedAtType,
+                INamedTypeSymbol { TypeArguments.Length: 1 } named => named.TypeArguments[0],
+                _ => null
+            };
         }
 
         /// <summary>

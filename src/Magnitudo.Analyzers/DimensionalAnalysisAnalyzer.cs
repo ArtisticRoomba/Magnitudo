@@ -95,6 +95,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeDeclarationPattern, OperationKind.DeclarationPattern);
             startContext.RegisterOperationAction(analysis.AnalyzeYieldReturn, OperationKind.YieldReturn);
             startContext.RegisterOperationAction(analysis.AnalyzeArrayCreation, OperationKind.ArrayCreation);
+            startContext.RegisterOperationAction(analysis.AnalyzeStackAlloc, OperationKind.None);
             startContext.RegisterOperationAction(analysis.AnalyzeDelegateCreation, OperationKind.DelegateCreation);
 
             // Collection expressions need Roslyn 4.8. The analyzer compiles against an older Roslyn, so it

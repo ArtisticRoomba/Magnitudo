@@ -8638,6 +8638,41 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ImplicitArraysAndStackallocTakeTheirElementFromTheTarget()
+    {
+        const string source = """
+                              using System;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre length, float raw)
+                                  {
+                                      var a = new[] { length };
+                                      Metre[] b = new[] { length, raw };
+                                      Span<Metre> c = stackalloc Metre[] { length };
+                                      Span<Metre> d = stackalloc[] { length };
+                                      Second[] e = [];
+                                  }
+
+                                  internal static void Invalid(Metre length, Second time)
+                                  {
+                                      var a = new[] { length };
+                                      Second[] s = a;
+                                      Metre[] b = new[] { time };
+                                      Span<Metre> c = stackalloc Metre[] { time };
+                                      Span<Metre> d = stackalloc[] { time };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}").ToArray(),
+            Is.EqualTo(new[] { "QNT002 a", "QNT002 time", "QNT002 time", "QNT002 time" }));
+    }
+
+    [Test]
     public async Task CollectionLiteralsInConditionalsAndIteratorsAreChecked()
     {
         const string source = """

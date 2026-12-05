@@ -91,8 +91,8 @@ Do not edit released sections by hand pretty please.
   collection or a tuple is checked against the awaited type. A `yield return` of a length in an `IEnumerable<float>`
   iterator reports QNT004, like `return length;` from a `float` method.
 - Collection literals are checked at every level and in every form. `Metre[][] n = [[time]];`, `new[] { time }` aimed
-  at a `Metre[]`, `Metre[,] m = { { time } };`, `yield return [time];`, and the branches of
-  `flag ? [time] : [length]` now report on the element. A `var` local from `new[] { length }` holds lengths.
+  at a `Metre[]`, `stackalloc Metre[] { time }`, `Metre[,] m = { { time } };`, `yield return [time];`, and the branches
+  of `flag ? [time] : [length]` now report on the element. A `var` local from `new[] { length }` holds lengths.
 - A method group whose method returns a quantity into a delegate that returns a plain `float` now reports QNT004, as
   `float x = length;` reports QNT002. `Func<float> f = GetLength;` compiled before. A tuple return is compared per
   element.

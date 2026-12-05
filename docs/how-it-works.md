@@ -320,8 +320,8 @@ swaps target and value there. With `delegate void Take(Metre m);` and `void F(Se
 
 Whole collections cover arrays, `Span<T>`, `Memory<T>`, and types that implement `IEnumerable<T>`. A `Vector<Pascal>[]`
 has the element quantity of its lanes. A collection expression takes the element quantity of its target, so
-`foreach (var x in (Metre[])[a, b])` loops over lengths. `new[] { length }` follows the same rules at every level, as
-in `Metre[][] n = [[time]];`.
+`foreach (var x in (Metre[])[a, b])` loops over lengths. `new[] { length }` and `stackalloc Metre[] { time }` follow the
+same rules at every level, as in `Metre[][] n = [[time]];`.
 
 ### Other expressions that carry a shape
 

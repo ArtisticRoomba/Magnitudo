@@ -85,6 +85,22 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 context, target, value, slot.Position, element, slot.AllowPlain, IsTargetTypedLiteral(element));
         }
 
+        /// <summary>
+        ///     Checks the elements of a <c>stackalloc</c> expression with an initializer.
+        /// </summary>
+        /// <remarks>
+        ///     Roslyn 4.0 has no operation type for <c>stackalloc</c>. The operation has kind
+        ///     <see cref="OperationKind.None" />, and its children are the size, then the element values.
+        /// </remarks>
+        internal void AnalyzeStackAlloc(OperationAnalysisContext context)
+        {
+            var operation = context.Operation;
+            if (!IsStackAlloc(operation))
+                return;
+
+            CheckCollectionLiteral(context, operation, operation.Children.Skip(1));
+        }
+
         // The elements of a multi-dimensional initializer sit in nested initializers. All of them share one slot.
         internal static void CollectArrayElements(IArrayInitializerOperation initializer, List<IOperation> elements)
         {
@@ -101,7 +117,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Compares each element of a literal with the element slot of the literal.
         /// </summary>
         /// <param name="context">The analysis context that receives the reports.</param>
-        /// <param name="literal">A collection expression or an array creation.</param>
+        /// <param name="literal">A collection expression, an array creation, or a <c>stackalloc</c> expression.</param>
         /// <param name="elements">The element expressions, including spreads.</param>
         /// <remarks>
         ///     An unknown element is a claim, as in an assignment. A plain numeric element slot follows the scalar

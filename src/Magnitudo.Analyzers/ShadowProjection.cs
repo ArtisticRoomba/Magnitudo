@@ -450,6 +450,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     var target = TargetShadow(literal);
                     return DeclaredOrStructure(target, literal.Type);
                 }
+                case { } stackAlloc when stackAlloc.Kind == OperationKind.None && IsStackAllocSyntax(stackAlloc.Syntax):
+                    return StackAllocShadow(stackAlloc);
                 case ITupleOperation tuple:
                 {
                     // A target-typed literal such as `(1, null)` has no natural type. The conversion gives it.
@@ -696,6 +698,11 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
         }
 
+        private static bool IsStackAllocSyntax(SyntaxNode syntax)
+        {
+            return syntax is StackAllocArrayCreationExpressionSyntax or ImplicitStackAllocArrayCreationExpressionSyntax;
+        }
+
         // `new Metre[] { ... }` writes its type. `new[] { a, b }` has the element of its first element with a known
         // root. An initializer such as `Metre[] a = { ... }` takes the shadow of its target.
         private Shadow ArrayCreationShadow(IArrayCreationOperation array)
@@ -843,6 +850,25 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 depth + 1);
 
             return element is null ? null : shape.WithChildren(ImmutableArray.Create(element));
+        }
+
+        // `stackalloc Metre[n]` writes its element. An implicit `stackalloc[] { ... }` takes its target.
+        private Shadow StackAllocShadow(IOperation stackAlloc)
+        {
+            if (stackAlloc.Syntax is StackAllocArrayCreationExpressionSyntax { Type: ArrayTypeSyntax written } &&
+                GetStackAllocElementType(stackAlloc.Type) is { } elementType)
+            {
+                var element = ReadType(written.ElementType, elementType);
+                return stackAlloc.Type switch
+                {
+                    INamedTypeSymbol named => Shadow.Named(named, ImmutableArray.Create(element)),
+                    IPointerTypeSymbol pointer => Shadow.Pointer(pointer, element),
+                    _ => FromSymbol(stackAlloc.Type)
+                };
+            }
+
+            var target = TargetShadow(stackAlloc);
+            return DeclaredOrStructure(target, stackAlloc.Type);
         }
 
         // A tuple of eight or more elements nests the rest as the eighth type argument of ValueTuple. The nested part
