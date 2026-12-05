@@ -33,6 +33,16 @@ Do not edit released sections by hand pretty please.
   `Metre[] b = raw switch { 1f => ls, _ => ts };` compiled before.
 - A lambda or method group next to a typed delegate in a conditional is checked against that delegate. For a
   `Func<Metre> fl`, `var c = flag ? fl : () => time;` compiled before and now reports QNT004.
+- A nested implicit array is now checked. `new[] { new[] { length }, new[] { time } }` compiled before and now reports
+  QNT001.
+- An implicit array now reports QNT001 for mixed elements when its slot cannot report them. Passing
+  `new[] { new[] { length }, new[] { time } }` to a `float[][]` parameter compiled before and now reports.
+- A collection expression in an implicit array is now checked. `new[] { new[] { length }, [time] }` compiled before and
+  now reports QNT001.
+- A collection expression next to a `List<Metre>` or another collection in an implicit array is now checked.
+  `new[] { list, [time] }` and `new[] { new[] { length }, [length, .. times] }` compiled before and now report QNT001.
+- A collection expression nested two levels deep in an implicit array is now checked.
+  `new[] { new[] { new[] { length } }, [[time]] }` compiled before and now reports QNT001.
 - Whole arrays and collections are now checked by element quantity. `Metre[] xs = pascals;` compiled before and now
   reports QNT002.
 - A cast to a catalog alias is now checked. `(Kelvin)pressure` compiled before and now reports QNT008. A cast to a
@@ -80,9 +90,9 @@ Do not edit released sections by hand pretty please.
   a `Dictionary<Metre, Second>` passed as a `Dictionary<Second, Metre>` now report. An `async` method that returns a
   collection or a tuple is checked against the awaited type. A `yield return` of a length in an `IEnumerable<float>`
   iterator reports QNT004, like `return length;` from a `float` method.
-- Collection literals are checked at every level and in every form. `Metre[][] n = [[time]];`,
-  `Metre[,] m = { { time } };`, `yield return [time];`, and the branches of `flag ? [time] : [length]` now report on
-  the element.
+- Collection literals are checked at every level and in every form. `Metre[][] n = [[time]];`, `new[] { time }` aimed
+  at a `Metre[]`, `Metre[,] m = { { time } };`, `yield return [time];`, and the branches of
+  `flag ? [time] : [length]` now report on the element. A `var` local from `new[] { length }` holds lengths.
 - A method group whose method returns a quantity into a delegate that returns a plain `float` now reports QNT004, as
   `float x = length;` reports QNT002. `Func<float> f = GetLength;` compiled before. A tuple return is compared per
   element.
@@ -147,6 +157,8 @@ Do not edit released sections by hand pretty please.
 - The receiver of a C# 14 extension block member is checked against the block parameter. With
   `extension(Metre x) { public Metre Plus(Metre y) => x + y; }`, `time.Plus(length)` and `time.Doubled` compiled before
   and now report QNT003 on `time`. A generic block such as `extension<T>(IEnumerable<T> xs)` stays silent.
+- The elements of an implicit array must agree. `var q = new[] { length, time };` compiled before and now reports
+  QNT001 with the operator text `new[]`. `new[] { length, 5f }` is a `Metre[]`.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
 - A span from `AsSpan` or a slice now keeps its element quantity in a vector load.
@@ -297,6 +309,8 @@ Do not edit released sections by hand pretty please.
   QNT002.
 - A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and
   `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
+- A mismatch in a merged implicit array element reports on the whole expression. It pointed into the first element
+  before, as in `(Second, int) a = new[] { (length, 1), default }[1];`.
 - The default value of an optional parameter is checked. `void M(Metre x = T0)` for a `const Second T0` compiled before
   and now reports QNT002. The same holds for a lambda and a local function.
 - A `Span<Metre>` meets a `ReadOnlySpan<Second>`, and a `Memory<Metre>` meets a `ReadOnlyMemory<Second>`, at the

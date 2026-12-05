@@ -320,8 +320,8 @@ swaps target and value there. With `delegate void Take(Metre m);` and `void F(Se
 
 Whole collections cover arrays, `Span<T>`, `Memory<T>`, and types that implement `IEnumerable<T>`. A `Vector<Pascal>[]`
 has the element quantity of its lanes. A collection expression takes the element quantity of its target, so
-`foreach (var x in (Metre[])[a, b])` loops over lengths. A nested collection expression follows the same rules at
-every level, as in `Metre[][] n = [[time]];`.
+`foreach (var x in (Metre[])[a, b])` loops over lengths. `new[] { length }` follows the same rules at every level, as
+in `Metre[][] n = [[time]];`.
 
 ### Other expressions that carry a shape
 
@@ -374,6 +374,26 @@ A lambda or method group in a branch is checked against the slot that receives t
 type, as in `var pick = flag ? f : (Metre x = 1f) => x;`, the natural delegates of the branches merge. Then `pick()`
 is a length. When one branch has a delegate type, as in `var c = flag ? fl : () => time;` for a `Func<Metre> fl`, the
 conditional has that type and the lambda meets it. The lambda is [QNT004](diagnostics.md#qnt004), and `c()` is a length.
+
+### Implicit arrays
+
+The elements of `new[] { a, b }` merge by the rule of a conditional. `new[] { length, 5f }` is a `Metre[]` because the
+literal adopts the length. `new[] { length, time }` is [QNT001](diagnostics.md#qnt001) with the operator text `new[]`,
+and its element has no quantity. An element with an unknown quantity takes no part. A nested implicit array is an element
+with a shape of its own, so `new[] { new[] { length }, new[] { time } }` is QNT001 as well. An inner array that mixes
+quantities reports at its own `new[]`, and the outer array sees no quantity there. An array with a target, as in
+`Metre[] a = new[] { length, time };`, checks each element against the target and reports
+[QNT002](diagnostics.md#qnt002) instead.
+
+A collection expression has no type of its own. In an implicit array it takes the type of the siblings that have one.
+`new[] { new[] { length }, [time] }` holds a `Metre[]` and a `Second[]`, so it is QNT001 at the outer `new[]`. A
+sibling can be any collection with one element type, as in `new[] { list, [time] }` for a `List<Metre>`. A spread counts
+through its source. A literal that mixes quantities in its own elements, such as `[length, .. times]`, is QNT001 too.
+With a known target, as in `Metre[][] a = new[] { new[] { length }, [time] };`, the report is QNT002 on `time`. A
+sibling with no elements, a literal element, or the same quantity stays silent. A collection expression inside a
+sibling literal needs no typed sibling of its own. `new[] { new[] { new[] { length } }, [[time]] }` is QNT001, because
+the inner `[time]` meets the nested lengths. A collection expression with no sibling at all checks only against the
+target.
 
 ### Operators and compound assignment
 

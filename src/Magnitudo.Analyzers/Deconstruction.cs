@@ -185,21 +185,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         // A tuple literal remembers where each element came from. A report on a variable points at the variable.
         private static Shadow StripOrigins(Shadow shadow)
         {
-            return HasOrigin(shadow) ? shadow.WithOrigin(null).MapChildren(StripOrigins) : shadow;
-        }
-
-        private static bool HasOrigin(Shadow shadow)
-        {
-            if (shadow.Origin is not null)
-                return true;
-
-            foreach (var child in shadow.Children)
-            {
-                if (HasOrigin(child))
-                    return true;
-            }
-
-            return false;
+            return shadow.WithOrigin(null).MapChildren(StripOrigins);
         }
     }
 }

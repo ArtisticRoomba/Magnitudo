@@ -18,7 +18,7 @@ help, so they get none. Equal dimensions with different kinds get no sentence. S
 | ID | Title | Reported when |
 | --- | --- | --- |
 | [QNT000](#qnt000) | Invalid units catalog | A `.magnitudo` line cannot be parsed or is invalid. |
-| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, a comparison, `?:`, `??`, or `switch` combines different dimensions. |
+| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, a comparison, `?:`, `??`, `switch`, or an implicit array combines different dimensions. |
 | [QNT002](#qnt002) | Incompatible quantity assignment | An assigned value does not match the target's quantity. |
 | [QNT003](#qnt003) | Incompatible argument quantity | An argument does not match the parameter's quantity. |
 | [QNT004](#qnt004) | Incompatible return quantity | A returned value does not match the declared return quantity. |
@@ -96,7 +96,11 @@ error QNT001: Operator '?:' cannot combine 'length' (Metre) and 'time' (Second)
 The result of a mismatched expression is unknown, so the assignment adds no second diagnostic. A literal or unknown
 branch does not trigger the check. An arm that throws has no value and is skipped. A conditional or coalesce of
 arrays, collections, or tuples compares every position, so `flag ? lengths : times` reports for `Metre[]` and
-`Second[]`.
+`Second[]`. The elements of an implicit array such as `new[] { length, time }` are one more case. The operator text is
+`new[]`. A target with a known quantity reports QNT002, QNT003, or QNT004 at the element instead. A target that cannot
+report, such as a `float[]` parameter, leaves the QNT001 report. An implicit array of implicit arrays follows the same
+rule. A collection expression among its elements, as in `new[] { new[] { length }, [time] }`, follows it too. So does
+one nested deeper, as in `new[] { new[] { new[] { length } }, [[time]] }`.
 
 A dimensionless `Ratio` is a quantity, so `d + r` fails with `cannot combine 'length' (Metre) and 'dimensionless' (Ratio)`. Use
 `d * r`. A literal takes the other side's quantity, so `distance > 0f` passes.

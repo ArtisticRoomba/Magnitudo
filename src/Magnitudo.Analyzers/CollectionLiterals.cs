@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -42,7 +43,46 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
             var elements = new List<IOperation>();
             CollectArrayElements(creation.Initializer, elements);
-            CheckCollectionLiteral(context, creation, elements);
+
+            var slot = ReadLiteralSlot(creation);
+            if (slot.IsUsable)
+                CheckLiteralElements(context, slot, elements);
+
+            // The elements of an implicit array must also agree with each other. A slot that reports the mismatch
+            // already is enough, so QNT001 comes only when no element comparison against the slot can report it.
+            if (creation.Syntax is not ImplicitArrayCreationExpressionSyntax)
+                return;
+
+            MergeElements(
+                elements,
+                (creation.Type as IArrayTypeSymbol)?.ElementType,
+                (known, next, element, depth) =>
+                {
+                    if (!Compare(
+                            context, known, next, FlowPosition.Branch, element, creation.Syntax, "new[]", probe: true))
+                        return;
+
+                    if (slot.IsUsable &&
+                        (CoveredBySlot(context, slot, known, element, depth) ||
+                         CoveredBySlot(context, slot, next, element, depth)))
+                        return;
+
+                    Compare(context, known, next, FlowPosition.Branch, element, creation.Syntax, "new[]");
+                });
+        }
+
+        // A nested array literal or collection expression checks its own elements against the element of the slot,
+        // so the comparison with the merged shadow goes down to those elements. A mismatch found inside a nested
+        // collection expression sits `depth` levels below the elements of the array, and so does the slot to compare.
+        private bool CoveredBySlot(
+            OperationAnalysisContext context, LiteralSlot slot, Shadow value, IOperation element, int depth)
+        {
+            var target = slot.Shadow;
+            for (var i = 0; i < depth; i++)
+                target = ElementOf(target);
+
+            return WouldReportElement(
+                context, target, value, slot.Position, element, slot.AllowPlain, IsTargetTypedLiteral(element));
         }
 
         // The elements of a multi-dimensional initializer sit in nested initializers. All of them share one slot.
@@ -72,17 +112,54 @@ public sealed partial class DimensionalAnalysisAnalyzer
         private void CheckCollectionLiteral(
             OperationAnalysisContext context, IOperation literal, IEnumerable<IOperation> elements)
         {
-            var slot = ElementTarget(literal, out var position, out var parameterName, out var allowPlain);
-            if (slot.Kind is ShadowKind.Opaque or ShadowKind.TypeParameter ||
-                slot.Kind == ShadowKind.Leaf && !slot.Quantity.IsKnown && !(allowPlain && slot.IsPlain))
-                return;
+            var slot = ReadLiteralSlot(literal);
+            if (slot.IsUsable)
+                CheckLiteralElements(context, slot, elements);
+        }
 
+        /// <summary>
+        ///     Describes the slot that receives the elements of a literal.
+        /// </summary>
+        private readonly struct LiteralSlot
+        {
+            internal LiteralSlot(Shadow shadow, FlowPosition position, string? parameterName, bool allowPlain)
+            {
+                Shadow = shadow;
+                Position = position;
+                ParameterName = parameterName;
+                AllowPlain = allowPlain;
+            }
+
+            internal Shadow Shadow { get; }
+
+            internal FlowPosition Position { get; }
+
+            internal string? ParameterName { get; }
+
+            internal bool AllowPlain { get; }
+
+            /// <summary>
+            ///     Whether the slot has anything to compare with.
+            /// </summary>
+            internal bool IsUsable =>
+                !(Shadow.Kind == ShadowKind.TypeParameter || Shadow.IsEmpty && !(AllowPlain && Shadow.IsPlain));
+        }
+
+        private LiteralSlot ReadLiteralSlot(IOperation literal)
+        {
+            var slot = ElementTarget(literal, out var position, out var parameterName, out var allowPlain);
+            return new LiteralSlot(slot, position, parameterName, allowPlain);
+        }
+
+        private void CheckLiteralElements(
+            OperationAnalysisContext context, LiteralSlot slot, IEnumerable<IOperation> elements)
+        {
             foreach (var element in elements)
             {
                 if ((int)element.Kind == SpreadKind)
                 {
                     if (element.Children.FirstOrDefault() is { } source)
-                        CheckSpread(context, slot, source, position, parameterName, allowPlain);
+                        CheckSpread(context, slot, source);
 
                     continue;
                 }
@@ -90,23 +167,25 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 if (IsTargetTypedLiteral(element))
                     continue;
 
-                CompareElement(context, slot, ValueShadow(element), position, element, parameterName, allowPlain);
+                CompareElement(
+                    context, slot.Shadow, ValueShadow(element), slot.Position, element, slot.ParameterName,
+                    slot.AllowPlain);
             }
         }
 
-        private void CheckSpread(
-            OperationAnalysisContext context, Shadow slot, IOperation source, FlowPosition position,
-            string? parameterName, bool allowPlain)
+        private void CheckSpread(OperationAnalysisContext context, LiteralSlot slot, IOperation source)
         {
-            if (slot.Kind != ShadowKind.Leaf)
+            var parameterName = slot.ParameterName;
+            if (slot.Shadow.Kind != ShadowKind.Leaf)
             {
                 CompareElement(
-                    context, slot, ElementOf(ValueShadow(source)), position, source, parameterName, allowPlain, true);
+                    context, slot.Shadow, ElementOf(ValueShadow(source)), slot.Position, source, parameterName,
+                    slot.AllowPlain, true);
 
                 return;
             }
 
-            var expected = slot.Quantity;
+            var expected = slot.Shadow.Quantity;
             var spread = GetElementQuantity(source, null);
             if (!AreIncompatible(expected, spread))
                 return;
@@ -116,7 +195,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 ? new object?[] { ElementsText(spread), Text(expected), difference }
                 : new object?[] { ElementsText(spread), parameterName, Text(expected), difference };
 
-            var descriptor = position switch
+            var descriptor = slot.Position switch
             {
                 FlowPosition.Argument => Diagnostics.IncompatibleArgument,
                 FlowPosition.Return => Diagnostics.IncompatibleReturn,

@@ -705,26 +705,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 {
                     var elements = new List<IOperation>();
                     CollectArrayElements(initializer, elements);
-                    var fallback = FromSymbol(arrayTypeSymbol.ElementType);
-                    var element = fallback;
-                    foreach (var value in elements)
-                    {
-                        if (IsTargetTypedLiteral(value))
-                            continue;
-
-                        var candidate = ShadowOfCore(value, out var rootInferred);
-                        if (candidate.Kind == ShadowKind.Leaf && !rootInferred && Infer(value) is { IsKnown: true } inferred)
-                            candidate = candidate.WithQuantity(inferred);
-
-                        if (candidate.Kind == ShadowKind.Opaque ||
-                            candidate.Kind == ShadowKind.Leaf && !candidate.Quantity.IsKnown)
-                            continue;
-
-                        element = candidate.WithOrigin(null);
-                        break;
-                    }
-
-                    return Shadow.Array(arrayTypeSymbol, element);
+                    var element = MergeElements(elements, arrayTypeSymbol.ElementType, null);
+                    return Shadow.Array(arrayTypeSymbol, element ?? FromSymbol(arrayTypeSymbol.ElementType));
                 }
                 case InitializerExpressionSyntax when array.Initializer is not null:
                 {
@@ -734,6 +716,129 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 default:
                     return FromSymbol(array.Type);
             }
+        }
+
+        /// <summary>
+        ///     Merges the shadows of the elements of an implicit array into the shadow of one element.
+        /// </summary>
+        /// <param name="elements">The element expressions.</param>
+        /// <param name="type">The element type of the array, or <see langword="null" />.</param>
+        /// <param name="mismatch">
+        ///     Receives the merged shadow of the earlier elements, the shadow of the next element, that element, and
+        ///     the number of collection expressions between that element and the array, when both shadows carry
+        ///     information. The default is <see langword="null" />.
+        /// </param>
+        /// <param name="read">
+        ///     Reads the shadow of an element, or <see langword="null" /> for <see cref="ElementShadow" />. A caller
+        ///     that merges the results of tasks passes the awaited shadow.
+        /// </param>
+        /// <param name="nested">
+        ///     <see langword="true" /> when the elements are those of a collection expression that has a sibling. A
+        ///     collection expression among them then joins the merge even when no other element carries information.
+        /// </param>
+        /// <param name="depth">The number of collection expressions that hold the elements.</param>
+        /// <returns>
+        ///     The merged shadow, or <see langword="null" /> when no element carries information.
+        /// </returns>
+        /// <remarks>
+        ///     An element with no information and an element with no known quantity do not take part, because they
+        ///     adopt the quantity of the others. Two elements merge with <see cref="MergeBranches" />, so
+        ///     <c>new[] { length, 5f }</c> is a length and <c>new[] { length, time }</c> has no quantity.
+        ///     A nested collection expression takes its type from the other elements. It joins the merge after them,
+        ///     with the shadow of its own elements, so <c>new[] { new[] { length }, [time] }</c> mixes two quantities.
+        ///     It is skipped when no other element carries information.
+        ///     The elements of such a literal merge with <paramref name="nested" /> set. The literal already has a
+        ///     sibling, so a collection expression in it needs none, as in the inner <c>[time]</c> of
+        ///     <c>new[] { new[] { new[] { length } }, [[time]] }</c>.
+        /// </remarks>
+        private Shadow? MergeElements(
+            IEnumerable<IOperation> elements, ITypeSymbol? type, Action<Shadow, Shadow, IOperation, int>? mismatch,
+            Func<IOperation, Shadow>? read = null, bool nested = false, int depth = 0)
+        {
+            read ??= ElementShadow;
+            Shadow? merged = null;
+            List<IOperation>? literals = null;
+            foreach (var value in elements)
+            {
+                if (IsTargetTypedLiteral(value) && !IsImplicitArray(value))
+                {
+                    (literals ??= new List<IOperation>()).Add(value);
+                    continue;
+                }
+
+                Add(value, read(value));
+            }
+
+            // A collection expression takes its type from the siblings that have one, so it meets the merged shadow
+            // of those siblings. Without a sibling, the target of the array decides and the literal checks itself.
+            if (literals is not null && (merged is not null || nested))
+            {
+                foreach (var literal in literals)
+                {
+                    if (NaturalLiteralShadow(literal, mismatch, depth) is { } natural)
+                        Add(literal, natural);
+                }
+            }
+
+            return merged;
+
+            void Add(IOperation value, Shadow candidate)
+            {
+                if (candidate.IsEmpty)
+                    return;
+
+                candidate = StripOrigins(candidate);
+                if (merged is null)
+                {
+                    merged = candidate;
+                    return;
+                }
+
+                mismatch?.Invoke(merged, candidate, value, depth);
+                var combined = MergeBranches(merged, candidate, type);
+                if (combined.Kind != ShadowKind.Opaque)
+                    merged = combined;
+            }
+        }
+
+        // The shadow that a collection expression has from its own elements, or null when no element carries
+        // information. A spread contributes the element of its source. The type is an array or a collection with one
+        // type argument that is its element, such as `List<Metre>`.
+        private Shadow? NaturalLiteralShadow(
+            IOperation value, Action<Shadow, Shadow, IOperation, int>? mismatch, int depth)
+        {
+            var literal = SkipImplicit(value);
+            if (literal is null || (int)literal.Kind != CollectionExpressionKind || literal.Type is not { } type)
+                return null;
+
+            var shape = FromSymbol(type);
+            ITypeSymbol? elementType = null;
+            switch (shape.Kind)
+            {
+                case ShadowKind.Array when type is IArrayTypeSymbol array:
+                    elementType = array.ElementType;
+                    break;
+                case ShadowKind.Named when shape.Children.Length == 1 &&
+                                           SymbolEqualityComparer.Default.Equals(
+                                               ElementOf(shape).Type, shape.Children[0].Type):
+                    elementType = shape.Children[0].Type;
+                    break;
+            }
+
+            if (elementType is null)
+                return null;
+
+            var element = MergeElements(
+                literal.Children,
+                elementType,
+                mismatch,
+                child => (int)child.Kind == SpreadKind && child.Children.FirstOrDefault() is { } source
+                    ? ElementOf(ElementShadow(source))
+                    : ElementShadow(child),
+                true,
+                depth + 1);
+
+            return element is null ? null : shape.WithChildren(ImmutableArray.Create(element));
         }
 
         // A tuple of eight or more elements nests the rest as the eighth type argument of ValueTuple. The nested part

@@ -8867,6 +8867,38 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ImplicitArraySiblingOfAnyCollectionTypeIsCompared()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  internal static void Use(
+                                      Metre length, Second time, List<Metre> list, Second[] times, Metre[] lengths)
+                                  {
+                                      var a = new[] { list, [length] };
+                                      var b = new[] { list, [time] };
+                                      var c = new[] { new[] { length }, [.. lengths] };
+                                      var d = new[] { new[] { length }, [.. times] };
+                                      var e = new[] { new[] { length }, [length, .. times] };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 new[] { list, [time] }", "QNT001 new[] { new[] { length }, [.. times] }",
+                    "QNT001 new[] { new[] { length }, [length, .. times] }"
+                }));
+    }
+
+    [Test]
     public async Task QueryWithTwoFromClausesKeepsTheQuantityOfEachVariable()
     {
         const string source = """
@@ -13859,6 +13891,314 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task MixedElementsOfAnImplicitArrayAreReported()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void TakeRaw(float[] values) { }
+
+                                  internal static void Invalid(Metre length, Second time)
+                                  {
+                                      var a = new[] { length, time };
+                                      var b = new[] { (length, time), (time, time) };
+                                      var c = new[] { length, time, length };
+                                      TakeRaw(new[] { length, time });
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 new[] { length, time }", "QNT001 new[] { (length, time), (time, time) }",
+                    "QNT001 new[] { length, time, length }", "QNT001 new[] { length, time }"
+                }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Operator 'new[]' cannot combine 'length' (Metre) and 'time' (Second)"));
+    }
+
+    [Test]
+    public async Task ImplicitArrayOfAgreeingElementsTakesTheirQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre length, Second time, float raw)
+                                  {
+                                      var a = new[] { length, length };
+                                      var b = new[] { length, 5f };
+                                      var c = new[] { 5f, length };
+                                      var d = new[] { length, raw };
+                                      Metre x = a[0];
+                                      Metre y = b[0];
+                                      Metre z = c[0];
+                                      Metre[] e = new[] { length, 5f };
+                                  }
+
+                                  internal static void Invalid(Metre length, Second time)
+                                  {
+                                      var a = new[] { length, length };
+                                      Second t = a[0];
+                                      Metre[] e = new[] { length, time };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 a[0]", "QNT002 time" }));
+    }
+
+    [Test]
+    public async Task NestedImplicitArraysOfMixedQuantitiesAreReportedOnce()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Second time)
+                                  {
+                                      var a = new[] { new[] { length }, new[] { time } };
+                                      var c = new[] { new[] { length, time }, new[] { length } };
+                                      var d = new[] { new[] { length }, new[] { length, 1f } };
+                                      var e = new[] { new[] { length }, new[] { length } };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 new[] { new[] { length }, new[] { time } }",
+                    "QNT001 new[] { length, time }"
+                }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Operator 'new[]' cannot combine 'elements of length' (Metre) and 'elements of time' (Second)"));
+    }
+
+    [Test]
+    public async Task CollectionExpressionSiblingsOfAnImplicitArrayMeetTheMergedElement()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Second time, Second[] times)
+                                  {
+                                      var a = new[] { new[] { length }, [time] };
+                                      var b = new[] { new[] { length }, [length], [time] };
+                                      var c = new[] { new[] { length }, [..times] };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 new[] { new[] { length }, [time] }",
+                    "QNT001 new[] { new[] { length }, [length], [time] }",
+                    "QNT001 new[] { new[] { length }, [..times] }"
+                }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Operator 'new[]' cannot combine 'elements of length' (Metre) and 'elements of time' (Second)"));
+    }
+
+    [Test]
+    public async Task CollectionExpressionSiblingsOfAKnownImplicitArrayReportAtTheElement()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void UseLengths(Metre[][] rows) { }
+
+                                  internal static void Run(Metre length, Second time)
+                                  {
+                                      Metre[][] known = new[] { new[] { length }, [time] };
+                                      UseLengths(new[] { new[] { length }, [time] });
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 time", "QNT003 time" }));
+    }
+
+    [Test]
+    public async Task ConsistentCollectionExpressionSiblingsOfAnImplicitArrayHaveNoDiagnostics()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Second[] times)
+                                  {
+                                      var a = new[] { new[] { length }, [length] };
+                                      var b = new[] { new[] { length }, [1f] };
+                                      var c = new[] { new[] { length }, [] };
+                                      var d = new[] { new[] { length }, [..new Metre[0]] };
+                                      var e = new[] { new[] { 1f }, [length] };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task DoublyNestedCollectionExpressionSiblingMeetsTheMergedElement()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Second time, Second[] times)
+                                  {
+                                      var a = new[] { new[] { new[] { length } }, [[time]] };
+                                      var b = new[] { new[] { new[] { length } }, [[length]] };
+                                      var c = new[] { new[] { new[] { length } }, [[1f]] };
+                                      var d = new[] { new[] { new[] { length } }, [[..times]] };
+                                      var e = new[] { new[] { new[] { length } }, [[length, time]] };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 new[] { new[] { new[] { length } }, [[time]] }",
+                    "QNT001 new[] { new[] { new[] { length } }, [[..times]] }",
+                    "QNT001 new[] { new[] { new[] { length } }, [[length, time]] }"
+                }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Operator 'new[]' cannot combine 'elements of length' (Metre) and 'elements of time' (Second)"));
+    }
+
+    [Test]
+    public async Task DoublyNestedCollectionExpressionSiblingOfAKnownImplicitArrayReportsAtTheElement()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Second time)
+                                  {
+                                      Metre[][][] known = new[] { new[] { new[] { length } }, [[time]] };
+                                      Metre[][][] same = new[] { new[] { new[] { length } }, [[length]] };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 time" }));
+    }
+
+    [Test]
+    public async Task MixedLiteralInsideANestedCollectionExpressionReportsOnceUnderAKnownTarget()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Second time)
+                                  {
+                                      Metre[][][] a = new[] { new[] { new[] { length } }, [[length, time]] };
+                                      Metre[][][] b = new[] { new[] { new[] { length } }, [[length], [time]] };
+                                      Metre[][] c = new[] { new[] { length }, [length, time] };
+                                      List<Metre>[] d = new[] { new List<Metre> { length }, [length, time] };
+                                      var e = new[] { new[] { new[] { length } }, [[length, time]] };
+                                      var f = new[] { new[] { new[] { length } }, [[length], [time]] };
+                                      var g = new[] { new[] { length }, [length, time] };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 time",
+                    "QNT002 time",
+                    "QNT002 time",
+                    "QNT002 time",
+                    "QNT001 new[] { new[] { new[] { length } }, [[length, time]] }",
+                    "QNT001 new[] { new[] { new[] { length } }, [[length], [time]] }",
+                    "QNT001 new[] { new[] { length }, [length, time] }"
+                }));
+    }
+
+    [Test]
+    public async Task ImplicitArrayMismatchIsReportedWhenTheSlotCannotReportIt()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  private static void UseRows(float[][] rows) { }
+
+                                  private static void UseRaw(float[] values) { }
+
+                                  private static void UseLengths(Metre[][] rows) { }
+
+                                  internal static void Run(float[] raws, Metre length, Second time)
+                                  {
+                                      UseRows(new[] { new[] { length }, new[] { time } });
+                                      UseRaw(new[] { length, time });
+                                      Metre[][] known = new[] { new[] { length }, new[] { time } };
+                                      UseLengths(new[] { new[] { length }, new[] { time } });
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 new[] { new[] { length }, new[] { time } }",
+                    "QNT001 new[] { length, time }",
+                    "QNT002 time",
+                    "QNT003 time"
+                }));
+    }
+
+    [Test]
     public async Task SwitchExpressionReportsStructuredArmsThatDiffer()
     {
         const string source = """
@@ -14474,6 +14814,26 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT002 length", "QNT002 length", "QNT004 length" }));
+    }
+
+    [Test]
+    public async Task MergedImplicitArrayElementsKeepNoOriginOfTheirFirstElement()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Metre length)
+                                  {
+                                      (Second, int) a = new[] { (length, 1), default }[1];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 new[] { (length, 1), default }[1]" }));
     }
 
     [Test]

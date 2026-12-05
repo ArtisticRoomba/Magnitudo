@@ -430,6 +430,36 @@ public sealed partial class DimensionalAnalysisAnalyzer
         }
 
         /// <summary>
+        ///     Decides whether <see cref="CompareElement" /> would report a mismatch, without reporting it.
+        /// </summary>
+        /// <param name="context">The analysis context, which a probe never reports to.</param>
+        /// <param name="target">The shadow of the element slot.</param>
+        /// <param name="value">The shadow of the element value.</param>
+        /// <param name="position">The kind of flow that receives the literal.</param>
+        /// <param name="element">The element expression.</param>
+        /// <param name="allowPlain">Whether a plain numeric element follows the scalar rule.</param>
+        /// <param name="descend">
+        ///     <see langword="true" /> when the element is a nested array literal. The literal checks its own elements
+        ///     against the element of the slot, so the walk goes down one array level on both sides per level.
+        /// </param>
+        internal bool WouldReportElement(
+            OperationAnalysisContext context, Shadow target, Shadow value, FlowPosition position,
+            IOperation element, bool allowPlain, bool descend)
+        {
+            while (descend && target.Kind == ShadowKind.Array && value.Kind == ShadowKind.Array)
+            {
+                target = target.Children[0];
+                value = value.Children[0];
+            }
+
+            var site = new FlowSite(
+                context, position, element, element.Syntax, null, false, allowPlain, probe: true);
+
+            CompareCore(site, target, value, FlowPath.ValueOnly, null);
+            return site.Reported;
+        }
+
+        /// <summary>
         ///     Compares an <c>out</c> or <c>ref</c> argument with its parameter at every position.
         /// </summary>
         /// <param name="context">The analysis context that receives the reports.</param>
