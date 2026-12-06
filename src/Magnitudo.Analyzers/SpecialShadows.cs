@@ -42,6 +42,32 @@ public sealed partial class DimensionalAnalysisAnalyzer
             };
         }
 
+        /// <summary>
+        ///     Returns the record property that an out parameter of a generated <c>Deconstruct</c> method copies.
+        /// </summary>
+        /// <param name="member">Any symbol. Only the parameters of a generated record <c>Deconstruct</c> match.</param>
+        /// <remarks>
+        ///     The compiler gives the parameter the name of the property and no syntax, so the property carries the
+        ///     declared type and the attributes.
+        /// </remarks>
+        private static IPropertySymbol? RecordDeconstructProperty(ISymbol member)
+        {
+            if (member is not IParameterSymbol
+                {
+                    RefKind: RefKind.Out,
+                    ContainingSymbol: IMethodSymbol { Name: "Deconstruct", IsImplicitlyDeclared: true } method
+                } parameter)
+                return null;
+
+            foreach (var candidate in method.ContainingType.OriginalDefinition.GetMembers(parameter.Name))
+            {
+                if (candidate is IPropertySymbol { IsStatic: false } property)
+                    return property;
+            }
+
+            return null;
+        }
+
         // `System.Range` marks a slice. `System.Index` marks one element.
         private static bool IsRangeOperand(IOperation operation)
         {

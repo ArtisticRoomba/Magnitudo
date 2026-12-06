@@ -178,7 +178,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         internal Shadow MemberShadow(
             Shadow receiver, ISymbol member, ImmutableArray<Shadow> methodTypeArguments = default)
         {
-            var definition = member.OriginalDefinition;
+            var definition = RecordDeconstructProperty(member.OriginalDefinition) ?? member.OriginalDefinition;
             if (receiver.Members is { } members && SynthesizedDelegateKey(definition) is { } key)
                 return members.TryGetValue(key, out var found) ? found : Shadow.Opaque;
 
@@ -233,7 +233,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
             Shadow receiver, ISymbol member, ImmutableArray<Shadow> methodTypeArguments = default)
         {
             var shadow = MemberShadow(receiver, member, methodTypeArguments);
-            return OverlayDeclared(shadow, member);
+            var declaring = RecordDeconstructProperty(member.OriginalDefinition) ?? member;
+            return OverlayDeclared(shadow, declaring);
         }
 
         /// <summary>

@@ -3410,7 +3410,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task ForEachDeconstructOfDictionaryEntryIsSilent()
+    public async Task ForEachDeconstructOfDictionaryEntryTakesTheValueQuantities()
     {
         const string source = """
                               internal static class Physics
@@ -3420,6 +3420,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                       foreach (var (key, value) in pairs)
                                       {
                                           Second s = value.Item1;
+                                          Metre m = value.Item1;
                                       }
                                   }
                               }
@@ -3427,7 +3428,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.Empty);
+        Assert.That(diagnostics.Select(SpanTextAndLine), Is.EqualTo(new[] { "QNT002 value.Item1 6" }));
     }
 
     [Test]
@@ -12109,6 +12110,142 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task VarDeconstructionOfADeconstructMethodTakesTheOutParameterQuantities()
+    {
+        const string source = """
+                              internal sealed class Rec
+                              {
+                                  internal void Deconstruct(out Metre a, out Second b)
+                                  {
+                                      a = default;
+                                      b = default;
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Rec rec)
+                                  {
+                                      var (d, t) = rec;
+                                      Second wrong = d;
+                                      Metre ok = d;
+                                      Second fine = t;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 d" }));
+    }
+
+    [Test]
+    public async Task TypedDeconstructionOfADeconstructMethodIsChecked()
+    {
+        const string source = """
+                              internal sealed class Rec
+                              {
+                                  internal void Deconstruct(out Metre a, out Second b)
+                                  {
+                                      a = default;
+                                      b = default;
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Rec rec)
+                                  {
+                                      (Second s, Metre m) = rec;
+                                      (Metre ok, Second fine) = rec;
+                                      Metre x;
+                                      Second y;
+                                      (x, y) = rec;
+                                      Second z;
+                                      Metre w;
+                                      (z, w) = rec;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 Second s", "QNT002 Metre m", "QNT002 z", "QNT002 w" }));
+    }
+
+    [Test]
+    public async Task NestedDeconstructMethodInATupleIsChecked()
+    {
+        const string source = """
+                              internal sealed class Rec
+                              {
+                                  internal void Deconstruct(out Metre a, out Second b)
+                                  {
+                                      a = default;
+                                      b = default;
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run((Rec, Kelvin) pair)
+                                  {
+                                      var ((d, t), k) = pair;
+                                      Second wrong = d;
+                                      Metre ok = d;
+                                      Kelvin fine = k;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 d" }));
+    }
+
+    [Test]
+    public async Task ForEachDeconstructOfADeconstructMethodIsChecked()
+    {
+        const string source = """
+                              internal sealed class Rec
+                              {
+                                  internal void Deconstruct(out Metre a, out Second b)
+                                  {
+                                      a = default;
+                                      b = default;
+                                  }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Rec[] recs)
+                                  {
+                                      foreach (var (a, b) in recs)
+                                      {
+                                          Second wrong = a;
+                                          Metre ok = a;
+                                      }
+
+                                      foreach ((Second c, Metre d) in recs) { }
+                                      foreach ((Metre e, Second f) in recs) { }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 a", "QNT002 Second c", "QNT002 Metre d" }));
+    }
+
+    [Test]
     public async Task PropertyPatternOnAGenericInputProjectsTheMember()
     {
         const string source = """
@@ -12644,6 +12781,32 @@ public sealed class DimensionalAnalysisAnalyzerTests
                     "QNT002 await w",
                     "QNT002 await t.ConfigureAwait(false)"
                 }));
+    }
+
+    [Test]
+    public async Task PositionalRecordDeconstructionReadsTheProperties()
+    {
+        const string source = """
+                              internal sealed record Rec(Metre A, Second B);
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Rec rec)
+                                  {
+                                      var (a, b) = rec;
+                                      Second bad = a;
+                                      Metre ok = a;
+                                      if (rec is (Second x, _)) { }
+                                      if (rec is (Metre y, Second z)) { }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 a", "QNT002 Second" }));
     }
 
     [Test]

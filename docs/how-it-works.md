@@ -555,8 +555,11 @@ var (d, t) = Pair(x, y);        // d is a length, t is a time
 (Second s, Metre m) = Pair(x, y);   // QNT002 twice
 ```
 
-A `foreach` that deconstructs its element works the same way. The variables take the element tuple of the collection,
-as in `(Metre, Second)[] pairs`. An explicit alias that disagrees is QNT002:
+A type with a `Deconstruct` method works like a tuple. The variables take the quantities of the out parameters, and a
+nested deconstruction follows the nested `Deconstruct`. The generated `Deconstruct` of a positional record gives each
+variable the quantity of its property. A `foreach` that deconstructs its element works the same way.
+The variables take the element of the collection, as in `(Metre, Second)[] pairs`. An explicit alias that disagrees is
+QNT002:
 
 ```csharp
 foreach (var (d, t) in pairs) { }              // d is a length, t is a time

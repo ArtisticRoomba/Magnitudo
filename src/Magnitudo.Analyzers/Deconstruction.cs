@@ -151,12 +151,13 @@ public sealed partial class DimensionalAnalysisAnalyzer
             return declaration.Syntax is DeclarationExpressionSyntax { Type: var type } && IsVarType(type);
         }
 
-        // A tuple gives its elements. A type with a `Deconstruct` method gives none, so its variables are not checked.
+        // A tuple gives its elements. A type with a `Deconstruct` method gives the out parameters of the method that
+        // the compiler bound, as seen through the value.
         private Shadow[] DeconstructElements(Shadow value, DeconstructionInfo info, int count)
         {
             var result = new Shadow[count];
             for (var i = 0; i < count; i++)
-                result[i] = info.Method is null && value.IsTuple ? TupleElement(value, i) : Shadow.Opaque;
+                result[i] = DeconstructElement(value, info.Method, i);
 
             return result;
         }

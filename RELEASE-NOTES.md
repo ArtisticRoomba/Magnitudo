@@ -97,6 +97,9 @@ Do not edit released sections by hand pretty please.
   `float x = length;` reports QNT002. `Func<float> f = GetLength;` compiled before. A tuple return is compared per
   element.
 - A cast to an array, collection, or tuple type checks every position. `(Metre[])seconds` reports QNT008.
+- A deconstruction reads the `Deconstruct` method of a type. `var (d, t) = rec;` gives `d` and `t` the quantities of the
+  out parameters, and `(Second s, Metre m) = rec;` reports QNT002 for both. A deconstructing `foreach` over a dictionary
+  takes the quantities of the value.
 - A property pattern on a generic input projects the member, so `box is { Item: Second s }` on a `Box<Metre>` reports
   QNT002.
 - An untyped lambda parameter takes its quantity from the delegate that receives the lambda. This covers arguments,
@@ -116,6 +119,8 @@ Do not edit released sections by hand pretty please.
 - A `with` expression has the shape of its operand, so `r with { }` on a `Rec<Metre>` keeps its lengths.
 - `await` reads the result of any awaitable. `Second s = await t;` reports QNT002 for a `Task<Metre>` variable, a
   `ValueTask<Metre>`, or a custom awaitable.
+- The generated `Deconstruct` of a positional record gives each variable the quantity of its property.
+  `var (a, b) = rec;` and `rec is (Second x, _)` report QNT002 when the property is a `Metre`.
 - An event that declares `add` and `remove` accessors reads its written type. `E += v => { Second s = v; };` for
   `event Action<Metre> E` reports QNT002.
 - A generic call that writes no type arguments now infers them from its arguments. `Second s = lengths.First();` and
