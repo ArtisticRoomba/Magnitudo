@@ -320,8 +320,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     An explicit return type of the lambda wins. Otherwise the delegate comes from the slot that receives the
         ///     lambda, see <see cref="TargetShadow(IOperation)" />. A slot that the
         ///     analyzer cannot name gives the structure of the delegate type without tuples. The quantity that a source
-        ///     delegate declares for its return is added to the root. A lambda that is not converted to a delegate, such
-        ///     as an expression tree, gives <see cref="Shadow.Opaque" />.
+        ///     delegate declares for its return is added to the root. An expression tree uses its delegate type. A
+        ///     lambda with no delegate or tree conversion gives <see cref="Shadow.Opaque" />.
         /// </remarks>
         private Shadow LambdaReturnTarget(IOperation operation, IMethodSymbol function)
         {

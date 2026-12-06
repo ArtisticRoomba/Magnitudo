@@ -14763,6 +14763,34 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task QueryableSelectorsTakeTheQuantityOfTheirReturn()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal sealed class Row
+                              {
+                                  internal Metre X;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Row[] rows)
+                                  {
+                                      Second a = rows.AsQueryable().Sum(r => r.X);
+                                      Metre b = rows.AsQueryable().Sum(r => r.X);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 rows.AsQueryable().Sum(r => r.X)" }));
+    }
+
+    [Test]
     public async Task JoinKeysOfMatchingOrUnknownQuantitiesHaveNoDiagnostics()
     {
         const string source = """
@@ -16519,6 +16547,82 @@ public sealed class DimensionalAnalysisAnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
         Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task LambdaConvertedToAnExpressionTreeIsCheckedLikeItsDelegate()
+    {
+        const string source = """
+                              using System;
+                              using System.Linq.Expressions;
+
+                              internal static class Physics
+                              {
+                                  private static void Take(Expression<Func<Metre>> f) { }
+                                  private static void TakeBoth(Expression<Func<Metre, Metre>> f) { }
+
+                                  internal static void Run(Metre length, Second time)
+                                  {
+                                      Expression<Func<Metre>> bad = () => time;
+                                      Expression<Func<Metre, Second>> swapped = x => x;
+                                      Take(() => time);
+                                      TakeBoth(x => time);
+                                      Expression<Func<Metre>> ok = () => length;
+                                      Expression<Func<Metre, Metre>> okBoth = x => x;
+                                      Take(() => length);
+                                      TakeBoth(x => x + length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT004 time", "QNT004 x", "QNT004 time", "QNT004 time" }));
+    }
+
+    [Test]
+    public async Task QueryableCallsInferTheQuantityThroughExpressionTrees()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal sealed class Row
+                              {
+                                  internal Metre X { get; init; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Row[] rows)
+                                  {
+                                      var q = rows.AsQueryable();
+                                      Second a = q.Max(r => r.X);
+                                      Second b = q.Min(r => r.X);
+                                      Second c = q.Sum(r => r.X);
+                                      Second d = q.Average(r => r.X);
+                                      Second e = q.Select(r => r.X).First();
+                                      Second f = (from r in q select r.X).First();
+                                      Metre ok1 = q.Max(r => r.X);
+                                      Metre ok2 = q.Sum(r => r.X);
+                                      Metre ok3 = q.Select(r => r.X).First();
+                                      Metre ok4 = (from r in q select r.X).First();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 q.Max(r => r.X)", "QNT002 q.Min(r => r.X)", "QNT002 q.Sum(r => r.X)",
+                    "QNT002 q.Average(r => r.X)", "QNT002 q.Select(r => r.X).First()",
+                    "QNT002 (from r in q select r.X).First()"
+                }));
     }
 
     [Test]

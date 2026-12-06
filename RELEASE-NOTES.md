@@ -37,6 +37,8 @@ Do not edit released sections by hand pretty please.
   `from x in lengths join y in times on x equals y select x` compiled before and now report QNT001.
 - `Interlocked.Add(ref count, bytes)` is checked like `count += bytes`. A mismatched quantity reports QNT002, and two
   absolute quantities report QNT001. A plain value passes.
+- A selector that is an expression tree is now read. `Second s = rows.AsQueryable().Sum(r => r.X);` compiled before and
+  now reports QNT002 when `X` is a `Metre`.
 - An implicit array now reports QNT001 for mixed elements when its slot cannot report them. Passing
   `new[] { new[] { length }, new[] { time } }` to a `float[][]` parameter compiled before and now reports.
 - A collection expression in an implicit array and a typed range variable in a query are now checked.
@@ -355,6 +357,9 @@ Do not edit released sections by hand pretty please.
   before, as in `(Second, int) a = new[] { (length, 1), default }[1];`.
 - A constant or relational pattern checks its constant. `length is Limit`, `length is > Limit`, and `case Limit:` for a
   `const Second Limit` compiled before and now report QNT001.
+- A lambda that converts to `Expression<TDelegate>` is checked like the delegate.
+  `Expression<Func<Metre>> e = () => time;` compiled before and now reports QNT004. `Second c = q.Max(r => r.X);` and
+  `q.Select(r => r.X).First()` on an `IQueryable` now report QNT002.
 - The default value of an optional parameter is checked. `void M(Metre x = T0)` for a `const Second T0` compiled before
   and now reports QNT002. The same holds for a lambda and a local function.
 - A collection expression checks an element against the `Add` overload that the compiler binds for it. `Labels l =

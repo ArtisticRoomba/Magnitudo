@@ -509,6 +509,10 @@ A lambda passed as an argument follows the parameter of the method in source. Wi
 `Run(() => time)` is QNT004 on `time`. An alias written in the method signature still counts, as in
 `void Declared<T>(Func<T, Metre> f)`.
 
+A lambda that converts to `Expression<TDelegate>` reads the signature of `TDelegate`.
+`Expression<Func<Metre>> e = () => time;` is QNT004 like the `Func<Metre>` form. This also holds for the `Queryable`
+methods. `Second s = q.Max(r => r.X);` is [QNT002](diagnostics.md#qnt002) when `X` is a length.
+
 A default value of a parameter is an initializer. `void Move(Metre step = Start)` is QNT002 when `Start` is a
 `const Second`. A literal default passes. The rule holds for a method, a lambda, and a local function.
 

@@ -16,6 +16,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
         private readonly ConcurrentDictionary<IParameterSymbol, Shadow> _lambdaParameters =
             new(SymbolEqualityComparer.Default);
 
+        private static readonly string[] ExpressionsNamespace = { "System", "Linq", "Expressions" };
+
         /// <summary>
         ///     Returns the shadow of a parameter reference: the written type, or the type that the target delegate
         ///     gives an untyped lambda parameter.
@@ -139,30 +141,65 @@ public sealed partial class DimensionalAnalysisAnalyzer
             if (useInferred && InferredDelegateTarget(creation, readsParameters) is { Kind: not ShadowKind.Opaque } inferred)
                 return inferred;
 
-            return TargetShadow(creation);
+            return UnwrapExpressionTree(TargetShadow(creation));
+        }
+
+        /// <summary>
+        ///     Returns the delegate type of an expression tree type, or <see langword="null" /> for any other type.
+        /// </summary>
+        /// <remarks>
+        ///     A lambda converts to <c>Expression&lt;TDelegate&gt;</c> with the same parameters and return as
+        ///     <c>TDelegate</c>, so the analyzer reads the tree as its delegate.
+        /// </remarks>
+        private static INamedTypeSymbol? ExpressionTreeDelegate(ITypeSymbol? type)
+        {
+            return type is INamedTypeSymbol { Name: "Expression", Arity: 1 } tree &&
+                   tree.TypeArguments[0] is INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType &&
+                   LaneVectors.IsInNamespace(tree.ContainingNamespace, ExpressionsNamespace)
+                ? delegateType
+                : null;
+        }
+
+        // The shadow of the delegate that an `Expression<TDelegate>` slot holds. Any other shadow is unchanged.
+        private static Shadow UnwrapExpressionTree(Shadow shadow)
+        {
+            return shadow is { Kind: ShadowKind.Named, Children.Length: 1 } && ExpressionTreeDelegate(shadow.Type) is not null
+                ? shadow.Children[0]
+                : shadow;
         }
 
         /// <summary>
         ///     Returns the delegate type that a lambda or method group converts to.
         /// </summary>
-        /// <param name="conversion">The delegate creation of a lambda or method group.</param>
+        /// <param name="conversion">
+        ///     The delegate creation of a lambda or method group, or the conversion of a lambda to an expression tree.
+        /// </param>
         /// <returns>
-        ///     The delegate type, or <see langword="null" /> when the operation is not a delegate creation.
+        ///     The delegate type, or <see langword="null" /> when the operation is neither conversion.
         /// </returns>
         private static INamedTypeSymbol? ConvertedDelegate(IOperation conversion)
         {
-            return conversion is IDelegateCreationOperation
+            return conversion switch
             {
-                Type: INamedTypeSymbol { DelegateInvokeMethod: not null } delegateType
-            }
-                ? delegateType
-                : null;
+                IDelegateCreationOperation { Type: INamedTypeSymbol { DelegateInvokeMethod: not null } delegateType } =>
+                    delegateType,
+                IConversionOperation { Operand: IAnonymousFunctionOperation } tree =>
+                    ExpressionTreeDelegate(tree.Type) is { DelegateInvokeMethod: not null } treeDelegate
+                        ? treeDelegate
+                        : null,
+                _ => null
+            };
         }
 
-        // The lambda or method group that a delegate creation converts.
+        // The lambda or method group that a delegate creation or an expression tree conversion converts.
         private static IOperation? ConvertedFunction(IOperation conversion)
         {
-            return (conversion as IDelegateCreationOperation)?.Target;
+            return conversion switch
+            {
+                IDelegateCreationOperation creation => creation.Target,
+                IConversionOperation tree => tree.Operand,
+                _ => null
+            };
         }
 
         /// <summary>

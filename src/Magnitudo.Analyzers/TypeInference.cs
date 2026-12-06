@@ -282,7 +282,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
             // the type arguments of the delegate.
             var natural = NaturalDelegateShadow(creation);
             if (natural.Kind != ShadowKind.Opaque)
-                Unify(bindings, MemberShadow(receiver, parameter), natural, 0);
+                Unify(bindings, UnwrapExpressionTree(MemberShadow(receiver, parameter)), natural, 0);
         }
 
         private Shadow CallReceiver(IInvocationOperation invocation)
@@ -290,10 +290,16 @@ public sealed partial class DimensionalAnalysisAnalyzer
             return MethodReceiver(invocation.Instance, invocation.Syntax, invocation.TargetMethod);
         }
 
-        // The delegate creation of a lambda or method group.
+        // The delegate creation of a lambda or method group, or the conversion of a lambda to an expression tree.
         private static IOperation? FindDelegateConversion(IOperation? operation)
         {
-            return SkipImplicit(operation) as IDelegateCreationOperation;
+            return SkipImplicit(operation) switch
+            {
+                IDelegateCreationOperation creation => creation,
+                IAnonymousFunctionOperation { Parent: IConversionOperation tree }
+                    when ExpressionTreeDelegate(tree.Type) is not null => tree,
+                _ => null
+            };
         }
 
         // Walks the template and the value together. A type parameter of the owner takes the value at its position.
@@ -416,7 +422,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Finds the shadow of the delegate that a lambda or method group gets from a generic call, with the type
         ///     arguments that the other arguments infer.
         /// </summary>
-        /// <param name="creation">The delegate conversion of the lambda or method group.</param>
+        /// <param name="creation">The delegate conversion of the lambda or method group, or the tree conversion.</param>
         /// <param name="readsParameters">
         ///     <see langword="true" /> to include the type arguments that the delegates before this one bind. A
         ///     parameter of the lambda reads them. The return check does not.
@@ -454,7 +460,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
             var inferred = InferBindings(invocation, before)?.ToArray() ?? default;
             return inferred.IsDefault
                 ? Shadow.Opaque
-                : SubstituteInferred(ParameterTarget(argument), invocation.TargetMethod, inferred);
+                : UnwrapExpressionTree(SubstituteInferred(ParameterTarget(argument), invocation.TargetMethod, inferred));
         }
 
         // Reads a property that Roslyn 4.0.1 lacks. Any failure means that the symbol lacks the property.
