@@ -9,13 +9,18 @@ public sealed partial class DimensionalAnalysisAnalyzer
 {
     internal sealed partial class QuantityAnalysis
     {
+        // `OperationKind.ListPattern` and `SlicePattern` appeared in Roslyn 4.4. The numeric values let the analyzer
+        // read C# 11 patterns without referencing them.
+        private const int ListPatternKind = 121;
+        private const int SlicePatternKind = 122;
+
         /// <summary>
         ///     Reports QNT002 when <c>x is Metre m</c> names an alias that differs from the known quantity of
         ///     <c>x</c>.
         /// </summary>
         /// <remarks>
-        ///     An unknown input is not a claim here. A pattern nested in a property or positional pattern takes the
-        ///     shadow of the matched member, <c>Deconstruct</c> parameter, or tuple element.
+        ///     An unknown input is not a claim here. A pattern nested in a property, positional, or list pattern takes
+        ///     the shadow of the matched member, <c>Deconstruct</c> parameter, tuple element, or collection element.
         /// </remarks>
         internal void AnalyzeDeclarationPattern(OperationAnalysisContext context)
         {
@@ -25,6 +30,41 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
             if (GetTypeSyntaxQuantity(syntax.Type) is { IsKnown: true } target)
                 ReportPatternType(context, syntax.Type, target, PatternInputShadow(pattern));
+        }
+
+        /// <summary>
+        ///     Reports QNT002 when a type check such as <c>x is Metre</c> or <c>case Metre:</c> names an alias that
+        ///     differs from the known quantity of the input.
+        /// </summary>
+        /// <remarks>
+        ///     The check applies only when the written type is a catalog alias. The report has the message of a
+        ///     declaration pattern.
+        /// </remarks>
+        internal void AnalyzeTypePattern(OperationAnalysisContext context)
+        {
+            switch (context.Operation)
+            {
+                case IIsTypeOperation { Syntax: BinaryExpressionSyntax { Right: TypeSyntax type } } isType:
+                    if (GetTypeSyntaxQuantity(type) is { IsKnown: true } isTarget)
+                        ReportPatternType(context, type, isTarget, ValueShadow(isType.ValueOperand));
+
+                    break;
+                case ITypePatternOperation pattern:
+                {
+                    var type = pattern.Syntax switch
+                    {
+                        TypePatternSyntax typePattern => typePattern.Type,
+                        ConstantPatternSyntax { Expression: TypeSyntax constant } => constant,
+                        TypeSyntax label => label,
+                        _ => null
+                    };
+
+                    if (type is not null && GetTypeSyntaxQuantity(type) is { IsKnown: true } target)
+                        ReportPatternType(context, type, target, PatternInputShadow(pattern));
+
+                    break;
+                }
+            }
         }
 
         // The caller reads the target first, so an input is built only for a pattern that names a quantity.
@@ -51,8 +91,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// <returns>
         ///     The shadow of the value of an <c>is</c> expression, a <c>switch</c> statement, or a switch expression.
         ///     In a property pattern it is the matched member. In a positional pattern it is the tuple element or the
-        ///     <c>Deconstruct</c> parameter. The result is
-        ///     <see cref="Shadow.Opaque" /> when the analyzer cannot name the input.
+        ///     <c>Deconstruct</c> parameter. In a list pattern it is the element. A slice matches the whole input. The
+        ///     result is <see cref="Shadow.Opaque" /> when the analyzer cannot name the input.
         /// </returns>
         /// <remarks>
         ///     An <c>and</c> pattern, an <c>or</c> pattern, and <c>not</c> pass the input to the pattern inside.
@@ -75,6 +115,13 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return PropertySubpatternShadow(owner, subpattern);
                 case IRecursivePatternOperation recursive when child is IPatternOperation childPattern:
                     return PositionalSubpatternShadow(recursive, childPattern);
+                case { } list when (int)list.Kind == ListPatternKind:
+                {
+                    var input = PatternInputShadow(list);
+                    return (int)child.Kind == SlicePatternKind ? input : ListElementShadow(input);
+                }
+                case { } slice when (int)slice.Kind == SlicePatternKind:
+                    return PatternInputShadow(slice);
                 default:
                     return Shadow.Opaque;
             }
@@ -126,6 +173,27 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 return Shadow.Opaque;
 
             return DeconstructElement(RecursiveReceiver(recursive), recursive.DeconstructSymbol as IMethodSymbol, index);
+        }
+
+        // The element of the input of a list pattern. A type that is not enumerable, such as a custom list, gives the
+        // element through its `int` indexer.
+        private Shadow ListElementShadow(Shadow input)
+        {
+            var element = ElementOf(input);
+            if (element.Kind != ShadowKind.Opaque)
+                return element;
+
+            for (var type = input.Type; type is not null; type = type.BaseType)
+            {
+                foreach (var member in type.GetMembers())
+                {
+                    if (member is IPropertySymbol { IsIndexer: true, Parameters.Length: 1 } indexer &&
+                        indexer.Parameters[0].Type.SpecialType == SpecialType.System_Int32)
+                        return DeclaredMemberShadow(input, indexer);
+                }
+            }
+
+            return Shadow.Opaque;
         }
 
         private static IOperation? SkipTransparentPatterns(IOperation pattern, out IOperation child)

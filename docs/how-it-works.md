@@ -582,7 +582,12 @@ or the tuple element, so `p is (Metre a, Second b)` checks `a` and `b` against `
 input.
 
 A property pattern on a generic input reads the member through the type arguments. With a `Box<Metre>`, the pattern
-`box is { Item: Second s }` is QNT002.
+`box is { Item: Second s }` is QNT002. In a list pattern, an element takes the element quantity of the input, so
+`xs is [Second first, ..]` on a `Metre[]` is QNT002. A slice matches the whole collection, so `xs is [_, .. var rest]`
+makes `rest` a `Metre[]`.
+
+A type pattern checks its alias the same way. `x is Second` and `case Second:` are QNT002 when `x` is a length. A type
+that is not a catalog alias, such as `object`, is silent.
 
 ## SIMD vectors carry the quantity of their lanes
 

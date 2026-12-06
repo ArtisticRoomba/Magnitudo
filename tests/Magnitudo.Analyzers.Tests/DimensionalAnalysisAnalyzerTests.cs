@@ -12278,6 +12278,84 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ListPatternElementsTakeTheElementQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre[] xs)
+                                  {
+                                      if (xs is [Second first, ..]) { }
+                                      if (xs is [Metre ok, ..]) { }
+                                      if (xs is [var head, ..])
+                                      {
+                                          Second wrong = head;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 Second", "QNT002 head" }));
+    }
+
+    [Test]
+    public async Task SlicePatternBindsTheCollection()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre[] xs)
+                                  {
+                                      if (xs is [_, .. var rest])
+                                      {
+                                          Second[] wrong = rest;
+                                          Metre[] ok = rest;
+                                      }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 rest" }));
+    }
+
+    [Test]
+    public async Task TypePatternsAreCheckedLikeDeclarationPatterns()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre x, object o)
+                                  {
+                                      if (x is Second) { }
+                                      if (x is Metre) { }
+                                      if (o is Second) { }
+                                      switch (x)
+                                      {
+                                          case Second:
+                                              break;
+                                      }
+
+                                      _ = x switch { Second => 1 };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 Second", "QNT002 Second", "QNT002 Second" }));
+    }
+
+    [Test]
     public async Task EventHandlerLambdaTakesTheDelegateParameterQuantity()
     {
         const string source = """

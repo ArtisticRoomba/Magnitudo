@@ -101,7 +101,8 @@ Do not edit released sections by hand pretty please.
   out parameters, and `(Second s, Metre m) = rec;` reports QNT002 for both. A deconstructing `foreach` over a dictionary
   takes the quantities of the value.
 - A property pattern on a generic input projects the member, so `box is { Item: Second s }` on a `Box<Metre>` reports
-  QNT002.
+  QNT002. A list pattern takes the element of the collection. A slice such as `.. var rest` is the collection.
+- A type pattern such as `x is Second` or `case Second:` reports QNT002 when `x` is a length.
 - An untyped lambda parameter takes its quantity from the delegate that receives the lambda. This covers arguments,
   returns, event handlers, conditional branches, and nested lambdas. The return of a lambda in those slots is checked
   too. `var f = (Metre m) => m * 2f;` and `var g = GetLength;` keep their signature, so `f(time)` reports QNT003.
