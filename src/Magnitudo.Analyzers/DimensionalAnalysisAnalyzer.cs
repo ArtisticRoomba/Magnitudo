@@ -94,6 +94,11 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeDeconstruction, OperationKind.DeconstructionAssignment);
             startContext.RegisterOperationAction(analysis.AnalyzeDeclarationPattern, OperationKind.DeclarationPattern);
             startContext.RegisterOperationAction(analysis.AnalyzeTypePattern, OperationKind.TypePattern, OperationKind.IsType);
+            startContext.RegisterOperationAction(
+                analysis.AnalyzeConstantPattern,
+                OperationKind.ConstantPattern,
+                OperationKind.RelationalPattern,
+                OperationKind.CaseClause);
             startContext.RegisterOperationAction(analysis.AnalyzeYieldReturn, OperationKind.YieldReturn);
             startContext.RegisterOperationAction(analysis.AnalyzeArrayCreation, OperationKind.ArrayCreation);
             startContext.RegisterOperationAction(analysis.AnalyzeStackAlloc, OperationKind.None);

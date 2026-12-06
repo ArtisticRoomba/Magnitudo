@@ -330,6 +330,8 @@ Do not edit released sections by hand pretty please.
   `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
 - A mismatch in a merged implicit array element reports on the whole expression. It pointed into the first element
   before, as in `(Second, int) a = new[] { (length, 1), default }[1];`.
+- A constant or relational pattern checks its constant. `length is Limit`, `length is > Limit`, and `case Limit:` for a
+  `const Second Limit` compiled before and now report QNT001.
 - The default value of an optional parameter is checked. `void M(Metre x = T0)` for a `const Second T0` compiled before
   and now reports QNT002. The same holds for a lambda and a local function.
 - A collection expression checks an element against the `Add` overload that the compiler binds for it. `Labels l =

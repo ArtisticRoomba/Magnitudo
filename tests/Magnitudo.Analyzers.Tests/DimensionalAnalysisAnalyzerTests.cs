@@ -15747,6 +15747,95 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task ConstantAndRelationalPatternsCompareTheirConstant()
+    {
+        const string source = """
+                              internal sealed class Box
+                              {
+                                  internal Metre X { get; init; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  private const Second Limit = 5f;
+                                  private const Second Max = 9f;
+
+                                  internal static int Run(Metre length, Second time, Box box)
+                                  {
+                                      if (length is Limit) { }
+                                      if (length is > Limit) { }
+                                      if (length is not Limit) { }
+                                      if (length is > 1f and < Limit) { }
+                                      if ((length, time) is (Limit, Max)) { }
+                                      if (box is { X: > Limit }) { }
+                                      switch (length)
+                                      {
+                                          case Limit:
+                                              break;
+                                          case > Max:
+                                              break;
+                                      }
+
+                                      return length switch { < Limit => 1, _ => 0 };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 Limit", "QNT001 > Limit", "QNT001 Limit", "QNT001 < Limit", "QNT001 Limit",
+                    "QNT001 > Limit", "QNT001 Limit", "QNT001 > Max", "QNT001 < Limit"
+                }));
+    }
+
+    [Test]
+    public async Task ConstantPatternsOfTheSameQuantityOrNoQuantityAreSilent()
+    {
+        const string source = """
+                              internal sealed class Box
+                              {
+                                  internal Metre X { get; init; }
+                              }
+
+                              internal static class Physics
+                              {
+                                  private const Metre Near = 1f;
+                                  private const float Plain = 5f;
+
+                                  internal static int Run(Metre length, Second time, Box box)
+                                  {
+                                      if (length is Near) { }
+                                      if (length is > Near) { }
+                                      if (length is > 5f) { }
+                                      if (length is Plain) { }
+                                      if (length is > Plain) { }
+                                      if (time is > Plain) { }
+                                      if ((length, time) is (Near, 3f)) { }
+                                      if (box is { X: > Near }) { }
+                                      switch (length)
+                                      {
+                                          case Near:
+                                              break;
+                                          case 2f:
+                                              break;
+                                      }
+
+                                      return length switch { < Near => 1, _ => 0 };
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
     public async Task OptionalParameterDefaultIsCheckedAgainstTheParameter()
     {
         const string source = """

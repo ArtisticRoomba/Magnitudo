@@ -67,6 +67,48 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
         }
 
+        /// <summary>
+        ///     Reports QNT001 when a constant or relational pattern names a constant of a different quantity than the
+        ///     input, as in <c>length is Limit</c> or <c>length is &gt; Limit</c>.
+        /// </summary>
+        /// <remarks>
+        ///     A pattern compares like <c>==</c> or the relational operator it writes. A literal and a plain
+        ///     <c>const</c> have no quantity, so they never conflict. A constant <c>case</c> label of a switch
+        ///     statement is the same check.
+        /// </remarks>
+        internal void AnalyzeConstantPattern(OperationAnalysisContext context)
+        {
+            switch (context.Operation)
+            {
+                case IConstantPatternOperation constant:
+                    CompareConstantWithInput(context, constant, constant.Value, "==");
+                    break;
+                case IRelationalPatternOperation relational:
+                    var text = relational.Syntax is RelationalPatternSyntax syntax
+                        ? syntax.OperatorToken.Text
+                        : relational.OperatorKind.ToString();
+
+                    CompareConstantWithInput(context, relational, relational.Value, text);
+                    break;
+                case ISingleValueCaseClauseOperation { Parent: ISwitchCaseOperation { Parent: ISwitchOperation owner } } label:
+                    CompareConstantWithInput(context, label, label.Value, "==", owner.Value);
+                    break;
+            }
+        }
+
+        // The input is built only for a constant that names a quantity. A case label has no pattern, so the caller
+        // passes the switch value.
+        private void CompareConstantWithInput(
+            OperationAnalysisContext context, IOperation site, IOperation constant, string operatorText,
+            IOperation? switchValue = null)
+        {
+            if (Infer(constant) is not { IsKnown: true } value)
+                return;
+
+            var input = switchValue is null ? PatternInputShadow(site) : ValueShadow(switchValue);
+            ReportBranchMismatch(context, site.Syntax, operatorText, LeafQuantity(input, null), value);
+        }
+
         // The caller reads the target first, so an input is built only for a pattern that names a quantity.
         private void ReportPatternType(
             OperationAnalysisContext context, TypeSyntax typeSyntax, QuantityValue target, Shadow input)

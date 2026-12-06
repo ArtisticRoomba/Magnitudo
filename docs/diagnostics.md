@@ -18,7 +18,7 @@ help, so they get none. Equal dimensions with different kinds get no sentence. S
 | ID | Title | Reported when |
 | --- | --- | --- |
 | [QNT000](#qnt000) | Invalid units catalog | A `.magnitudo` line cannot be parsed or is invalid. |
-| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, a comparison, `?:`, `??`, `switch`, or an implicit array combines different dimensions. |
+| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, a comparison, a constant or relational pattern, `?:`, `??`, `switch`, or an implicit array combines different dimensions. |
 | [QNT002](#qnt002) | Incompatible quantity assignment | An assigned value does not match the target's quantity. |
 | [QNT003](#qnt003) | Incompatible argument quantity | An argument does not match the parameter's quantity. |
 | [QNT004](#qnt004) | Incompatible return quantity | A returned value does not match the declared return quantity. |

@@ -586,6 +586,11 @@ A property pattern on a generic input reads the member through the type argument
 `xs is [Second first, ..]` on a `Metre[]` is QNT002. A slice matches the whole collection, so `xs is [_, .. var rest]`
 makes `rest` a `Metre[]`.
 
+A constant or relational pattern compares like `==` or the operator it writes. With `const Second Limit = 5f;`, the
+patterns `length is Limit`, `length is > Limit`, and `case Limit:` are [QNT001](diagnostics.md#qnt001). So are the same
+patterns in a switch expression, in a property pattern, and for each element of a positional pattern. A literal and
+a plain `const float` have no quantity, so they pass.
+
 A type pattern checks its alias the same way. `x is Second` and `case Second:` are QNT002 when `x` is a length. A type
 that is not a catalog alias, such as `object`, is silent.
 
