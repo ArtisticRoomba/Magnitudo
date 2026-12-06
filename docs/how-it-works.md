@@ -203,6 +203,7 @@ $$
 | `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other transcendental functions on `Math`, `MathF`, `float`, or `double` | Dimensionless. A literal argument gives a literal. | [QNT006](diagnostics.md#qnt006) if an argument is known and not dimensionless |
 | `Sum`, `Min`, `Max`, `Average` of `System.Linq` on a sequence, with or without a selector | The element quantity, or the return of the selector. `Sum` is never absolute. The others stay absolute when the element is. | None |
 | `Exchange`, `CompareExchange`, `Add`, `Read` of `Interlocked` or `Volatile` on a numeric `ref` | The quantity of the location | QNT003 if a stored value differs from the location, like an assignment. QNT001 if a `CompareExchange` comparand differs. `Add` follows `+=`. `Write` stores like `Exchange`. |
+| `x.Equals(y)`, `x.CompareTo(y)` on a number, `object.Equals(x, y)` | Not a quantity | QNT001 if both sides are known and differ |
 | A call with a declared return quantity | That quantity | None |
 | Anything else | Unknown | None |
 
@@ -276,6 +277,10 @@ reference type, so they never hold a quantity.
 `count += value` in a thread-safe form and follows the rule of `+=`. A plain value passes, as in `count += raw;`. A
 mismatched quantity is QNT002, and two absolute quantities are QNT001. The result is the new value with the quantity of
 the location. `And` and `Or` follow the bitwise rule, so their results are unknown.
+
+`length.Equals(time)` and `length.CompareTo(time)` are comparisons in a method form, and `==` already rejects the same
+pair. The analyzer reports them as [QNT001](diagnostics.md#qnt001) with the method name as the operator text. A boxed
+operand counts as its number, so `object.Equals(length, time)` reports too. A literal or unknown side stays silent.
 
 ## What each position accepts
 

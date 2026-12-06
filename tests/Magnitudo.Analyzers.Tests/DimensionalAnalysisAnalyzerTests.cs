@@ -14671,6 +14671,69 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task EqualsAndCompareToBetweenQuantitiesAreReported()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Metre length, Second time, Metre[] lengths, Second[] times)
+                                  {
+                                      bool a = length.Equals(time);
+                                      int b = length.CompareTo(time);
+                                      bool c = object.Equals(length, time);
+                                      bool d = lengths[0].Equals(times[0]);
+                                      bool e = float.Equals(length, time);
+                                      bool f = length.Equals((object)time);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+                Is.EqualTo(
+                    new[]
+                    {
+                        "QNT001 length.Equals(time)", "QNT001 length.CompareTo(time)",
+                        "QNT001 object.Equals(length, time)", "QNT001 lengths[0].Equals(times[0])",
+                        "QNT001 float.Equals(length, time)", "QNT001 length.Equals((object)time)"
+                    }));
+
+            Assert.That(
+                diagnostics[0].GetMessage(),
+                Is.EqualTo("Operator 'Equals' cannot combine 'length' (Metre) and 'time' (Second)"));
+        });
+    }
+
+    [Test]
+    public async Task EqualsAndCompareToWithAMatchingLiteralOrUnknownSideHaveNoDiagnostics()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre length, Metre other, float raw, string text, object box)
+                                  {
+                                      bool a = length.Equals(other);
+                                      int b = length.CompareTo(other);
+                                      bool c = length.Equals(0f);
+                                      bool d = length.Equals(raw);
+                                      bool e = raw.Equals(length);
+                                      bool f = object.Equals(length, box);
+                                      bool g = text.Equals("x");
+                                      bool h = object.Equals(length, other);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
     public async Task NestedImplicitArraysOfMixedQuantitiesAreReportedOnce()
     {
         const string source = """

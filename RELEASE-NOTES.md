@@ -181,6 +181,8 @@ Do not edit released sections by hand pretty please.
   report QNT003 on `time`. A stored value follows the assignment rule, so a plain `float` passes like in
   `length = raw;`. The comparand of `CompareExchange` follows `==` and reports QNT001.
   `Second s = Volatile.Read(ref length);` reports QNT002.
+- `Equals` and `CompareTo` on numbers follow the rule of `==`. `length.Equals(time)`, `length.CompareTo(time)`, and
+  `object.Equals(length, time)` compiled before and now report QNT001.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
 - A span from `AsSpan` or a slice now keeps its element quantity in a vector load.

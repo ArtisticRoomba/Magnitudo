@@ -176,5 +176,67 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 CheckCompound(
                     context, location, value, BinaryOperatorKind.Add, invocation.Syntax, "Interlocked.Add");
         }
+
+        /// <summary>
+        ///     Reports QNT001 when <c>Equals</c> or <c>CompareTo</c> compares two numbers of different quantities.
+        /// </summary>
+        /// <remarks>
+        ///     The rule matches <c>==</c>. It covers an instance call on a number, as in <c>length.Equals(time)</c>, and
+        ///     <c>object.Equals(a, b)</c>. A boxed operand counts as its number. A literal or an unknown side stays
+        ///     silent. QNT007 applies to the unknown side as for <c>==</c>.
+        /// </remarks>
+        private void AnalyzeEqualityCall(OperationAnalysisContext context, IInvocationOperation invocation)
+        {
+            var method = invocation.TargetMethod;
+            IOperation? first;
+            IOperation? second;
+            if (method.Name == "Equals" && method.IsStatic && method.ContainingType.SpecialType == SpecialType.System_Object &&
+                method.Parameters.Length == 2)
+            {
+                first = GetArgument(invocation, 0);
+                second = GetArgument(invocation, 1);
+            }
+            else if (method.Name is "Equals" or "CompareTo" && !method.IsStatic && method.Parameters.Length == 1 &&
+                     invocation.Instance is { } instance && IsNumeric(instance.Type))
+            {
+                first = instance;
+                second = GetArgument(invocation, 0);
+            }
+            else
+            {
+                return;
+            }
+
+            first = Unbox(first);
+            second = Unbox(second);
+            if (first is null || second is null || !IsNumeric(first.Type) || !IsNumeric(second.Type))
+                return;
+
+            var left = Infer(first);
+            var right = Infer(second);
+            ReportUnchecked(
+                context,
+                method.Name,
+                new[] { new VectorOperand(first, "left", left), new VectorOperand(second, "right", right) });
+
+            Compare(
+                context,
+                Shadow.Leaf(first.Type, left),
+                Shadow.Leaf(second.Type, right),
+                FlowPosition.Branch,
+                invocation,
+                invocation.Syntax,
+                method.Name);
+        }
+
+        // `object.Equals(length, time)` boxes both operands. The box is a conversion to `object`, written or implicit.
+        private static IOperation? Unbox(IOperation? operation)
+        {
+            while (operation is IConversionOperation { Type.SpecialType: SpecialType.System_Object } boxing &&
+                   boxing.Operand.Type is { IsValueType: true })
+                operation = boxing.Operand;
+
+            return operation;
+        }
     }
 }

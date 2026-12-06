@@ -714,7 +714,9 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             if (IsMathMethod(operation.TargetMethod) && AnalyzeMath(context, operation))
                 return;
 
-            if (operation.TargetMethod.Name == "Add" && IsLocationMethod(operation.TargetMethod))
+            if (operation.TargetMethod.Name is "Equals" or "CompareTo")
+                AnalyzeEqualityCall(context, operation);
+            else if (operation.TargetMethod.Name == "Add" && IsLocationMethod(operation.TargetMethod))
                 AnalyzeInterlockedAdd(context, operation);
 
             // CopySign(x, y) uses only the sign of y, so y can have any quantity.
