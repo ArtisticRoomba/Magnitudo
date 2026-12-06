@@ -12,6 +12,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
     internal sealed partial class QuantityAnalysis
     {
         private static readonly string[] LinqNamespace = { "System", "Linq" };
+        private static readonly string[] ThreadingNamespace = { "System", "Threading" };
 
         private static bool IsLinqType(INamedTypeSymbol? type)
         {
@@ -89,6 +90,91 @@ public sealed partial class DimensionalAnalysisAnalyzer
             return natural is { Kind: ShadowKind.Named, Children.Length: > 0 }
                 ? natural.Children[natural.Children.Length - 1]
                 : Shadow.Opaque;
+        }
+
+        /// <summary>
+        ///     Decides whether a method reads or writes a numeric location through <c>ref</c> in
+        ///     <see cref="System.Threading.Interlocked" /> or <see cref="System.Threading.Volatile" />.
+        /// </summary>
+        /// <remarks>
+        ///     Only the non-generic overloads match, because the generic ones need a reference type. The first
+        ///     parameter is the location. Every other parameter of the same type is a value or a comparand. <c>Add</c>
+        ///     has integer overloads only, so it applies to quantities with integer storage. It returns the new value,
+        ///     which has the quantity of the location like the old value of <c>Exchange</c>. <c>Increment</c>,
+        ///     <c>Decrement</c>, <c>And</c>, and <c>Or</c> are left out, because they follow the <c>++</c>, <c>--</c>,
+        ///     and bitwise rules.
+        /// </remarks>
+        private static bool IsLocationMethod(IMethodSymbol method)
+        {
+            return method.Name is "Exchange" or "CompareExchange" or "Add" or "Read" or "Write" &&
+                   method.IsStatic && method.Parameters.Length > 0 && method.Parameters[0].RefKind != RefKind.None &&
+                   !method.IsGenericMethod &&
+                   method.ContainingType is { Name: "Interlocked" or "Volatile" } owner &&
+                   LaneVectors.IsInNamespace(owner.ContainingNamespace, ThreadingNamespace) &&
+                   IsNumeric(method.Parameters[0].Type);
+        }
+
+        // The quantity of the location. The result is the old value for Exchange, CompareExchange, and Read.
+        // For Add it is the new value.
+        private QuantityValue InferLocationResult(IInvocationOperation invocation)
+        {
+            return invocation.TargetMethod.ReturnsVoid || GetArgument(invocation, 0) is not { } location
+                ? QuantityValue.Unknown
+                : Infer(location);
+        }
+
+        /// <summary>
+        ///     Checks a value or comparand argument of <c>Interlocked</c> or <c>Volatile</c> against the location.
+        /// </summary>
+        /// <param name="context">The analysis context that receives the reports.</param>
+        /// <param name="argument">The argument.</param>
+        /// <returns>
+        ///     <see langword="false" /> when <paramref name="argument" /> is not a value of such a call, and the caller
+        ///     checks it as an ordinary argument.
+        /// </returns>
+        /// <remarks>
+        ///     A stored value follows the assignment rule, so an unknown value is a claim. A plain location rejects a
+        ///     known quantity. The report is QNT003 with the parameter name. A comparand follows the rule of
+        ///     <c>==</c>. <c>Add</c> adds the argument to the location like <c>+=</c>. It has its own check, see
+        ///     <see cref="AnalyzeInterlockedAdd" />, so this method only claims the argument.
+        /// </remarks>
+        private bool AnalyzeLocationValue(OperationAnalysisContext context, IArgumentOperation argument)
+        {
+            if (argument.Parent is not IInvocationOperation invocation || argument.Parameter is not { Ordinal: > 0 } parameter ||
+                parameter.RefKind != RefKind.None || !IsLocationMethod(invocation.TargetMethod) ||
+                !SymbolEqualityComparer.Default.Equals(parameter.Type, invocation.TargetMethod.Parameters[0].Type) ||
+                GetArgument(invocation, 0) is not { } locationArgument)
+                return false;
+
+            if (invocation.TargetMethod.Name == "Add")
+                return true;
+
+            var comparand = parameter.Name == "comparand";
+            Compare(
+                context,
+                ValueShadow(locationArgument),
+                ValueShadow(argument.Value),
+                comparand ? FlowPosition.Branch : FlowPosition.Argument,
+                argument.Value,
+                argument.Value.Syntax,
+                comparand ? invocation.TargetMethod.Name : parameter.Name,
+                stores: !comparand);
+
+            return true;
+        }
+
+        /// <summary>
+        ///     Checks <c>Interlocked.Add(ref location, value)</c> like <c>location += value</c>.
+        /// </summary>
+        /// <remarks>
+        ///     <see cref="CheckCompound" /> holds the rule, so a plain value passes, a mismatched quantity is QNT002,
+        ///     and two absolute quantities are QNT001. The reports point at the call.
+        /// </remarks>
+        private void AnalyzeInterlockedAdd(OperationAnalysisContext context, IInvocationOperation invocation)
+        {
+            if (GetArgument(invocation, 0) is { } location && GetArgument(invocation, 1) is { } value)
+                CheckCompound(
+                    context, location, value, BinaryOperatorKind.Add, invocation.Syntax, "Interlocked.Add");
         }
     }
 }

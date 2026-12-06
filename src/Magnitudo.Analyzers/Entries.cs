@@ -118,6 +118,12 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
 
             var parameter = operation.Parameter;
+
+            // The value of `Interlocked.Exchange(ref length, value)` is stored in the location. The parameter is a
+            // plain `float`, so the location gives the target.
+            if (AnalyzeLocationValue(context, operation))
+                return;
+
             var target = ParameterTarget(operation);
 
             if (parameter.RefKind is RefKind.Out or RefKind.Ref)

@@ -764,6 +764,27 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Is.EqualTo("Cannot assign 'length' (Metre) to 'time' (Second)"));
     }
 
+    [Test]
+    public async Task InterlockedAndAndOrProduceUnknown()
+    {
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(ref Count count)
+                                  {
+                                      Bytes a = Interlocked.And(ref count, 3);
+                                      Bytes b = Interlocked.Or(ref count, 3);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, IntegerCatalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
     [TestCase("count % bytes")]
     [TestCase("count & bytes")]
     [TestCase("count | bytes")]
@@ -14443,6 +14464,210 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT001 readings.Max() + readings.Average()" }));
+    }
+
+    [Test]
+    public async Task InterlockedAndVolatileCheckTheValueAgainstTheLocation()
+    {
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  private static Metre s_length;
+
+                                  internal static void Invalid(ref Metre length, Metre[] lengths, Second time)
+                                  {
+                                      Interlocked.Exchange(ref length, time);
+                                      Interlocked.CompareExchange(ref length, time, 0f);
+                                      Interlocked.CompareExchange(ref length, 1f, time);
+                                      Volatile.Write(ref s_length, time);
+                                      Interlocked.Exchange(ref lengths[0], time);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT003 time", "QNT003 time", "QNT001 time", "QNT003 time", "QNT003 time" }));
+    }
+
+    [Test]
+    public async Task InterlockedAndVolatileResultsHaveTheQuantityOfTheLocation()
+    {
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  private static Metre s_length;
+
+                                  internal static void Invalid(Metre[] lengths)
+                                  {
+                                      Second a = Volatile.Read(ref s_length);
+                                      Second b = Interlocked.Exchange(ref s_length, 1f);
+                                      Second c = Interlocked.CompareExchange(ref lengths[0], 1f, 0f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 Volatile.Read(ref s_length)", "QNT002 Interlocked.Exchange(ref s_length, 1f)",
+                    "QNT002 Interlocked.CompareExchange(ref lengths[0], 1f, 0f)"
+                }));
+    }
+
+    [Test]
+    public async Task InterlockedAndVolatileOfTheMatchingQuantityHaveNoDiagnostics()
+    {
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  private static Metre s_length;
+                                  private static float s_raw;
+
+                                  private static void TakeMetre(Metre value) { }
+
+                                  internal static void Valid(Metre length, Metre[] lengths)
+                                  {
+                                      TakeMetre(Volatile.Read(ref s_length));
+                                      TakeMetre(Interlocked.Exchange(ref s_length, length));
+                                      Interlocked.CompareExchange(ref lengths[0], length, 0f);
+                                      Volatile.Write(ref s_length, 5f);
+                                      Interlocked.Exchange(ref s_raw, 3f);
+                                      Metre old = Volatile.Read(ref s_length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task InterlockedAddChecksTheValueLikeCompoundAssignment()
+    {
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(ref Count count, Count more, Bytes bytes, int raw, int[] buffer)
+                                  {
+                                      Interlocked.Add(ref count, bytes);
+                                      Interlocked.Add(ref count, raw);
+                                      Interlocked.Add(ref count, buffer.Length);
+                                      Interlocked.Add(ref count, 1);
+                                      Interlocked.Add(ref count, more);
+                                      Bytes total = Interlocked.Add(ref count, more);
+                                      Count ok = Interlocked.Add(ref count, 2);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, IntegerCatalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 Interlocked.Add(ref count, bytes)", "QNT002 Interlocked.Add(ref count, more)" }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Cannot assign 'bytes' (Bytes) to 'count' (Count)"));
+    }
+
+    [Test]
+    public async Task InterlockedAddOfTwoAbsoluteQuantitiesIsReported()
+    {
+        const string catalog = """
+                               time | Duration | global::System.Int64 | time=1
+                               timePoint | Stamp | global::System.Int64 | time=1 | affine
+                               """;
+
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(ref Stamp stamp, Stamp other, Duration step)
+                                  {
+                                      Interlocked.Add(ref stamp, other);
+                                      Interlocked.Add(ref stamp, step);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT001 Interlocked.Add(ref stamp, other)" }));
+    }
+
+    [Test]
+    public async Task InterlockedStoresFollowTheAssignmentRule()
+    {
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(ref Metre length, ref float raw, float plain, Second time)
+                                  {
+                                      Interlocked.Exchange(ref length, plain);
+                                      Interlocked.CompareExchange(ref length, plain, plain);
+                                      Volatile.Write(ref length, plain);
+                                      Interlocked.Exchange(ref length, time);
+                                      Interlocked.Exchange(ref raw, length);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT003 time", "QNT003 length" }));
+    }
+
+    [Test]
+    public async Task InterlockedComparandFollowsTheRuleOfEquality()
+    {
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(ref Metre length, Metre other, Second time, float plain)
+                                  {
+                                      Interlocked.CompareExchange(ref length, other, time);
+                                      Interlocked.CompareExchange(ref length, other, other);
+                                      Interlocked.CompareExchange(ref length, other, plain);
+                                      Interlocked.CompareExchange(ref length, other, 0f);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT001 time" }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Operator 'CompareExchange' cannot combine 'length' (Metre) and 'time' (Second)"));
     }
 
     [Test]

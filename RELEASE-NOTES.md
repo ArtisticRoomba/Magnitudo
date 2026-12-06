@@ -35,6 +35,8 @@ Do not edit released sections by hand pretty please.
   `Func<Metre> fl`, `var c = flag ? fl : () => time;` compiled before and now reports QNT004.
 - A nested implicit array is now checked. `new[] { new[] { length }, new[] { time } }` compiled before and now reports
   QNT001.
+- `Interlocked.Add(ref count, bytes)` is checked like `count += bytes`. A mismatched quantity reports QNT002, and two
+  absolute quantities report QNT001. A plain value passes.
 - An implicit array now reports QNT001 for mixed elements when its slot cannot report them. Passing
   `new[] { new[] { length }, new[] { time } }` to a `float[][]` parameter compiled before and now reports.
 - A collection expression in an implicit array is now checked. `new[] { new[] { length }, [time] }` compiled before and
@@ -174,6 +176,11 @@ Do not edit released sections by hand pretty please.
 - The LINQ aggregates `Sum`, `Min`, `Max`, and `Average` return the quantity of the sequence.
   `Second s = lengths.Sum();` and `Second s = lengths.Max(x => x * 2f);` compiled before and now report QNT002. `Sum` is
   never absolute, and the others keep the absolute flag. `Count` and `LongCount` stay plain.
+- `Interlocked` and `Volatile` check the location. `Interlocked.Exchange(ref length, time)`,
+  `Interlocked.CompareExchange(ref length, time, 0f)`, and `Volatile.Write(ref length, time)` compiled before and now
+  report QNT003 on `time`. A stored value follows the assignment rule, so a plain `float` passes like in
+  `length = raw;`. The comparand of `CompareExchange` follows `==` and reports QNT001.
+  `Second s = Volatile.Read(ref length);` reports QNT002.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
 - A span from `AsSpan` or a slice now keeps its element quantity in a vector load.
@@ -308,8 +315,8 @@ Do not edit released sections by hand pretty please.
   parameter passes in `foreach (var x in strip)`. It reported QNT003 before.
 - A collection expression for a `[CollectionBuilder]` type no longer takes a plain element from `IEnumerable<float>`.
   With `Create(ReadOnlySpan<Metre>)`, `Built b = [length];` reported QNT002 before and now passes.
-- The analyzer no longer reports a false QNT003 for the results of the new rules. `Take(lengths.Sum())` for a
-  `Take(Metre length)` parameter passes.
+- The analyzer no longer reports a false QNT003 for the results of the new rules. `Take(lengths.Sum())`,
+  `Take(Volatile.Read(ref length))` for a `Take(Metre length)` parameter pass.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
   `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
   `Second[]? b = holder?.Arr;` now reports QNT002.

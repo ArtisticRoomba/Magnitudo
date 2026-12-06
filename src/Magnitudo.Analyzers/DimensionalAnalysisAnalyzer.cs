@@ -572,6 +572,9 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         /// <param name="kind">The operator of the compound assignment.</param>
         /// <param name="syntax">The syntax that the reports point at.</param>
         /// <param name="operatorText">The operator text for the messages.</param>
+        /// <remarks>
+        ///     <c>Interlocked.Add</c> uses this rule too, because it is <c>+=</c> in a thread-safe form.
+        /// </remarks>
         private void CheckCompound(
             OperationAnalysisContext context, IOperation targetOperation, IOperation valueOperation,
             BinaryOperatorKind kind, SyntaxNode syntax, string operatorText)
@@ -710,6 +713,9 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
             if (IsMathMethod(operation.TargetMethod) && AnalyzeMath(context, operation))
                 return;
+
+            if (operation.TargetMethod.Name == "Add" && IsLocationMethod(operation.TargetMethod))
+                AnalyzeInterlockedAdd(context, operation);
 
             // CopySign(x, y) uses only the sign of y, so y can have any quantity.
             if (!IsQuantityPreservingMath(operation.TargetMethod) || IsCopySign(operation.TargetMethod))
@@ -990,6 +996,9 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
                     if (IsLinqAggregate(invocation.TargetMethod))
                         return InferLinqAggregate(invocation);
+
+                    if (IsLocationMethod(invocation.TargetMethod))
+                        return InferLocationResult(invocation);
 
                     return QuantityValue.Unknown;
                 }

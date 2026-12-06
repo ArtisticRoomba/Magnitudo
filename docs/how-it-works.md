@@ -202,6 +202,7 @@ $$
 | `Lerp(a, b, t)` on `float` or `double` | The common dimension of `a` and `b`. Absolute when every known endpoint is absolute. | QNT003 if `a` and `b` differ. QNT006 if `t` is known and not dimensionless. |
 | `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other transcendental functions on `Math`, `MathF`, `float`, or `double` | Dimensionless. A literal argument gives a literal. | [QNT006](diagnostics.md#qnt006) if an argument is known and not dimensionless |
 | `Sum`, `Min`, `Max`, `Average` of `System.Linq` on a sequence, with or without a selector | The element quantity, or the return of the selector. `Sum` is never absolute. The others stay absolute when the element is. | None |
+| `Exchange`, `CompareExchange`, `Add`, `Read` of `Interlocked` or `Volatile` on a numeric `ref` | The quantity of the location | QNT003 if a stored value differs from the location, like an assignment. QNT001 if a `CompareExchange` comparand differs. `Add` follows `+=`. `Write` stores like `Exchange`. |
 | A call with a declared return quantity | That quantity | None |
 | Anything else | Unknown | None |
 
@@ -262,6 +263,19 @@ The result then has no quantity and no check applies, like `list.First()`.
 
 `Sum` drops the absolute flag. A sum of absolute values is not an absolute value, which is why `+` rejects it. `Min`,
 `Max`, and `Average` of absolute values are absolute, so `readings.Max() - readings.Min()` is a difference.
+
+`Interlocked.Exchange(ref length, value)`, `CompareExchange`, and `Volatile.Write` store a value in the location of the
+`ref` argument. Their parameters are plain `float`, so the declared quantity of the location gives the target. The
+store follows the rule of an assignment. `Interlocked.Exchange(ref length, time)` is QNT003 on `time`, and a plain
+`float` passes like in `length = raw;`. The comparand of `CompareExchange` follows the rule of `==`, so a comparand with
+another quantity is [QNT001](diagnostics.md#qnt001). `Exchange`, `CompareExchange`, and `Volatile.Read` return the old
+value, so `Second s = Volatile.Read(ref length);` is [QNT002](diagnostics.md#qnt002). The generic overloads need a
+reference type, so they never hold a quantity.
+
+`Interlocked.Add(ref count, value)` has integer overloads only, so it applies to quantities with integer storage. It is
+`count += value` in a thread-safe form and follows the rule of `+=`. A plain value passes, as in `count += raw;`. A
+mismatched quantity is QNT002, and two absolute quantities are QNT001. The result is the new value with the quantity of
+the location. `And` and `Or` follow the bitwise rule, so their results are unknown.
 
 ## What each position accepts
 

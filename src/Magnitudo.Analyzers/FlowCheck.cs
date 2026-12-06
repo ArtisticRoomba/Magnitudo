@@ -95,7 +95,13 @@ public sealed partial class DimensionalAnalysisAnalyzer
             ///     The value also flows back from the parameter into the argument, as for <c>ref</c>. A leaf is then
             ///     also checked by the assignment rule with the argument as the target.
             /// </summary>
-            Ref
+            Ref,
+
+            /// <summary>
+            ///     The value is stored into the target, as for the value of <c>Interlocked.Exchange</c>. An argument
+            ///     then reports QNT003 and follows the assignment rule. An unknown value is a claim.
+            /// </summary>
+            Store
         }
 
         /// <summary>
@@ -368,6 +374,10 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     A location for a <see cref="FlowPosition.Branch" /> report, or <see langword="null" /> to report on
         ///     <paramref name="reportSyntax" />.
         /// </param>
+        /// <param name="stores">
+        ///     <see langword="true" /> when an argument is stored into the target. The report stays QNT003. The leaf
+        ///     rule is the assignment rule.
+        /// </param>
         /// <param name="probe">
         ///     <see langword="true" /> to only find out whether the comparison would report, without reporting it.
         /// </param>
@@ -391,11 +401,11 @@ public sealed partial class DimensionalAnalysisAnalyzer
         internal bool Compare(
             OperationAnalysisContext context, Shadow target, Shadow value, FlowPosition position,
             IOperation valueOperation, SyntaxNode reportSyntax, string? parameterName = null, bool fixable = true,
-            Location? reportLocation = null, bool probe = false)
+            Location? reportLocation = null, bool stores = false, bool probe = false)
         {
             var site = new FlowSite(
                 context, position, valueOperation, reportSyntax, parameterName, fixable, true,
-                reportLocation: reportLocation, probe: probe);
+                flow: stores ? ArgumentFlow.Store : ArgumentFlow.In, reportLocation: reportLocation, probe: probe);
             CompareCore(site, target, value, FlowPath.Root, null);
             return site.Reported;
         }
