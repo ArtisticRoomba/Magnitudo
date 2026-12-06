@@ -13,6 +13,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
     {
         private static readonly string[] LinqNamespace = { "System", "Linq" };
         private static readonly string[] ThreadingNamespace = { "System", "Threading" };
+        private static readonly string[] TasksNamespace = { "System", "Threading", "Tasks" };
 
         private static bool IsLinqType(INamedTypeSymbol? type)
         {
@@ -237,6 +238,48 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 operation = boxing.Operand;
 
             return operation;
+        }
+
+        /// <summary>
+        ///     Decides whether a method is a generic overload of <c>Task.WhenAll</c>.
+        /// </summary>
+        private static bool IsWhenAll(IMethodSymbol method)
+        {
+            return method is { Name: "WhenAll", IsGenericMethod: true, IsStatic: true } &&
+                   method.ContainingType is { Name: "Task" } owner &&
+                   LaneVectors.IsInNamespace(owner.ContainingNamespace, TasksNamespace);
+        }
+
+        /// <summary>
+        ///     Reports QNT001 when the tasks listed in a call of <c>Task.WhenAll</c> hold different quantities.
+        /// </summary>
+        /// <remarks>
+        ///     The result is an array of one element type, like an implicit array, so the tasks must agree like the
+        ///     elements of <c>new[] { a, b }</c>. Only the expanded <c>params</c> form lists the tasks. A collection
+        ///     argument is a single value.
+        /// </remarks>
+        private void AnalyzeWhenAll(OperationAnalysisContext context, IInvocationOperation invocation)
+        {
+            if (invocation.Arguments.Length != 1)
+                return;
+
+            var argument = invocation.Arguments[0];
+            IEnumerable<IOperation> tasks;
+            if (argument.ArgumentKind == ArgumentKind.ParamArray &&
+                argument.Value is IArrayCreationOperation { Initializer: { } initializer })
+                tasks = initializer.ElementValues;
+            else if ((int)argument.ArgumentKind == ParamCollectionArgumentKind &&
+                     (int)argument.Value.Kind == CollectionExpressionKind)
+                tasks = argument.Value.Children;
+            else
+                return;
+
+            MergeElements(
+                tasks,
+                null,
+                (known, next, task, _) => Compare(
+                    context, known, next, FlowPosition.Branch, task, invocation.Syntax, "Task.WhenAll"),
+                task => AwaitedShadow(ElementShadow(task)));
         }
     }
 }

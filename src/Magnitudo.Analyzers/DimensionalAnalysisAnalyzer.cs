@@ -716,6 +716,8 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
             if (operation.TargetMethod.Name is "Equals" or "CompareTo")
                 AnalyzeEqualityCall(context, operation);
+            else if (IsWhenAll(operation.TargetMethod))
+                AnalyzeWhenAll(context, operation);
             else if (operation.TargetMethod.Name == "Add" && IsLocationMethod(operation.TargetMethod))
                 AnalyzeInterlockedAdd(context, operation);
 

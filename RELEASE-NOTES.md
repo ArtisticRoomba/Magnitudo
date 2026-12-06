@@ -183,6 +183,9 @@ Do not edit released sections by hand pretty please.
   `Second s = Volatile.Read(ref length);` reports QNT002.
 - `Equals` and `CompareTo` on numbers follow the rule of `==`. `length.Equals(time)`, `length.CompareTo(time)`, and
   `object.Equals(length, time)` compiled before and now report QNT001.
+- `Task.WhenAll` keeps the quantity of its tasks. `Second[] s = await Task.WhenAll(one, two);` for two `Task<Metre>`
+  values compiled before and now reports QNT002. `Task.WhenAll(length, time)` for a `Task<Metre>` and a `Task<Second>`
+  reports QNT001 with the operator text `Task.WhenAll`.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
 - A span from `AsSpan` or a slice now keeps its element quantity in a vector load.
@@ -318,7 +321,8 @@ Do not edit released sections by hand pretty please.
 - A collection expression for a `[CollectionBuilder]` type no longer takes a plain element from `IEnumerable<float>`.
   With `Create(ReadOnlySpan<Metre>)`, `Built b = [length];` reported QNT002 before and now passes.
 - The analyzer no longer reports a false QNT003 for the results of the new rules. `Take(lengths.Sum())`,
-  `Take(Volatile.Read(ref length))` for a `Take(Metre length)` parameter pass.
+  `Take(Volatile.Read(ref length))`, and `Take((await Task.WhenAll(one, two))[0])` for a `Take(Metre length)`
+  parameter pass.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
   `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
   `Second[]? b = holder?.Arr;` now reports QNT002.

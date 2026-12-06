@@ -520,6 +520,11 @@ an answer, so `Pick(length, time)` for `T Pick<T>(T a, T b)` has an unknown resu
 plain `float` never binds. Inferred type arguments feed the result of the call and the lambdas. They do not check
 arguments, so `Pick(length, raw)` is silent. A join returns the shape of its `select`.
 
+`Task.WhenAll(one, two)` for two `Task<Metre>` values has a `Metre[]` result. The type argument comes from the awaited
+tasks, in the `params` form, the collection form, and an array. The listed tasks of the `params` form must agree like
+the elements of an implicit array. `Task.WhenAll(length, time)` for a `Task<Metre>` and a `Task<Second>` is
+[QNT001](diagnostics.md#qnt001) with the operator text `Task.WhenAll`.
+
 A member of a C# 14 extension block takes the type parameters of the block from the receiver. With
 `extension<T>(IEnumerable<T> xs)` and a `T Head` property, `lengths.Head` on a `Metre[]` is a length.
 

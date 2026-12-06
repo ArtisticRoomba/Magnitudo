@@ -14734,6 +14734,94 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task WhenAllOfTasksHasTheElementQuantityOfItsTasks()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+                              using System.Threading.Tasks;
+
+                              internal static class Physics
+                              {
+                                  internal static async Task Invalid(Task<Metre> one, Task<Metre> two, List<Task<Metre>> many)
+                                  {
+                                      Second[] a = await Task.WhenAll(one, two);
+                                      Second[] b = await Task.WhenAll(many);
+                                      Second[] c = await Task.WhenAll(new[] { one, two });
+                                      Second d = (await Task.WhenAll(one, two))[0];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 await Task.WhenAll(one, two)", "QNT002 await Task.WhenAll(many)",
+                    "QNT002 await Task.WhenAll(new[] { one, two })", "QNT002 (await Task.WhenAll(one, two))[0]"
+                }));
+    }
+
+    [Test]
+    public async Task WhenAllOfTasksWithDifferentQuantitiesIsReported()
+    {
+        const string source = """
+                              using System.Threading.Tasks;
+
+                              internal static class Physics
+                              {
+                                  internal static async Task Invalid(Task<Metre> length, Task<Second> time)
+                                  {
+                                      var mixed = await Task.WhenAll(length, time);
+                                      Metre ok = mixed[0];
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        var diagnostic = diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.Id, Is.EqualTo("QNT001"));
+            Assert.That(SpanText(diagnostic), Is.EqualTo("Task.WhenAll(length, time)"));
+            Assert.That(
+                diagnostic.GetMessage(),
+                Is.EqualTo("Operator 'Task.WhenAll' cannot combine 'length' (Metre) and 'time' (Second)"));
+        });
+    }
+
+    [Test]
+    public async Task WhenAllOfTasksWithTheSameQuantityHasNoDiagnostics()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+                              using System.Threading.Tasks;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeMetre(Metre value) { }
+
+                                  internal static async Task Valid(Task<Metre> one, Task<Metre> two, Task<float> raw, List<Task<Metre>> many)
+                                  {
+                                      TakeMetre((await Task.WhenAll(one, two))[0]);
+                                      TakeMetre((await Task.WhenAll(many))[1]);
+                                      Metre[] a = await Task.WhenAll(one, two);
+                                      var b = await Task.WhenAll(one, raw);
+                                      foreach (var item in await Task.WhenAll(one, two))
+                                          TakeMetre(item);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
     public async Task NestedImplicitArraysOfMixedQuantitiesAreReportedOnce()
     {
         const string source = """
