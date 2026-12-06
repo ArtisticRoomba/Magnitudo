@@ -145,7 +145,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
         // Same answer as `!WrittenMethodTypeArguments(syntax, method).IsDefault`, without reading the types.
         private static bool WritesTypeArguments(SyntaxNode syntax, IMethodSymbol method)
         {
-            return GetWrittenGenericName(syntax) is { } generic &&
+            return GetWrittenRangeType(syntax, method) is not null ||
+                   GetWrittenGenericName(syntax) is { } generic &&
                    generic.TypeArgumentList.Arguments.Count == method.TypeArguments.Length;
         }
 

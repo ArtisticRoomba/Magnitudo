@@ -18,7 +18,7 @@ help, so they get none. Equal dimensions with different kinds get no sentence. S
 | ID | Title | Reported when |
 | --- | --- | --- |
 | [QNT000](#qnt000) | Invalid units catalog | A `.magnitudo` line cannot be parsed or is invalid. |
-| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, a comparison, a constant or relational pattern, `?:`, `??`, `switch`, an implicit array, `Equals`, `CompareTo`, or `Task.WhenAll` combines different dimensions. |
+| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, a comparison, a constant or relational pattern, `?:`, `??`, `switch`, an implicit array, `Equals`, `CompareTo`, `Task.WhenAll`, or a join key combines different dimensions. |
 | [QNT002](#qnt002) | Incompatible quantity assignment | An assigned value does not match the target's quantity. |
 | [QNT003](#qnt003) | Incompatible argument quantity | An argument does not match the parameter's quantity. |
 | [QNT004](#qnt004) | Incompatible return quantity | A returned value does not match the declared return quantity. |
@@ -104,7 +104,8 @@ one nested deeper, as in `new[] { new[] { new[] { length } }, [[time]] }`.
 
 `Equals` and `CompareTo` on a number follow the rule of `==`. `length.Equals(time)`, `length.CompareTo(time)`, and
 `object.Equals(length, time)` report with the method name as the operator text. A call to `Task.WhenAll` with tasks
-of different quantities reports with the operator text `Task.WhenAll`.
+of different quantities reports with the operator text `Task.WhenAll`. The two key selectors of a LINQ join follow the
+rule of `==` too. The operator text is `equals` for `join ... on a equals b` and the method name for a call.
 
 A dimensionless `Ratio` is a quantity, so `d + r` fails with `cannot combine 'length' (Metre) and 'dimensionless' (Ratio)`. Use
 `d * r`. A literal takes the other side's quantity, so `distance > 0f` passes.

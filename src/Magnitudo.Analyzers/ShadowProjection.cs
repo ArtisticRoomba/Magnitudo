@@ -241,7 +241,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Reads the type arguments that a call or a method group writes for its generic method.
         /// </summary>
         /// <param name="syntax">
-        ///     An invocation, a method group, or the name of a method, such as <c>x.Apply&lt;Metre&gt;(1)</c>.
+        ///     An invocation, a method group, or the name of a method, such as <c>x.Apply&lt;Metre&gt;(1)</c>. The
+        ///     <c>from</c> or <c>join</c> clause of a typed range variable stands for its implicit <c>Cast</c> call.
         /// </param>
         /// <param name="method">
         ///     The method, or <see langword="null" />. Its type arguments give the erased types, and the written
@@ -250,6 +251,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// <returns>One shadow per written argument, or the default array when the call writes none.</returns>
         internal ImmutableArray<Shadow> WrittenMethodTypeArguments(SyntaxNode? syntax, IMethodSymbol? method = null)
         {
+            if (GetWrittenRangeType(syntax, method) is { } rangeType)
+                return ImmutableArray.Create(ReadType(rangeType, method!.TypeArguments[0]));
+
             var generic = GetWrittenGenericName(syntax);
             if (generic is null || !_compilation.ContainsSyntaxTree(generic.SyntaxTree))
                 return default;
@@ -1127,6 +1131,25 @@ public sealed partial class DimensionalAnalysisAnalyzer
                         return operation;
                 }
             }
+        }
+
+        // The type of `from Second s in xs` or `join Second y in ys`. The clause compiles to `xs.Cast<Second>()`, so
+        // the written type is the type argument of that call and of no other call that the clause compiles to. The
+        // call of a first clause has the clause as its syntax. In a later `from` clause the call has the source
+        // expression as its syntax, because the clause itself belongs to the `SelectMany` call.
+        internal static TypeSyntax? GetWrittenRangeType(SyntaxNode? syntax, IMethodSymbol? method)
+        {
+            if (method is not { Name: "Cast", TypeArguments.Length: 1 })
+                return null;
+
+            return syntax switch
+            {
+                FromClauseSyntax { Type: { } type } => type,
+                JoinClauseSyntax { Type: { } type } => type,
+                ExpressionSyntax { Parent: FromClauseSyntax { Type: { } type } clause } when clause.Expression == syntax &&
+                                                                                           GetWrittenGenericName(syntax) is null => type,
+                _ => null
+            };
         }
 
         private static GenericNameSyntax? GetWrittenGenericName(SyntaxNode? syntax)

@@ -204,6 +204,7 @@ $$
 | `Sum`, `Min`, `Max`, `Average` of `System.Linq` on a sequence, with or without a selector | The element quantity, or the return of the selector. `Sum` is never absolute. The others stay absolute when the element is. | None |
 | `Exchange`, `CompareExchange`, `Add`, `Read` of `Interlocked` or `Volatile` on a numeric `ref` | The quantity of the location | QNT003 if a stored value differs from the location, like an assignment. QNT001 if a `CompareExchange` comparand differs. `Add` follows `+=`. `Write` stores like `Exchange`. |
 | `x.Equals(y)`, `x.CompareTo(y)` on a number, `object.Equals(x, y)` | Not a quantity | QNT001 if both sides are known and differ |
+| `Join`, `GroupJoin`, `LeftJoin`, `RightJoin` of `System.Linq`, and `join ... on a equals b` | Not a quantity | QNT001 if the two key selectors return known, different quantities |
 | A call with a declared return quantity | That quantity | None |
 | Anything else | Unknown | None |
 
@@ -281,6 +282,20 @@ the location. `And` and `Or` follow the bitwise rule, so their results are unkno
 `length.Equals(time)` and `length.CompareTo(time)` are comparisons in a method form, and `==` already rejects the same
 pair. The analyzer reports them as [QNT001](diagnostics.md#qnt001) with the method name as the operator text. A boxed
 operand counts as its number, so `object.Equals(length, time)` reports too. A literal or unknown side stays silent.
+
+A join matches its keys with `==`, so the two key selectors must return the same quantity. The query clause
+`join y in times on x equals y` over a `Metre` sequence `x` is [QNT001](diagnostics.md#qnt001). So is
+`lengths.Join(times, x => x, y => y, ...)`. The rule also covers `GroupJoin`, `LeftJoin`, and `RightJoin`. The operator
+text is `equals` for the query clause and the method name for a call. The report covers the `x equals y` part of a
+clause and the whole call otherwise. The key type is an inferred type argument, and the analyzer does not compare those,
+so a targeted rule compares the returns of the selectors. An unknown or literal key stays silent. An untyped lambda
+parameter of a `Queryable` call has no quantity, so only a typed member can mismatch there.
+
+A range variable with a written type, as in `join Second y in raws on x equals y`, compiles to `raws.Cast<Second>()`.
+The analyzer reads the type like the type argument of that call, so `y` is a time whatever `raws` holds. The key
+comparison then reports QNT001 for a `Metre` key `x`. `(from Second s in raws select s).First()` is a time, so
+assigning it to a `Metre` is [QNT002](diagnostics.md#qnt002). The `Cast` call is a claim and gets no report of its own,
+in query syntax and in method syntax.
 
 ## What each position accepts
 
@@ -512,13 +527,16 @@ expression is a call to the same methods, so `from x in lengths select x * 2f` w
 A lambda reads the type arguments that the other arguments bind. It also reads the ones that the lambdas before it bind.
 In `lengths.SelectMany(x => times, (x, y) => y)` the second lambda gets `y` from the return of the first. Without this
 order, `TCollection` would have no answer when the second lambda needs it. A query with two `from` clauses compiles to
-this call, so `from x in lengths from y in times select y` has times. The return of a lambda is not checked against
-what an earlier lambda bound.
+this call, so `from x in lengths from y in times select y` has times. A written type works in the second clause too.
+`from x in lengths from Second y in raws select y` has times, whatever `raws` holds. The return of a lambda is not
+checked against what an earlier lambda bound. `Join` has its own rule for the two key selectors.
 
 The first argument with a known quantity wins. A later argument with another quantity leaves the type argument without
 an answer, so `Pick(length, time)` for `T Pick<T>(T a, T b)` has an unknown result and reports nothing. A literal or a
 plain `float` never binds. Inferred type arguments feed the result of the call and the lambdas. They do not check
-arguments, so `Pick(length, raw)` is silent. A join returns the shape of its `select`.
+arguments, so `Pick(length, raw)` is silent.
+
+A join returns the shape of its `select`. A separate rule compares its key selectors.
 
 `Task.WhenAll(one, two)` for two `Task<Metre>` values has a `Metre[]` result. The type argument comes from the awaited
 tasks, in the `params` form, the collection form, and an array. The listed tasks of the `params` form must agree like

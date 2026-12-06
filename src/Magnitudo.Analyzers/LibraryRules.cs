@@ -241,6 +241,64 @@ public sealed partial class DimensionalAnalysisAnalyzer
         }
 
         /// <summary>
+        ///     Decides whether a method is a <c>Join</c>, <c>GroupJoin</c>, <c>LeftJoin</c>, or <c>RightJoin</c>
+        ///     overload of <c>System.Linq</c>.
+        /// </summary>
+        private static bool IsLinqJoin(IMethodSymbol method)
+        {
+            return method.Name is "Join" or "GroupJoin" or "LeftJoin" or "RightJoin" && method.IsStatic &&
+                   IsLinqType(method.ContainingType);
+        }
+
+        /// <summary>
+        ///     Reports QNT001 when the two key selectors of a join return different quantities.
+        /// </summary>
+        /// <remarks>
+        ///     A join matches keys with <c>==</c>, so the keys follow the rule of <c>==</c>. The check compares the
+        ///     returns of the selectors, because the key type is one inferred type argument and the analyzer does not
+        ///     compare inferred type arguments with each other. An unknown or literal key stays silent. A query clause
+        ///     reports on the span from the left key to the right key, as in <c>x equals y</c>. A call reports on the
+        ///     invocation.
+        /// </remarks>
+        private void AnalyzeJoinKeys(OperationAnalysisContext context, IInvocationOperation invocation)
+        {
+            IOperation? outerSelector = null;
+            IOperation? innerSelector = null;
+            foreach (var argument in invocation.Arguments)
+            {
+                switch (argument.Parameter?.Name)
+                {
+                    case "outerKeySelector":
+                        outerSelector = argument.Value;
+                        break;
+                    case "innerKeySelector":
+                        innerSelector = argument.Value;
+                        break;
+                }
+            }
+
+            if (outerSelector is null || innerSelector is null)
+                return;
+
+            var outerKey = SelectorReturn(outerSelector);
+            var innerKey = SelectorReturn(innerSelector);
+            var operatorText = invocation.TargetMethod.Name;
+            var syntax = invocation.Syntax;
+            Location? location = null;
+            if (syntax is JoinClauseSyntax clause)
+            {
+                operatorText = "equals";
+                location = Location.Create(
+                    clause.SyntaxTree,
+                    TextSpan.FromBounds(clause.LeftExpression.SpanStart, clause.RightExpression.Span.End));
+            }
+
+            Compare(
+                context, outerKey, innerKey, FlowPosition.Branch, invocation, syntax, operatorText,
+                reportLocation: location);
+        }
+
+        /// <summary>
         ///     Decides whether a method is a generic overload of <c>Task.WhenAll</c>.
         /// </summary>
         private static bool IsWhenAll(IMethodSymbol method)

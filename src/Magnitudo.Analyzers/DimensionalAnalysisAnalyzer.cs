@@ -718,6 +718,8 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 AnalyzeEqualityCall(context, operation);
             else if (IsWhenAll(operation.TargetMethod))
                 AnalyzeWhenAll(context, operation);
+            else if (IsLinqJoin(operation.TargetMethod))
+                AnalyzeJoinKeys(context, operation);
             else if (operation.TargetMethod.Name == "Add" && IsLocationMethod(operation.TargetMethod))
                 AnalyzeInterlockedAdd(context, operation);
 

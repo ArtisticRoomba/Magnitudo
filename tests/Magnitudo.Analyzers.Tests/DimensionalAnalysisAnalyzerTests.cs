@@ -8995,6 +8995,43 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task SecondFromClauseTakesItsWrittenType()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths, float[] raws)
+                                  {
+                                      Second a = (from x in lengths from Second y in raws select y).First();
+                                      Metre b = (from x in lengths from Second y in raws select x).First();
+                                      Metre c = (from x in lengths from Metre y in raws.Cast<float>() select y).First();
+                                  }
+
+                                  internal static void Invalid(Metre[] lengths, float[] raws)
+                                  {
+                                      Metre a = (from x in lengths from Second y in raws select y).First();
+                                      Metre b = (from Second y in raws from Second z in raws select z).First();
+                                      Metre c = lengths.SelectMany(x => raws.Cast<Second>(), (x, y) => y).First();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 (from x in lengths from Second y in raws select y).First()",
+                    "QNT002 (from Second y in raws from Second z in raws select z).First()",
+                    "QNT002 lengths.SelectMany(x => raws.Cast<Second>(), (x, y) => y).First()"
+                }));
+    }
+
+    [Test]
     public async Task SelectManyResultSelectorTakesTheElementOfTheCollectionSelector()
     {
         const string source = """
@@ -9055,7 +9092,9 @@ public sealed class DimensionalAnalysisAnalyzerTests
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
 
-        Assert.That(diagnostics, Is.Empty);
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT001 lengths.Join(times, x => x, y => y, (x, y) => y)" }));
     }
 
     [Test]
@@ -14671,6 +14710,91 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task JoinKeysOfDifferentQuantitiesAreReported()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal sealed class Row
+                              {
+                                  internal Metre X;
+                                  internal Second Y;
+                                  internal int Id;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Metre[] lengths, Second[] times, Row[] rows)
+                                  {
+                                      var a = from x in lengths join y in times on x equals y select x;
+                                      var b = lengths.Join(times, x => x, y => y, (x, y) => x);
+                                      var c = lengths.GroupJoin(times, x => x, y => y, (x, g) => x);
+                                      var d = from r in rows join q in rows on r.X equals q.Y into g select r;
+                                      var f = Enumerable.Join(lengths, times, x => x, y => y, (x, y) => x);
+                                      var left = lengths.LeftJoin(times, x => x, y => y, (x, y) => x);
+                                      var right = lengths.RightJoin(times, x => x, y => y, (x, y) => x);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 x equals y",
+                    "QNT001 lengths.Join(times, x => x, y => y, (x, y) => x)",
+                    "QNT001 lengths.GroupJoin(times, x => x, y => y, (x, g) => x)",
+                    "QNT001 r.X equals q.Y",
+                    "QNT001 Enumerable.Join(lengths, times, x => x, y => y, (x, y) => x)",
+                    "QNT001 lengths.LeftJoin(times, x => x, y => y, (x, y) => x)",
+                    "QNT001 lengths.RightJoin(times, x => x, y => y, (x, y) => x)"
+                }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Operator 'equals' cannot combine 'length' (Metre) and 'time' (Second)"));
+
+        Assert.That(
+            diagnostics[1].GetMessage(),
+            Is.EqualTo("Operator 'Join' cannot combine 'length' (Metre) and 'time' (Second)"));
+    }
+
+    [Test]
+    public async Task JoinKeysOfMatchingOrUnknownQuantitiesHaveNoDiagnostics()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal sealed class Row
+                              {
+                                  internal Metre X;
+                                  internal Second Y;
+                                  internal float Raw;
+                                  internal int Id;
+                              }
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths, Second[] times, float[] raws, Row[] rows)
+                                  {
+                                      var a = from x in lengths join y in lengths on x equals y select x;
+                                      var b = lengths.Join(times, x => x, y => 1f, (x, y) => x);
+                                      var c = from x in raws join y in times on x equals y select x;
+                                      var d = from r in rows join q in rows on r.Id equals q.Id select r;
+                                      var f = from r in rows join q in rows on r.Raw equals q.Y select r;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
     public async Task EqualsAndCompareToBetweenQuantitiesAreReported()
     {
         const string source = """
@@ -15021,6 +15145,67 @@ public sealed class DimensionalAnalysisAnalyzerTests
                     "QNT001 new[] { new[] { new[] { length } }, [[length], [time]] }",
                     "QNT001 new[] { new[] { length }, [length, time] }"
                 }));
+    }
+
+    [Test]
+    public async Task TypedRangeVariablesTakeTheQuantityOfTheirWrittenType()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Metre[] lengths, float[] raws)
+                                  {
+                                      var a = from x in lengths join Second y in raws on x equals y select x;
+                                      Metre b = (from Second s in raws select s).First();
+                                      Metre c = (from Second s in lengths select s).First();
+                                      Metre d = lengths.Cast<Second>().First();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT001 x equals y",
+                    "QNT002 (from Second s in raws select s).First()",
+                    "QNT002 (from Second s in lengths select s).First()",
+                    "QNT002 lengths.Cast<Second>().First()"
+                }));
+
+        Assert.That(
+            diagnostics[0].GetMessage(),
+            Is.EqualTo("Operator 'equals' cannot combine 'length' (Metre) and 'time' (Second)"));
+    }
+
+    [Test]
+    public async Task TypedRangeVariablesOfMatchingQuantitiesHaveNoDiagnostics()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths, Second[] times, float[] raws)
+                                  {
+                                      var a = from x in lengths join Metre y in raws on x equals y select x;
+                                      var b = from Metre s in raws select s;
+                                      Metre c = (from Metre s in raws select s).First();
+                                      Second d = (from Second s in lengths select s).First();
+                                      var e = from Second s in times join y in times on s equals y select s;
+                                      var f = lengths.Cast<Second>();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
     }
 
     [Test]
@@ -16593,6 +16778,28 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT001 readings.Min() + t", "QNT001 readings.Min() + readings.Max()" }));
+    }
+
+    [Test]
+    public async Task JoinsOfMatchingKeyQuantitiesAreSilent()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Valid(Metre[] lengths, Metre[] others)
+                                  {
+                                      var left = lengths.LeftJoin(others, x => x, y => y, (x, y) => x);
+                                      var right = lengths.RightJoin(others, x => x, y => y, (x, y) => x);
+                                      var inner = lengths.Join(others, x => x, y => y, (x, y) => x);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
     }
 
     [Test]

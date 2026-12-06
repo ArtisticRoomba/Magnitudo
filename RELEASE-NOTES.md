@@ -33,14 +33,16 @@ Do not edit released sections by hand pretty please.
   `Metre[] b = raw switch { 1f => ls, _ => ts };` compiled before.
 - A lambda or method group next to a typed delegate in a conditional is checked against that delegate. For a
   `Func<Metre> fl`, `var c = flag ? fl : () => time;` compiled before and now reports QNT004.
-- A nested implicit array is now checked. `new[] { new[] { length }, new[] { time } }` compiled before and now reports
-  QNT001.
+- A nested implicit array and a LINQ join key are now checked. `new[] { new[] { length }, new[] { time } }` and
+  `from x in lengths join y in times on x equals y select x` compiled before and now report QNT001.
 - `Interlocked.Add(ref count, bytes)` is checked like `count += bytes`. A mismatched quantity reports QNT002, and two
   absolute quantities report QNT001. A plain value passes.
 - An implicit array now reports QNT001 for mixed elements when its slot cannot report them. Passing
   `new[] { new[] { length }, new[] { time } }` to a `float[][]` parameter compiled before and now reports.
-- A collection expression in an implicit array is now checked. `new[] { new[] { length }, [time] }` compiled before and
-  now reports QNT001.
+- A collection expression in an implicit array and a typed range variable in a query are now checked.
+  `new[] { new[] { length }, [time] }` and `from x in lengths join Second y in raws on x equals y select x` compiled
+  before and now report QNT001. `from Second s in raws select s` now has `Second` elements, like
+  `raws.Cast<Second>()`.
 - A collection expression next to a `List<Metre>` or another collection in an implicit array is now checked.
   `new[] { list, [time] }` and `new[] { new[] { length }, [length, .. times] }` compiled before and now report QNT001.
 - A collection expression nested two levels deep in an implicit array is now checked.
@@ -188,6 +190,7 @@ Do not edit released sections by hand pretty please.
   reports QNT001 with the operator text `Task.WhenAll`.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
+  `from x in lengths from Second y in raws select y` has `Second` elements.
 - A span from `AsSpan` or a slice now keeps its element quantity in a vector load.
   `Vector<Kelvin> v = new Vector<float>(pressures.AsSpan(i));` compiled before and now reports QNT002, and so does
   `new Vector<float>(span[i..])`.
