@@ -14357,6 +14357,95 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task LinqAggregatesTakeTheElementQuantity()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Invalid(Metre[] lengths, List<Metre> list)
+                                  {
+                                      Second a = lengths.Sum();
+                                      Second b = lengths.Max();
+                                      Second c = list.Min();
+                                      Second d = lengths.Average();
+                                      Second e = lengths.Sum(x => x);
+                                      Second f = lengths.Max(x => x * 1f);
+                                      Second g = new[] { 1f, 2f }.Select(x => x * 2f).Sum(x => lengths[0]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 lengths.Sum()", "QNT002 lengths.Max()", "QNT002 list.Min()", "QNT002 lengths.Average()",
+                    "QNT002 lengths.Sum(x => x)", "QNT002 lengths.Max(x => x * 1f)",
+                    "QNT002 new[] { 1f, 2f }.Select(x => x * 2f).Sum(x => lengths[0])"
+                }));
+    }
+
+    [Test]
+    public async Task LinqAggregatesOfTheMatchingQuantityHaveNoDiagnostics()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeMetre(Metre value) { }
+
+                                  internal static void Valid(Metre[] lengths, List<Metre> list, Second[] times)
+                                  {
+                                      TakeMetre(lengths.Sum());
+                                      TakeMetre(list.Max(x => x));
+                                      TakeMetre(lengths.Average());
+                                      Metre a = list.Min();
+                                      Second b = lengths.Count();
+                                      long c = lengths.LongCount();
+                                      Second d = times.Sum();
+                                      Ratio e = lengths.Sum() / lengths.Max();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task LinqSumDropsTheAffineFlagAndMaxKeepsIt()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Kelvin[] readings)
+                                  {
+                                      KelvinDelta span = readings.Max() - readings.Min();
+                                      Kelvin shifted = readings.Sum() + readings.Max();
+                                      Kelvin bad = readings.Max() + readings.Average();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, TemperatureCatalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT001 readings.Max() + readings.Average()" }));
+    }
+
+    [Test]
     public async Task NestedImplicitArraysOfMixedQuantitiesAreReportedOnce()
     {
         const string source = """
@@ -15727,6 +15816,42 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task LinqAggregatesOfAConstrainedTypeParameterHideTheirElements()
+    {
+        const string source = """
+                              using System.Collections.Generic;
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeLength(Metre value) { }
+
+                                  internal static void Valid<TList>(TList list) where TList : IList<Metre>
+                                  {
+                                      TakeLength(list.Sum());
+                                      TakeLength(list.Max());
+                                      TakeLength(list.Average());
+                                      TakeLength(list[0]);
+                                      TakeLength(list.First());
+                                      TakeLength(list.Sum(x => x));
+                                  }
+
+                                  internal static void Invalid(Metre[] lengths, float[] raws, Second time)
+                                  {
+                                      TakeLength(raws.Sum());
+                                      Second a = lengths.Sum();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT003 raws.Sum()", "QNT002 lengths.Sum()" }));
+    }
+
+    [Test]
     public async Task MergedImplicitArrayElementsKeepNoOriginOfTheirFirstElement()
     {
         const string source = """
@@ -16066,6 +16191,32 @@ public sealed class DimensionalAnalysisAnalyzerTests
                     "'Xeb.IG<Metre>.Set.value' has quantity 'time' (Second), " +
                     "but 'IG.Set.value' declares 'length' (Metre)"
                 }));
+    }
+
+    [Test]
+    public async Task LinqMinKeepsTheAffineFlag()
+    {
+        const string source = """
+                              using System.Linq;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(Kelvin[] readings, Kelvin t, KelvinDelta delta)
+                                  {
+                                      Kelvin bad = readings.Min() + t;
+                                      Kelvin alsoBad = readings.Min() + readings.Max();
+                                      Kelvin ok = readings.Min() + delta;
+                                      KelvinDelta span = readings.Max() - readings.Min();
+                                      Kelvin shifted = readings.Sum() + readings.Min();
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, TemperatureCatalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT001 readings.Min() + t", "QNT001 readings.Min() + readings.Max()" }));
     }
 
     [Test]

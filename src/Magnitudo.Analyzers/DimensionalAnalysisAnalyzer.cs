@@ -988,6 +988,9 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                             invocation.TargetMethod.Name != "Hypot");
                     }
 
+                    if (IsLinqAggregate(invocation.TargetMethod))
+                        return InferLinqAggregate(invocation);
+
                     return QuantityValue.Unknown;
                 }
                 case IAwaitOperation awaitOperation:

@@ -201,6 +201,7 @@ $$
 | `FusedMultiplyAdd(a, b, c)` on `Math`, `MathF`, `float`, or `double`, and `MultiplyAddEstimate` on `float` or `double` | $[a][b]$. An absolute `c` makes the result absolute. | QNT003 if $[c]$ differs from $[a][b]$ |
 | `Lerp(a, b, t)` on `float` or `double` | The common dimension of `a` and `b`. Absolute when every known endpoint is absolute. | QNT003 if `a` and `b` differ. QNT006 if `t` is known and not dimensionless. |
 | `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other transcendental functions on `Math`, `MathF`, `float`, or `double` | Dimensionless. A literal argument gives a literal. | [QNT006](diagnostics.md#qnt006) if an argument is known and not dimensionless |
+| `Sum`, `Min`, `Max`, `Average` of `System.Linq` on a sequence, with or without a selector | The element quantity, or the return of the selector. `Sum` is never absolute. The others stay absolute when the element is. | None |
 | A call with a declared return quantity | That quantity | None |
 | Anything else | Unknown | None |
 
@@ -249,6 +250,18 @@ The result is dimensionless even when the argument is unknown, so `Metre m = Mat
 [QNT002](diagnostics.md#qnt002). If every argument is a literal, the result is a literal. `SinCos` returns a tuple,
 so its result is unknown, but its argument is still checked. `Atan2` takes two arguments of one dimension, so it is
 not in this group.
+
+### Library calls that return a plain number
+
+The LINQ aggregates return a plain `float` or `double`, so the inferred type arguments cannot carry a quantity out of
+them. `lengths.Sum()` would lose the unit and give a false [QNT003](diagnostics.md#qnt003) when it meets a `Metre`
+parameter. The analyzer has a rule for `Sum`, `Min`, `Max`, and `Average` instead. The result is the element quantity of
+the sequence, or the return of the selector in `lengths.Sum(x => x * 2f)`. `Count` and `LongCount` count items, so they
+stay plain. The elements of a sequence with a type-parameter type, as in `TList : IList<Metre>`, are out of sight.
+The result then has no quantity and no check applies, like `list.First()`.
+
+`Sum` drops the absolute flag. A sum of absolute values is not an absolute value, which is why `+` rejects it. `Min`,
+`Max`, and `Average` of absolute values are absolute, so `readings.Max() - readings.Min()` is a difference.
 
 ## What each position accepts
 

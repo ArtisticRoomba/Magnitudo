@@ -359,6 +359,15 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 {
                     var method = invocation.TargetMethod;
 
+                    // An aggregate returns a plain number. A sequence of a type-parameter type hides its elements, so
+                    // the result is a position that the analyzer cannot see, like `l.First()` on such a sequence.
+                    if (IsLinqAggregate(method))
+                    {
+                        LinqAggregateElement(invocation, out var hidden);
+                        if (hidden)
+                            return Shadow.TypeParameter(invocation.Type);
+                    }
+
                     var receiver = CallReceiver(invocation);
 
                     var typeArguments = WrittenMethodTypeArguments(invocation.Syntax, method);

@@ -171,6 +171,9 @@ Do not edit released sections by hand pretty please.
   `foreach (var x in strip)` and the loop `foreach (Second x in strip)` compiled before and now report QNT002.
 - The elements of an implicit array must agree. `var q = new[] { length, time };` compiled before and now reports
   QNT001 with the operator text `new[]`. `new[] { length, 5f }` is a `Metre[]`.
+- The LINQ aggregates `Sum`, `Min`, `Max`, and `Average` return the quantity of the sequence.
+  `Second s = lengths.Sum();` and `Second s = lengths.Max(x => x * 2f);` compiled before and now report QNT002. `Sum` is
+  never absolute, and the others keep the absolute flag. `Count` and `LongCount` stay plain.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
 - A span from `AsSpan` or a slice now keeps its element quantity in a vector load.
@@ -305,6 +308,8 @@ Do not edit released sections by hand pretty please.
   parameter passes in `foreach (var x in strip)`. It reported QNT003 before.
 - A collection expression for a `[CollectionBuilder]` type no longer takes a plain element from `IEnumerable<float>`.
   With `Create(ReadOnlySpan<Metre>)`, `Built b = [length];` reported QNT002 before and now passes.
+- The analyzer no longer reports a false QNT003 for the results of the new rules. `Take(lengths.Sum())` for a
+  `Take(Metre length)` parameter passes.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
   `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
   `Second[]? b = holder?.Arr;` now reports QNT002.
@@ -328,6 +333,8 @@ Do not edit released sections by hand pretty please.
   `new Outer { Map = { { 1, time } } }` compiled before and now report.
 - A known quantity can go into an `object`, an interface, or `dynamic`. `object o = length;` and
   `object M() => length;` reported QNT002 or QNT004 before and now pass. A numeric target still reports.
+- A LINQ aggregate on a type parameter with an `IList<Metre>` constraint no longer reports a false QNT003.
+  `Take(list.Sum())` passes.
 - A mismatch in a merged implicit array element reports on the whole expression. It pointed into the first element
   before, as in `(Second, int) a = new[] { (length, 1), default }[1];`.
 - A constant or relational pattern checks its constant. `length is Limit`, `length is > Limit`, and `case Limit:` for a
