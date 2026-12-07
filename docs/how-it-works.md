@@ -184,6 +184,7 @@ $$
 | `a * b`, `a / b` | Exponents added or subtracted | None |
 | `a + b`, `a - b` | The common dimension | [QNT001](diagnostics.md#qnt001) if they differ |
 | `a % b` | The dimension of `a`. Never absolute. | QNT001 if they differ |
+| `++a`, `a++`, `--a`, `a--` | The operand's quantity. Absolute stays absolute. | None |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Not a quantity | QNT001 if they differ |
 | `-a`, `+a`, `(a)`, casts to `float`, `double`, or a non-alias type | The operand's quantity | None |
 | `(Kelvin)a`, a cast to a catalog alias or a vector of one such as `(Vector<Pascal>)a` | The alias's quantity | [QNT008](diagnostics.md#qnt008) if `a` is known and differs |
@@ -203,7 +204,7 @@ $$
 | `Lerp(a, b, t)` on `float` or `double` | The common dimension of `a` and `b`. Absolute when every known endpoint is absolute. | QNT003 if `a` and `b` differ. QNT006 if `t` is known and not dimensionless. |
 | `Exp`, `Log`, `Sin`, `Cos`, `Tanh`, and the other transcendental functions on `Math`, `MathF`, `float`, or `double` | Dimensionless. A literal argument gives a literal. | [QNT006](diagnostics.md#qnt006) if an argument is known and not dimensionless |
 | `Sum`, `Min`, `Max`, `Average` of `System.Linq` on a sequence, with or without a selector | The element quantity, or the return of the selector. `Sum` is never absolute. The others stay absolute when the element is. | None |
-| `Exchange`, `CompareExchange`, `Add`, `Read` of `Interlocked` or `Volatile` on a numeric `ref` | The quantity of the location | QNT003 if a stored value differs from the location, like an assignment. QNT001 if a `CompareExchange` comparand differs. `Add` follows `+=`. `Write` stores like `Exchange`. |
+| `Exchange`, `CompareExchange`, `Add`, `Increment`, `Decrement`, `Read` of `Interlocked` or `Volatile` on a numeric `ref` | The quantity of the location | QNT003 if a stored value differs from the location, like an assignment. QNT001 if a `CompareExchange` comparand differs. `Add` follows `+=`. `Increment` and `Decrement` follow `++` and `--`. `Write` stores like `Exchange`. |
 | `x.Equals(y)`, `x.CompareTo(y)` on a number, `object.Equals(x, y)` | Not a quantity | QNT001 if both sides are known and differ |
 | `Join`, `GroupJoin`, `LeftJoin`, `RightJoin` of `System.Linq`, and `join ... on a equals b` | Not a quantity | QNT001 if the two key selectors return known, different quantities |
 | A call with a declared return quantity | That quantity | None |
@@ -278,7 +279,9 @@ reference type, so they never hold a quantity.
 `Interlocked.Add(ref count, value)` has integer overloads only, so it applies to quantities with integer storage. It is
 `count += value` in a thread-safe form and follows the rule of `+=`. A plain value passes, as in `count += raw;`. A
 mismatched quantity is QNT002, and two absolute quantities are QNT001. The result is the new value with the quantity of
-the location. `And` and `Or` follow the bitwise rule, so their results are unknown.
+the location. `Interlocked.Increment` and `Decrement` take only the location. They return the new value with the
+quantity of the location, like `++` and `--`, so `Bytes b = Interlocked.Increment(ref count);` is QNT002 for a `Count`.
+`And` and `Or` follow the bitwise rule, so their results are unknown.
 
 `length.Equals(time)` and `length.CompareTo(time)` are comparisons in a method form, and `==` already rejects the same
 pair. The analyzer reports them as [QNT001](diagnostics.md#qnt001) with the method name as the operator text. A boxed
@@ -488,6 +491,13 @@ errors for the same reason, and `total *= ratio` is not. String concatenation wi
 A user-defined operator is a call. The analyzer checks each operand against the parameter, as seen through the generic
 type. With `operator +(Vec<T>, Vec<T>)`, `Vec<Metre> + Vec<Second>` is QNT003 on the right operand. A C# 14
 `operator +=` checks its value the same way. The result has the quantity of the operator return.
+
+`++` and `--` add a literal 1, so the value has the quantity of the operand. `Second s = length++;` is
+[QNT002](diagnostics.md#qnt002), and `Take(length++)` passes a length. The operand stays absolute, because a point moved
+by a step is still a point. A static `operator ++(Vec<T> v)` is a call, and the result takes the declared return of
+the operator. The operand always has the type of the operator, so the parameter needs no check. A C# 14 instance
+operator `void operator ++()` has no parameter and changes the operand in place. The value keeps the quantity of the
+operand.
 
 `%` is a subtraction for dimensions. A remainder only makes sense for a divisor of the same quantity, so `length % time`
 is [QNT001](diagnostics.md#qnt001) and `length %= time` is QNT002. A literal takes the quantity of the other operand.

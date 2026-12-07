@@ -472,6 +472,13 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 }
                 case { } stackAlloc when stackAlloc.Kind == OperationKind.None && IsStackAllocSyntax(stackAlloc.Syntax):
                     return StackAllocShadow(stackAlloc);
+                case IIncrementOrDecrementOperation { OperatorMethod: { IsStatic: true } stepMethod } userStep
+                    when IsQuantityOperator(stepMethod):
+                    return OperatorResultShadow(stepMethod, new[] { userStep.Target });
+                case IIncrementOrDecrementOperation { OperatorMethod: { } stepMethod } userStep
+                    when IsQuantityOperator(stepMethod):
+                    // A C# 14 instance operator changes its target in place, so the value keeps the target shadow.
+                    return InferredShadow(userStep.Target);
                 case ITupleOperation tuple:
                 {
                     // A target-typed literal such as `(1, null)` has no natural type. The conversion gives it.

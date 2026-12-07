@@ -809,6 +809,79 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task IncrementAndDecrementKeepTheQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Count count)
+                                  {
+                                      Bytes a = count++;
+                                      Bytes b = --count;
+                                      Count ok = count--;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, IntegerCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 count++", "QNT002 --count" }));
+    }
+
+    [Test]
+    public async Task IncrementedValueHasNoFalseArgumentReport()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  private static void TakeMetre(Metre value) { }
+
+                                  private static void TakeSecond(Second value) { }
+
+                                  internal static void Run(Metre length, Metre[] lengths)
+                                  {
+                                      TakeMetre(length++);
+                                      TakeMetre(--length);
+                                      TakeMetre(lengths[0]++);
+                                      TakeSecond(length++);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT003 length++" }));
+    }
+
+    [Test]
+    public async Task IncrementOfAnAbsoluteQuantityStaysAbsolute()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Kelvin t, Kelvin other)
+                                  {
+                                      var next = t++;
+                                      var sum = next + other;
+                                      var delta = next - other;
+                                      KelvinDelta ok = delta;
+                                      KelvinDelta bad = t++;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, TemperatureCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT001 next + other" }));
+    }
+
+    [Test]
     public async Task RemainderChecksTheOperandsLikeASum()
     {
         const string source = """
@@ -975,6 +1048,106 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task UserDefinedIncrementResultsAndOperandsAreChecked()
+    {
+        const string source = """
+                              internal readonly struct Vec<T>
+                              {
+                                  public static Vec<T> operator ++(Vec<T> a) => a;
+
+                                  public static Vec<T> operator --(Vec<T> a) => a;
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeMetres(Vec<Metre> value) { }
+
+                                  internal static void Run(Vec<Metre> lengths, Vec<Second> times)
+                                  {
+                                      Vec<Second> bad = lengths++;
+                                      Vec<Metre> ok = --lengths;
+                                      TakeMetres(times++);
+                                      TakeMetres(lengths++);
+                                      var next = ++times;
+                                      Vec<Metre> wrong = next;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EquivalentTo(
+                new[] { "QNT002 lengths++", "QNT003 times++", "QNT002 next" }));
+    }
+
+    [Test]
+    public async Task InstanceIncrementOperatorsKeepTheShadowOfTheOperand()
+    {
+        const string source = """
+                              internal struct Acc<T>
+                              {
+                                  public void operator ++() { }
+
+                                  public void operator --() { }
+                              }
+
+                              internal static class Physics
+                              {
+                                  private static void TakeMetres(Acc<Metre> value) { }
+
+                                  internal static void Run(Acc<Metre> lengths)
+                                  {
+                                      Acc<Second> bad = ++lengths;
+                                      Acc<Metre> ok = --lengths;
+                                      TakeMetres(++lengths);
+                                      Acc<Second> alsoBad = --lengths;
+                                      lengths++;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 ++lengths", "QNT002 --lengths" }));
+    }
+
+    [Test]
+    public async Task InterlockedIncrementAndDecrementKeepTheQuantityOfTheLocation()
+    {
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  private static void TakeCount(Count value) { }
+
+                                  internal static void Run(ref Count count, Count[] counts)
+                                  {
+                                      Count ok = Interlocked.Increment(ref count);
+                                      Bytes bad = Interlocked.Decrement(ref count);
+                                      TakeCount(Interlocked.Increment(ref counts[0]));
+                                      Bytes alsoBad = Interlocked.Increment(ref counts[0]);
+                                      Interlocked.Increment(ref count);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, IntegerCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 Interlocked.Decrement(ref count)", "QNT002 Interlocked.Increment(ref counts[0])"
+                }));
+    }
+
+    [Test]
     public async Task InterlockedAndAndOrProduceUnknown()
     {
         const string source = """
@@ -986,25 +1159,6 @@ public sealed class DimensionalAnalysisAnalyzerTests
                                   {
                                       Bytes a = Interlocked.And(ref count, 3);
                                       Bytes b = Interlocked.Or(ref count, 3);
-                                  }
-                              }
-                              """;
-
-        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, IntegerCatalog);
-
-        Assert.That(diagnostics, Is.Empty);
-    }
-
-    [Test]
-    public async Task IncrementAndDecrementProduceUnknown()
-    {
-        const string source = """
-                              internal static class Physics
-                              {
-                                  internal static void Run(Count count)
-                                  {
-                                      Bytes a = count++;
-                                      Bytes b = --count;
                                   }
                               }
                               """;

@@ -101,13 +101,14 @@ public sealed partial class DimensionalAnalysisAnalyzer
         ///     Only the non-generic overloads match, because the generic ones need a reference type. The first
         ///     parameter is the location. Every other parameter of the same type is a value or a comparand. <c>Add</c>
         ///     has integer overloads only, so it applies to quantities with integer storage. It returns the new value,
-        ///     which has the quantity of the location like the old value of <c>Exchange</c>. <c>Increment</c>,
-        ///     <c>Decrement</c>, <c>And</c>, and <c>Or</c> are left out, because they follow the <c>++</c>, <c>--</c>,
-        ///     and bitwise rules.
+        ///     which has the quantity of the location like the old value of <c>Exchange</c>. <c>Increment</c> and
+        ///     <c>Decrement</c> return the new value with the same quantity, like <c>++</c> and <c>--</c>. <c>And</c>
+        ///     and <c>Or</c> are left out, because they follow the bitwise rules.
         /// </remarks>
         private static bool IsLocationMethod(IMethodSymbol method)
         {
-            return method.Name is "Exchange" or "CompareExchange" or "Add" or "Read" or "Write" &&
+            return method.Name is "Exchange" or "CompareExchange" or "Add" or "Increment" or "Decrement" or "Read"
+                       or "Write" &&
                    method.IsStatic && method.Parameters.Length > 0 && method.Parameters[0].RefKind != RefKind.None &&
                    !method.IsGenericMethod &&
                    method.ContainingType is { Name: "Interlocked" or "Volatile" } owner &&
@@ -116,7 +117,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
         }
 
         // The quantity of the location. The result is the old value for Exchange, CompareExchange, and Read.
-        // For Add it is the new value.
+        // For Add, Increment, and Decrement it is the new value.
         private QuantityValue InferLocationResult(IInvocationOperation invocation)
         {
             return invocation.TargetMethod.ReturnsVoid || GetArgument(invocation, 0) is not { } location

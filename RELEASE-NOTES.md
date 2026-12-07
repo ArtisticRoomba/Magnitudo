@@ -204,6 +204,9 @@ Do not edit released sections by hand pretty please.
 - `%` and `%=` now need operands of one quantity, like `-`. `length % time` compiled before and now reports QNT001, and
   `length %= time` reports QNT002. The result has the quantity of the dividend. `Math.IEEERemainder`,
   `MathF.IEEERemainder`, and `float.Ieee754Remainder` check their arguments like `Min` and `Max`.
+- `++` and `--` now keep the quantity of the operand. `Second s = length++;` compiled before and now reports QNT002. A
+  user-defined `operator ++` or `operator --` gives the declared return of the operator, and `Interlocked.Increment`
+  and `Interlocked.Decrement` return the quantity of the location.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
   `from x in lengths from Second y in raws select y` has `Second` elements.
@@ -342,6 +345,8 @@ Do not edit released sections by hand pretty please.
 - The analyzer no longer reports a false QNT003 for the results of the new rules. `Take(lengths.Sum())`,
   `Take(Volatile.Read(ref length))`, and `Take((await Task.WhenAll(one, two))[0])` for a `Take(Metre length)`
   parameter pass.
+- The analyzer no longer reports a false QNT003 for `++` and `--`. `Take(length++)`, `Take(--length)`, and
+  `Take(Interlocked.Increment(ref count))` pass for a parameter of the same quantity.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
   `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
   `Second[]? b = holder?.Arr;` now reports QNT002.

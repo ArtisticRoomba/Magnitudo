@@ -920,6 +920,12 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     return LeafQuantity(ShadowOf(userBinary), null);
                 case IUnaryOperation unary when unary.OperatorKind is UnaryOperatorKind.Plus or UnaryOperatorKind.Minus:
                     return Infer(unary.Operand);
+                case IIncrementOrDecrementOperation { OperatorMethod: { } stepMethod } userStep
+                    when IsQuantityOperator(stepMethod):
+                    return LeafQuantity(ShadowOf(userStep), null);
+                case IIncrementOrDecrementOperation step:
+                    // `x++` adds a literal 1, so the value has the quantity of `x`, also absolute.
+                    return Infer(step.Target);
                 case ILocalReferenceOperation local:
                     return GetSymbolQuantity(local.Local);
                 case IParameterReferenceOperation parameter:
