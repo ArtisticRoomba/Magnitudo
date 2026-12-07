@@ -47,6 +47,33 @@ public sealed partial class DimensionalAnalysisAnalyzer
             CheckMethodGroup(context, reference, returnTarget, parameterTargets.MoveToImmutable(), invoke.Parameters);
         }
 
+        /// <summary>
+        ///     Checks a method group that converts to a function pointer, such as <c>delegate*&lt;Second&gt; p = &amp;GetMetre;</c>.
+        /// </summary>
+        /// <remarks>
+        ///     The function pointer type of a declaration lists the parameters, then the return type. The pointer
+        ///     follows the same rules as a delegate, but the analyzer drops plain leaves of the target, because a
+        ///     function pointer is never read from a <c>var</c> declaration.
+        /// </remarks>
+        internal void AnalyzeAddressOf(OperationAnalysisContext context)
+        {
+            var operation = (IAddressOfOperation)context.Operation;
+            if (operation.Reference is not IMethodReferenceOperation reference)
+                return;
+
+            var target = DropPlain(TargetShadow(operation));
+            if (target.Kind != ShadowKind.FunctionPointer || target.Children.IsDefaultOrEmpty)
+                return;
+
+            var children = target.Children;
+            CheckMethodGroup(
+                context,
+                reference,
+                children[children.Length - 1],
+                children.RemoveAt(children.Length - 1),
+                ImmutableArray<IParameterSymbol>.Empty);
+        }
+
         private void CheckMethodGroup(
             OperationAnalysisContext context, IMethodReferenceOperation reference, Shadow returnTarget,
             ImmutableArray<Shadow> parameterTargets, ImmutableArray<IParameterSymbol> targetParameters)

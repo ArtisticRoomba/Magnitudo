@@ -441,6 +441,10 @@ the call itself and checks each argument.
 - A `fixed` statement points at the elements of its source. `fixed (Metre* p = lengths)`, `fixed (Metre* p = span)`, and
   `fixed (Metre* p = &length)` give lengths. `fixed (Metre* p = times)` is QNT002 on `times`, because the pointer would
   read seconds as lengths. A string and a type with its own `GetPinnableReference` give no quantity.
+- A call through a function pointer follows the rules of a delegate call. With `delegate*<Metre, Second> p`, the call
+  `p(time)` is [QNT003](diagnostics.md#qnt003) and `Metre m = p(length);` is QNT002. A function pointer type names no
+  parameters, so QNT003 names the position, as in `'#1'`. Assigning a pointer with another signature, such as a
+  `delegate*<Second, Second>`, is QNT002. A plain `delegate*<float, float>` passes.
 - A `with` expression has the shape of its operand.
 - `await` reads the result of any awaitable, including a custom one. `Second s = await t;` is QNT002 for a
   `Task<Metre>`.

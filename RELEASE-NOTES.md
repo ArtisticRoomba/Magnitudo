@@ -209,6 +209,9 @@ Do not edit released sections by hand pretty please.
 - `++` and `--` now keep the quantity of the operand. `Second s = length++;` compiled before and now reports QNT002. A
   user-defined `operator ++` or `operator --` gives the declared return of the operator, and `Interlocked.Increment`
   and `Interlocked.Decrement` return the quantity of the location.
+- A call through a function pointer is now checked. For a `delegate*<Metre, Second> p`, `p(time)` compiled before and
+  now reports QNT003, and `Metre m = p(length);` reports QNT002. Assigning a pointer with another signature reports
+  QNT002.
 - A cast to a pointer type is now compared by pointee. `(Second*)lengths` for a `Metre*` and `(Metre*)(void*)times`
   for a `Second*` compiled before and now report QNT008. A cast of a stored `void*` local or of an integer, as in
   `(Metre*)(nint)times`, passes.
@@ -355,6 +358,8 @@ Do not edit released sections by hand pretty please.
 - A write through a `Metre*` no longer reports a false QNT002. `*p = length` and `p[0] = length` pass.
 - The analyzer no longer reports a false QNT003 for `++` and `--`. `Take(length++)`, `Take(--length)`, and
   `Take(Interlocked.Increment(ref count))` pass for a parameter of the same quantity.
+- The analyzer no longer reports a false QNT003 for a call through a function pointer. `Take(p(length))` passes for a
+  `delegate*<Metre, Metre>` and a `Take(Metre length)` parameter.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
   `foreach (var x in holder?.Pairs)` no longer report a false QNT003 for a `Metre[]` member.
   `Second[]? b = holder?.Arr;` now reports QNT002.
@@ -402,13 +407,15 @@ Do not edit released sections by hand pretty please.
 
 ### Other
 
-- A mismatch below the root now names its position. A pointer reads `'pointee of length'`, a delegate reads
-  `'return of length'` or `'parameter #1 of length'`, and another generic type reads `'type argument T of length'`.
-  These positions read `'elements of length'` before, and QNT010 read them as `'length'`. The message of a collection element, a tuple
+- A mismatch below the root now names its position. A function pointer reads `'return of length'` or
+  `'parameter #1 of length'`, a pointer reads `'pointee of length'`, and another generic type reads
+  `'type argument T of length'`. A delegate reads like a function pointer. These positions read
+  `'elements of length'` before, and QNT010 read them as `'length'`. The message of a collection element, a tuple
   element, and the root is the same. The value of a dictionary reads `'type argument TValue of length'`.
 - The docs are rewritten and expanded. This covers the catalog, diagnostics, gotchas, how-it-works, missing, and install
   pages, and the README.
-- The missing page no longer lists `AsSpan` or slices as unchecked.
+- A `&Method` conversion to a function pointer reports QNT004. The missing page no longer lists function pointers,
+  `AsSpan`, or slices as unchecked.
 - The missing page no longer lists pointer access as unchecked.
 
 ### Internal

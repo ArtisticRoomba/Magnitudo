@@ -103,6 +103,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(analysis.AnalyzeArrayCreation, OperationKind.ArrayCreation);
             startContext.RegisterOperationAction(analysis.AnalyzeStackAlloc, OperationKind.None);
             startContext.RegisterOperationAction(analysis.AnalyzeDelegateCreation, OperationKind.DelegateCreation);
+            startContext.RegisterOperationAction(analysis.AnalyzeAddressOf, OperationKind.AddressOf);
 
             // Collection expressions need Roslyn 4.8. The analyzer compiles against an older Roslyn, so it
             // registers the numeric kind only when the loaded compiler defines it.
@@ -139,6 +140,10 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
         // Both read their children by position: the instance first, then the index.
         private const int ImplicitIndexerReferenceKind = 123;
         private const int InlineArrayAccessKind = 126;
+
+        // Roslyn 4.0 has no interface for a call through a function pointer. Its first child is the pointer value,
+        // and the arguments follow.
+        private const int FunctionPointerInvocationKind = 120;
 
         private const string QuantityAttributeName = "Magnitudo.QuantityAttribute";
         private const string ElementQuantityAttributeName = "Magnitudo.ElementQuantityAttribute";
@@ -965,6 +970,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 case IAssignmentOperation { Target: not IDiscardOperation }
                     when operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation:
                 case { Kind: OperationKind.None } when IsPointerAccess(operation):
+                case { } when (int)operation.Kind == FunctionPointerInvocationKind:
                     return LeafQuantity(ShadowOf(operation), null);
                 case IInvocationOperation invocation:
                 {

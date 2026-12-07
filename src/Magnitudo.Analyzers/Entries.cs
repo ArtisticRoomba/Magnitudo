@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -149,7 +150,16 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 FlowPosition.Argument,
                 operation.Value,
                 operation.Value.Syntax,
-                parameter.Name);
+                ParameterName(parameter));
+        }
+
+        // A function pointer type lists parameter types only, so its parameters have no name. A report names the
+        // position instead.
+        private static string ParameterName(IParameterSymbol parameter)
+        {
+            return parameter.Name.Length > 0
+                ? parameter.Name
+                : "#" + (parameter.Ordinal + 1).ToString(CultureInfo.InvariantCulture);
         }
 
         private static bool IsDiscardArgument(IOperation value)
@@ -185,7 +195,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     FlowPosition.Argument,
                     value,
                     value.Syntax,
-                    argument.Parameter!.Name);
+                    ParameterName(argument.Parameter!));
             }
         }
 
@@ -255,6 +265,11 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 case IPropertyReferenceOperation { Property.IsIndexer: true } indexer:
                     return MemberShadow(
                         ReadsReceiver(parameter) ? ShadowOf(indexer.Instance) : Shadow.Opaque, parameter);
+                case { } pointerCall when (int)pointerCall.Kind == FunctionPointerInvocationKind:
+                    // The parameters of the pointer type come first in its shadow, then the return.
+                    return FunctionPointerOf(pointerCall) is { } pointer && parameter.Ordinal < pointer.Children.Length - 1
+                        ? pointer.Children[parameter.Ordinal]
+                        : Shadow.Opaque;
                 default:
                     return Shadow.Opaque;
             }

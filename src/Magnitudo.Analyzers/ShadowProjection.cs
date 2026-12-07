@@ -496,6 +496,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 case { } pointerAccess when IsPointerAccess(pointerAccess):
                     rootInferred = true;
                     return PointeeShadow(pointerAccess);
+                case { } pointerCall when (int)pointerCall.Kind == FunctionPointerInvocationKind:
+                    rootInferred = true;
+                    return FunctionPointerResult(pointerCall);
                 case IAddressOfOperation { Reference: not IMethodReferenceOperation } address:
                     // `&length` points at a `Metre`, also when the pointer goes into a `var`.
                     rootInferred = true;
@@ -622,6 +625,21 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 : Shadow.Opaque;
 
             return element.Kind == ShadowKind.Opaque ? Shadow.Opaque : Shadow.Pointer(pointerType, element);
+        }
+
+        // The call result is the return of the function pointer type, which is its last child.
+        private Shadow FunctionPointerResult(IOperation call)
+        {
+            return FunctionPointerOf(call) is { } pointer ? pointer.Children[pointer.Children.Length - 1] : Shadow.Opaque;
+        }
+
+        // The shadow of the pointer that a call goes through, or null when the analyzer cannot read it.
+        private Shadow? FunctionPointerOf(IOperation call)
+        {
+            return GetFirstChild(call) is { } target &&
+                   ValueShadow(target) is { Kind: ShadowKind.FunctionPointer, Children.IsDefaultOrEmpty: false } pointer
+                ? pointer
+                : null;
         }
 
         // The shadow of the pointed-at type, as `Metre* p` writes it. A pointer that has no pointer shadow, such as a

@@ -485,11 +485,12 @@ public sealed partial class DimensionalAnalysisAnalyzer
         internal void CompareReferenceArgument(
             OperationAnalysisContext context, IArgumentOperation argument, Shadow parameter)
         {
-            var name = argument.Parameter!.Name;
+            var parameterSymbol = argument.Parameter!;
+            var name = ParameterName(parameterSymbol);
             var value = ValueShadow(argument.Value);
             var syntax = argument.Value.Syntax;
 
-            var flow = argument.Parameter.RefKind == RefKind.Ref ? ArgumentFlow.Ref : ArgumentFlow.Out;
+            var flow = parameterSymbol.RefKind == RefKind.Ref ? ArgumentFlow.Ref : ArgumentFlow.Out;
             var site = new FlowSite(context, FlowPosition.Argument, argument.Value, syntax, name, false, true, flow);
             if (flow == ArgumentFlow.Out)
                 CompareCore(site, value, parameter, FlowPath.Root, null);
@@ -541,7 +542,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                         return;
                 }
             }
-            else if (target.Kind is not (ShadowKind.Array or ShadowKind.Pointer) ||
+            else if (target.Kind is not (ShadowKind.Array or ShadowKind.Pointer or ShadowKind.FunctionPointer) ||
                      value.Kind != target.Kind)
             {
                 return;

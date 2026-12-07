@@ -174,10 +174,13 @@ Metre[] heights = pressures;
 The analyzer reports this only when both element quantities are known. A plain `float[]` on either side is silent.
 
 The message names the innermost position of the mismatch. A collection reads `elements of`, a pointer reads
-`pointee of`, and a delegate reads `return of` or `parameter #1 of`. Any other generic type reads
+`pointee of`, and a function pointer or delegate reads `return of` or `parameter #1 of`. Any other generic type reads
 `type argument` with the name of the type parameter. So does a dictionary, because its entry has a key beside the value:
 
 ```csharp
+delegate*<Second, Second> w = p;   // p is a delegate*<Metre, Second>
+// error QNT002: Cannot assign 'parameter #1 of length' (Metre) to 'parameter #1 of time' (Second).
+
 Func<Second> f = getLength;        // getLength is a Func<Metre>
 // error QNT002: Cannot assign 'return of length' (Metre) to 'return of time' (Second).
 
