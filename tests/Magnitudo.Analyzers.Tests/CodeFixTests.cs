@@ -29,6 +29,24 @@ public sealed class CodeFixTests
     }
 
     [Test]
+    public async Task LocalTypeChangesForAnAnonymousMemberRead()
+    {
+        const string source = """
+                              internal static class C
+                              {
+                                  internal static void M(Pascal pressure)
+                                  {
+                                      float x = new { V = pressure }.V;
+                                  }
+                              }
+                              """;
+
+        var fixedSource = await CodeFixTestHelper.ApplyFix(DeclaredType, source, "QNT002");
+
+        Assert.That(fixedSource, Is.EqualTo(source.Replace("float x", "Pascal x")));
+    }
+
+    [Test]
     public async Task OnlyAliasesWithTheSameStorageAreOffered()
     {
         const string mismatch = """

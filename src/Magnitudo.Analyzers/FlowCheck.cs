@@ -507,6 +507,13 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 value.Kind is ShadowKind.Opaque or ShadowKind.TypeParameter)
                 return;
 
+            if (target.Type is { IsAnonymousType: true, TypeKind: TypeKind.Class } && target.Members is { } targetMembers &&
+                value.Members is { } valueMembers)
+            {
+                CompareMembers(site, targetMembers, valueMembers, path, origin, edge);
+                return;
+            }
+
             if (target.Kind == ShadowKind.Leaf && value.Kind == ShadowKind.Leaf)
             {
                 CompareLeaves(site, target, value, path, origin, edge);
@@ -548,6 +555,21 @@ public sealed partial class DimensionalAnalysisAnalyzer
             {
                 var childEdge = target.IsTuple ? edge : new FlowEdge(target, i);
                 CompareCore(site, target.Children[i], value.Children[i], childPath, origin, childEdge);
+            }
+        }
+
+        // An anonymous object copies each property into its own slot, like a tuple. Roslyn also marks the synthesized
+        // delegate of a lambda with a default value as anonymous, and the guard leaves it out by its type kind. Its
+        // parameters flow the other way, and the delegate checks compare the positions of a lambda against its slot.
+        private void CompareMembers(
+            FlowSite site, ImmutableDictionary<string, Shadow> target, ImmutableDictionary<string, Shadow> value,
+            FlowPath path, SyntaxNode? origin, FlowEdge edge)
+        {
+            var memberPath = path == FlowPath.Shared ? FlowPath.Shared : FlowPath.ValueOnly;
+            foreach (var pair in target)
+            {
+                if (value.TryGetValue(pair.Key, out var other))
+                    CompareCore(site, pair.Value, other, memberPath, origin, edge);
             }
         }
 

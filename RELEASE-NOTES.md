@@ -29,12 +29,19 @@ Do not edit released sections by hand pretty please.
   reports QNT002.
 - A conditional or coalesce with branches of different known dimensions now reports QNT001.
   `Metre m = flag ? length : time;` compiled before.
-- A switch expression with array, collection, or tuple arms of different quantities now reports QNT001.
-  `Metre[] b = raw switch { 1f => ls, _ => ts };` compiled before.
+- A switch expression with array, collection, tuple, or anonymous object arms of different quantities now reports
+  QNT001. `Metre[] b = raw switch { 1f => ls, _ => ts };` compiled before.
 - A lambda or method group next to a typed delegate in a conditional is checked against that delegate. For a
   `Func<Metre> fl`, `var c = flag ? fl : () => time;` compiled before and now reports QNT004.
-- A nested implicit array and a LINQ join key are now checked. `new[] { new[] { length }, new[] { time } }` and
-  `from x in lengths join y in times on x equals y select x` compiled before and now report QNT001.
+- Anonymous objects now compare their members by name. This covers a conditional, a coalesce, an implicit array,
+  `Task.WhenAll`, and a write to a variable, an element, or a tuple position.
+  `flag ? new { V = length } : new { V = time }` compiled before and now reports QNT001. After
+  `var a = new { V = length };`, `a = new { V = time };` now reports QNT002.
+- A nested implicit array and a LINQ join key are now checked. So are an assigned implicit array of anonymous objects
+  and a property pattern on an anonymous object. `new[] { new[] { length }, new[] { time } }` and
+  `from x in lengths join y in times on x equals y select x` compiled before and now report QNT001. After
+  `var a = new[] { new { V = length } };`, `a = new[] { new { V = time } };` now reports QNT002. After
+  `var b = new { V = length };`, `Second s = v;` for `b is { V: var v }` reports QNT002.
 - `Interlocked.Add(ref count, bytes)` is checked like `count += bytes`. A mismatched quantity reports QNT002, and two
   absolute quantities report QNT001. A plain value passes.
 - A selector that is an expression tree is now read. `Second s = rows.AsQueryable().Sum(r => r.X);` compiled before and
@@ -123,7 +130,8 @@ Do not edit released sections by hand pretty please.
 - A slice has the shape of its receiver. `Second[] s = lengths[1..3];` and `Span<Second> t = span[1..];` compiled before
   and now report QNT002. An element of an `[InlineArray]` struct has the quantity of its field, so `Second s = buf[0];`
   reports QNT002.
-- A `with` expression has the shape of its operand, so `r with { }` on a `Rec<Metre>` keeps its lengths.
+- A member of an anonymous object keeps the quantity of its initializer. `var a = new { D = length }; Second s = a.D;`
+  reports QNT002. A `with` expression has the shape of its operand, so `r with { }` on a `Rec<Metre>` keeps its lengths.
 - `await` reads the result of any awaitable. `Second s = await t;` reports QNT002 for a `Task<Metre>` variable, a
   `ValueTask<Metre>`, or a custom awaitable.
 - The generated `Deconstruct` of a positional record gives each variable the quantity of its property.
@@ -190,6 +198,9 @@ Do not edit released sections by hand pretty please.
 - `Task.WhenAll` keeps the quantity of its tasks. `Second[] s = await Task.WhenAll(one, two);` for two `Task<Metre>`
   values compiled before and now reports QNT002. `Task.WhenAll(length, time)` for a `Task<Metre>` and a `Task<Second>`
   reports QNT001 with the operator text `Task.WhenAll`.
+- An anonymous type keeps its member quantities through LINQ.
+  `Second s = lengths.Select(x => new { V = x }).First().V;`, the same query written with `select new { ... }`, and
+  `new[] { lengths }.SelectMany(row => row).First()` compiled before and now report QNT002.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
   `from x in lengths from Second y in raws select y` has `Second` elements.
@@ -343,6 +354,8 @@ Do not edit released sections by hand pretty please.
   no longer report a false QNT002 or QNT003.
 - A `float` indexer of a generic type no longer takes the quantity of a type argument. `float f = grid[0, 0];` for a
   `Grid<Metre>` reported QNT002 before and now passes.
+- An implicit array in a member of an anonymous object is reported once at most. `new { P = new[] { length, length } }`
+  reported QNT002 twice before and now passes.
 - An `[InlineArray]` struct is a collection of its field. `ReadOnlySpan<Metre> r = buf[1..3];` reported QNT002 before
   and now passes. `foreach (var x in buf) { Second t = x; }` and `Span<Second> s = buf;` compiled before and now report
   QNT002.

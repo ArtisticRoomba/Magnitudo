@@ -328,6 +328,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
                     return MemberReferenceShadow(field.Field, field.Instance, field.Syntax);
                 }
+                case IPropertyReferenceOperation { Property.ContainingType.IsAnonymousType: true } anonymous:
+                    return AnonymousMember(ShadowOf(anonymous.Instance), anonymous.Property);
                 case IPropertyReferenceOperation { Property.IsIndexer: false } property:
                     return MemberReferenceShadow(property.Property, property.Instance, property.Syntax);
                 case IEventReferenceOperation @event:
@@ -354,6 +356,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                                 return ShadowOf(creation);
                             case IWithOperation with:
                                 return ShadowOf(with.Operand);
+                            case IAnonymousObjectCreationOperation:
+                                return Shadow.Opaque;
                         }
                     }
 
@@ -382,6 +386,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 }
                 case ITranslatedQueryOperation query:
                     return ShadowOf(query.Operation);
+                case IAnonymousObjectCreationOperation anonymousCreation:
+                    return AnonymousObjectShadow(anonymousCreation);
                 case IWithOperation with:
                     return InferredShadow(with.Operand);
                 case IAwaitOperation awaited:
@@ -583,9 +589,10 @@ public sealed partial class DimensionalAnalysisAnalyzer
                    operation is not null && (int)operation.Kind == CollectionExpressionKind;
         }
 
+        // A switch expression of an anonymous type has a leaf type that still carries members to merge.
         private static bool HasArmShape(ITypeSymbol type)
         {
-            return !IsLeafType(type);
+            return !IsLeafType(type) || type.IsAnonymousType;
         }
 
         /// <summary>
@@ -639,6 +646,19 @@ public sealed partial class DimensionalAnalysisAnalyzer
 
             if (second.Kind == ShadowKind.Opaque)
                 return first;
+
+            // Two creations of one anonymous type merge member by member.
+            if (first.Members is { } firstMembers && second.Members is { } secondMembers)
+            {
+                var merged = firstMembers;
+                foreach (var pair in firstMembers)
+                {
+                    if (secondMembers.TryGetValue(pair.Key, out var other))
+                        merged = merged.SetItem(pair.Key, MergeBranches(pair.Value, other, pair.Value.Type));
+                }
+
+                return first.WithMembers(merged);
+            }
 
             if (first.Kind == ShadowKind.Leaf && second.Kind == ShadowKind.Leaf)
                 return Shadow.Leaf(UnwrapNullable(type) ?? first.Type, Merge(first.Quantity, second.Quantity));
@@ -1086,6 +1106,14 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     when IsSynthesizedDelegate(owner) => ParameterMemberKey(parameter.Ordinal),
                 _ => null
             };
+        }
+
+        // A property of an anonymous object reads the member of the same name in `Shadow.Members`.
+        private static Shadow AnonymousMember(Shadow instance, IPropertySymbol property)
+        {
+            return instance.Members is { } members && members.TryGetValue(property.Name, out var member)
+                ? StripOrigins(member)
+                : Shadow.Opaque;
         }
 
         // A reference inside a generic type reads the receiver. Any other reference uses its own declaration.

@@ -174,7 +174,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
             internal bool AllowPlain { get; }
 
             /// <summary>
-            ///     Whether the slot has anything to compare with.
+            ///     Whether the slot has anything to compare with. An anonymous type is a leaf with no quantity of its
+            ///     own, and its members still give the elements a slot.
             /// </summary>
             internal bool IsUsable =>
                 !(Shadow.Kind == ShadowKind.TypeParameter || Shadow.IsEmpty && !(AllowPlain && Shadow.IsPlain));

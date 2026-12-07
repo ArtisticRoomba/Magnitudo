@@ -14,7 +14,10 @@ public sealed partial class DimensionalAnalysisAnalyzer
         internal void AnalyzeAssignment(OperationAnalysisContext context)
         {
             var operation = (IAssignmentOperation)context.Operation;
-            if (operation.Target is IDiscardOperation)
+
+            // `new { D = length }` initializes a property that has no declared type. The member takes its quantity
+            // from this value, see AnonymousObjectShadow.
+            if (operation.Target is IDiscardOperation || operation.Parent is IAnonymousObjectCreationOperation)
                 return;
 
             Compare(

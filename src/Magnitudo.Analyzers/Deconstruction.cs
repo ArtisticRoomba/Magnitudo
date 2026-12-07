@@ -183,10 +183,11 @@ public sealed partial class DimensionalAnalysisAnalyzer
             return Shadow.Opaque;
         }
 
-        // A tuple literal remembers where each element came from. A report on a variable points at the variable.
+        // A tuple literal and an anonymous object remember where each element came from. A report on a variable points
+        // at the variable.
         private static Shadow StripOrigins(Shadow shadow)
         {
-            return shadow.WithOrigin(null).MapChildren(StripOrigins);
+            return shadow.WithOrigin(null).MapChildren(StripOrigins).MapMembers(StripOrigins);
         }
     }
 }

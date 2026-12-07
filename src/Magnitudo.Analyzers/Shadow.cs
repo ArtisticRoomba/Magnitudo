@@ -190,6 +190,28 @@ public sealed partial class DimensionalAnalysisAnalyzer
             return builder is null ? this : WithChildren(builder.MoveToImmutable());
         }
 
+        /// <summary>
+        ///     Returns a copy with each member of an anonymous type replaced by <paramref name="map" /> of it.
+        /// </summary>
+        /// <remarks>
+        ///     The result is this shadow when no member changes. Every other field stays as it is.
+        /// </remarks>
+        internal Shadow MapMembers(Func<Shadow, Shadow> map)
+        {
+            if (Members is not { } members)
+                return this;
+
+            var mapped = members;
+            foreach (var pair in members)
+            {
+                var value = map(pair.Value);
+                if (!ReferenceEquals(value, pair.Value))
+                    mapped = mapped.SetItem(pair.Key, value);
+            }
+
+            return ReferenceEquals(mapped, members) ? this : WithMembers(mapped);
+        }
+
         internal static Shadow Leaf(ITypeSymbol? type, QuantityValue quantity)
         {
             return new Shadow(ShadowKind.Leaf, type, quantity, ImmutableArray<Shadow>.Empty, null, null);

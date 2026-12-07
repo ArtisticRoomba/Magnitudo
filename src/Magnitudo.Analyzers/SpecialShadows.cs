@@ -145,5 +145,26 @@ public sealed partial class DimensionalAnalysisAnalyzer
         {
             return Shadow.Named(spanType, ImmutableArray.Create(DeclaredMemberShadow(inlineArray, field)));
         }
+
+        /// <summary>
+        ///     Returns the shadow of an anonymous object, with a member for each initializer.
+        /// </summary>
+        /// <remarks>
+        ///     An anonymous property has no written type, so the creation is the only place that fixes its quantity.
+        ///     The initializers are assignments to the properties. Each member remembers its initializer, so a report
+        ///     points at it, like a tuple element. A member access on a value of this shadow reads the member, see
+        ///     <see cref="ShadowOf" />.
+        /// </remarks>
+        private Shadow AnonymousObjectShadow(IAnonymousObjectCreationOperation creation)
+        {
+            var members = ImmutableDictionary.CreateBuilder<string, Shadow>();
+            foreach (var initializer in creation.Initializers)
+            {
+                if (initializer is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation property } assignment)
+                    members[property.Property.Name] = InferredShadow(assignment.Value).WithOrigin(assignment.Value);
+            }
+
+            return FromSymbol(creation.Type).WithMembers(members.ToImmutable());
+        }
     }
 }

@@ -192,7 +192,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
             return shadow;
         }
 
-        // `{ Core.Value: ... }` chains two members, and the first one reads the pattern input.
+        // `{ Core.Value: ... }` chains two members, and the first one reads the pattern input. A member of an anonymous
+        // object lives in `Shadow.Members`, as in `ShadowOf`.
         private Shadow MemberChainShadow(IOperation? member, Shadow input)
         {
             switch (member)
@@ -201,6 +202,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return input;
                 case IFieldReferenceOperation field:
                     return DeclaredMemberShadow(MemberChainShadow(field.Instance, input), field.Field);
+                case IPropertyReferenceOperation { Property.ContainingType.IsAnonymousType: true } anonymous:
+                    return AnonymousMember(MemberChainShadow(anonymous.Instance, input), anonymous.Property);
                 case IPropertyReferenceOperation { Property.IsIndexer: false } property:
                     return DeclaredMemberShadow(MemberChainShadow(property.Instance, input), property.Property);
                 default:

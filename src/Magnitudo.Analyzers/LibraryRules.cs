@@ -256,9 +256,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
         /// <remarks>
         ///     A join matches keys with <c>==</c>, so the keys follow the rule of <c>==</c>. The check compares the
         ///     returns of the selectors, because the key type is one inferred type argument and the analyzer does not
-        ///     compare inferred type arguments with each other. An unknown or literal key stays silent. A query clause
-        ///     reports on the span from the left key to the right key, as in <c>x equals y</c>. A call reports on the
-        ///     invocation.
+        ///     compare inferred type arguments with each other. An anonymous key compares by member. An unknown or
+        ///     literal key stays silent. A query clause reports on the span from the left key to the right key, as
+        ///     in <c>x equals y</c>. A call reports on the invocation.
         /// </remarks>
         private void AnalyzeJoinKeys(OperationAnalysisContext context, IInvocationOperation invocation)
         {

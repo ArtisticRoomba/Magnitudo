@@ -288,8 +288,9 @@ A join matches its keys with `==`, so the two key selectors must return the same
 `lengths.Join(times, x => x, y => y, ...)`. The rule also covers `GroupJoin`, `LeftJoin`, and `RightJoin`. The operator
 text is `equals` for the query clause and the method name for a call. The report covers the `x equals y` part of a
 clause and the whole call otherwise. The key type is an inferred type argument, and the analyzer does not compare those,
-so a targeted rule compares the returns of the selectors. An unknown or literal key stays silent. An untyped lambda
-parameter of a `Queryable` call has no quantity, so only a typed member can mismatch there.
+so a targeted rule compares the returns of the selectors. An anonymous key compares by member. An unknown or literal
+key stays silent. An untyped lambda parameter of a `Queryable` call has no quantity, so only a typed member can
+mismatch there.
 
 A range variable with a written type, as in `join Second y in raws on x equals y`, compiles to `raws.Cast<Second>()`.
 The analyzer reads the type like the type argument of that call, so `y` is a time whatever `raws` holds. The key
@@ -424,6 +425,8 @@ the call itself and checks each argument.
   to `Span<T>` and `ReadOnlySpan<T>` with the same element.
 - A `Span<T>` meets a `ReadOnlySpan<T>`, and a `Memory<T>` meets a `ReadOnlyMemory<T>`, at the element. So
   `ReadOnlySpan<Second> r = lengthSpan;` is QNT002, and `ReadOnlySpan<float> r = lengthSpan;` passes.
+- A member of an anonymous object keeps the quantity of its initializer. The member writes no type, so an implicit
+  array in it has no slot to check against.
 - A `with` expression has the shape of its operand.
 - `await` reads the result of any awaitable, including a custom one. `Second s = await t;` is QNT002 for a
   `Task<Metre>`.
@@ -446,14 +449,20 @@ type, as in `var pick = flag ? f : (Metre x = 1f) => x;`, the natural delegates 
 is a length. When one branch has a delegate type, as in `var c = flag ? fl : () => time;` for a `Func<Metre> fl`, the
 conditional has that type and the lambda meets it. The lambda is [QNT004](diagnostics.md#qnt004), and `c()` is a length.
 
+Two anonymous objects compare their members by name. `flag ? new { V = length } : new { V = time }` is
+[QNT001](diagnostics.md#qnt001) once for `V`. The same holds for an implicit array and for a write to a variable, an
+element, or a tuple position. After `var a = new { V = length };`, the write `a = new { V = time };` is
+[QNT002](diagnostics.md#qnt002) on `time`. A value that is not a creation, such as `a = b;`, reports on the whole value.
+
 ### Implicit arrays
 
 The elements of `new[] { a, b }` merge by the rule of a conditional. `new[] { length, 5f }` is a `Metre[]` because the
 literal adopts the length. `new[] { length, time }` is [QNT001](diagnostics.md#qnt001) with the operator text `new[]`,
-and its element has no quantity. An element with an unknown quantity takes no part. A nested implicit array is an element
-with a shape of its own, so `new[] { new[] { length }, new[] { time } }` is QNT001 as well. An inner array that mixes
-quantities reports at its own `new[]`, and the outer array sees no quantity there. An array with a target, as in
-`Metre[] a = new[] { length, time };`, checks each element against the target and reports
+and its element has no quantity. The members of anonymous objects compare by name, so
+`new[] { new { V = length }, new { V = time } }` is QNT001 too. An element with an unknown quantity takes no part. A
+nested implicit array is an element with a shape of its own, so `new[] { new[] { length }, new[] { time } }` is QNT001
+as well. An inner array that mixes quantities reports at its own `new[]`, and the outer array sees no quantity there. An
+array with a target, as in `Metre[] a = new[] { length, time };`, checks each element against the target and reports
 [QNT002](diagnostics.md#qnt002) instead.
 
 A collection expression has no type of its own. In an implicit array it takes the type of the siblings that have one.
@@ -540,7 +549,10 @@ an answer, so `Pick(length, time)` for `T Pick<T>(T a, T b)` has an unknown resu
 plain `float` never binds. Inferred type arguments feed the result of the call and the lambdas. They do not check
 arguments, so `Pick(length, raw)` is silent.
 
-A join returns the shape of its `select`. A separate rule compares its key selectors.
+A type parameter can bind to an anonymous type. The members of the type keep their quantities, so
+`lengths.Select(x => new { V = x }).First().V` is a length. The same holds for a query with `select new { ... }`,
+`SelectMany`, and an implicit array of anonymous objects. A join returns the shape of its `select`. A separate rule
+compares its key selectors.
 
 `Task.WhenAll(one, two)` for two `Task<Metre>` values has a `Metre[]` result. The type argument comes from the awaited
 tasks, in the `params` form, the collection form, and an array. The listed tasks of the `params` form must agree like
@@ -638,7 +650,8 @@ A nested pattern takes its input from the matched part. In a property pattern, t
 `{ Core: { Value: Metre v } }` work the same way. In a positional pattern, the input is the `Deconstruct` out parameter
 or the tuple element, so `p is (Metre a, Second b)` checks `a` and `b` against `p`. A `var` pattern such as
 `{ Length: var m }` gives `m` the quantity of the member. A member without a quantity is a claim, like an `object`
-input.
+input. An anonymous object keeps the quantity of each member, so `a is { V: var v }` gives `v` the quantity of `V` for
+`var a = new { V = length };`.
 
 A property pattern on a generic input reads the member through the type arguments. With a `Box<Metre>`, the pattern
 `box is { Item: Second s }` is QNT002. In a list pattern, an element takes the element quantity of the input, so

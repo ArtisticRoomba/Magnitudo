@@ -93,6 +93,12 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     case IPropertyInitializerOperation { InitializedProperties.Length: 1 } property:
                         allowPlain = true;
                         return DeclaredShadow(property.InitializedProperties[0]);
+                    // An anonymous member writes no type. Its shadow comes from the initializer, so it is no slot.
+                    case ISimpleAssignmentOperation
+                    {
+                        Target: IPropertyReferenceOperation { Property.ContainingType.IsAnonymousType: true }
+                    } member when ReferenceEquals(member.Value, current):
+                        return Shadow.Opaque;
                     case IAssignmentOperation assignment when assignment is ISimpleAssignmentOperation or ICoalesceAssignmentOperation &&
                                                               ReferenceEquals(assignment.Value, current):
                         allowPlain = true;

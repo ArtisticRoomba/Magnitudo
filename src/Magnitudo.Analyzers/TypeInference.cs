@@ -345,7 +345,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
             if (bindings.Conflicts[ordinal])
                 return;
 
-            // A position with no quantity says nothing about the type argument.
+            // A position with no quantity says nothing about the type argument. An anonymous type has no quantity of
+            // its own, but its members do.
             if (value.Kind == ShadowKind.TypeParameter || value.IsEmpty)
                 return;
 
@@ -375,6 +376,9 @@ public sealed partial class DimensionalAnalysisAnalyzer
             if (existing.Kind is ShadowKind.Opaque or ShadowKind.TypeParameter)
                 return incoming;
 
+            if (existing.Members is { } members && incoming.Members is { } incomingMembers)
+                return MergeMemberBindings(existing, members, incomingMembers, depth);
+
             if (existing.Kind == ShadowKind.Leaf && incoming.Kind == ShadowKind.Leaf)
             {
                 if (!existing.Quantity.IsKnown)
@@ -403,6 +407,27 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
 
             return changed ? existing.WithChildren(children.MoveToImmutable()) : existing;
+        }
+
+        // Two creations of one anonymous type agree member by member. A member in conflict leaves the type unbound.
+        private Shadow? MergeMemberBindings(
+            Shadow existing, ImmutableDictionary<string, Shadow> members, ImmutableDictionary<string, Shadow> incoming,
+            int depth)
+        {
+            var merged = members;
+            foreach (var pair in incoming)
+            {
+                if (!members.TryGetValue(pair.Key, out var current))
+                    continue;
+
+                var combined = MergeBinding(current, pair.Value, depth + 1);
+                if (combined is null)
+                    return null;
+
+                merged = merged.SetItem(pair.Key, combined);
+            }
+
+            return existing.WithMembers(merged);
         }
 
         private Shadow SubstituteInferred(Shadow shadow, IMethodSymbol method, ImmutableArray<Shadow> inferred)
