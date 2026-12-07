@@ -1,12 +1,12 @@
 # Magnitudo
 
-Magnitudo is a compile-time dimensional analysis library for C#.
+Magnitudo is a C# library that performs dimensional analysis at compile time.
 
 Magnitudo itself is simple:
 
-- You list your quantities in a catalog file,
-- A source generator turns each one into a `global using` alias, and
-- An analyzer fails the build when an expression mixes dimensions.
+- You write your quantities in a catalog file,
+- A source generator changes each quantity into a `global using` alias, and
+- An analyzer gives a build error when an expression puts together dimensions that do not agree.
 
 ```csharp
 static float Total(Pascal pressure, Kelvin temperature) => pressure + temperature;
@@ -16,25 +16,28 @@ static float Total(Pascal pressure, Kelvin temperature) => pressure + temperatur
 
 ## Strengths
 
-- Zero runtime cost: a `Kelvin` is a `float` in the compiled assembly
-- Arrays stay primitive arrays, so SIMD, spans, and interop work as usual
-- SIMD code is checked too: a `Vector<Pascal>` is a pressure, lane by lane
-- Native AOT and trimming are unaffected
-- Dimensions are integer exponent vectors over any base names you choose, not a fixed SI set
-- Several storage types per quantity (`Kelvin` and `Kelvin64`)
-- Generated, checked conversions to and from external units such as Celsius
-- Quantities survive across assemblies through `[Quantity]` and `[ElementQuantity]`
-- Mismatches are ordinary Roslyn errors, controlled with `.editorconfig` like any other
-- Code fixes change a declared type, cast an argument, or add the missing attribute
+- A `Kelvin` is a `float` in the compiled assembly, so the aliases have no runtime cost.
+- Arrays stay primitive arrays, so SIMD, spans, and interop operate as usual.
+- The analyzer also examines SIMD code, because a `Vector<Pascal>` is a pressure in each lane.
+- Magnitudo has no effect on Native AOT and trimming.
+- One quantity can have more than one storage type (`Kelvin` and `Kelvin64`).
+- A source generator writes conversions to and from external units such as Celsius, with quantity attributes, so the
+  analyzer
+  examines each call to them.
+- `[Quantity]` and `[ElementQuantity]` keep quantities across assemblies.
+- Code fixes can change a declared type, cast an argument, or add the missing attribute.
 
 ## Weaknesses
 
-- The C# compiler cannot tell `Kelvin` from `Pascal`, so checks cover only annotated code
-- Quantities with the same exponents are interchangeable unless the catalog adds a `kind`, so torque and energy look
-  identical by default
-- Functions without a rule, `Math.Sqrt` of an odd exponent, and `Math.Pow` with a constant exponent that is not a
-  simple fraction return an unknown quantity
-- No fractional exponents
+- The C# compiler cannot find a difference between `Kelvin` and `Pascal`, so the analyzer examines only annotated code.
+- Quantities with the same exponents are compatible unless the catalog gives them different kinds.
+  - The bundled SI catalog uses `kind` to separate torque and energy. In a catalog without kinds, the two are
+    compatible.
+- Three types of expression give an unknown quantity:
+  - A function without a rule
+  - `Math.Sqrt` of an odd exponent, and
+  - `Math.Pow` with a constant exponent that is not a simple fraction.
+- Dimensions cannot have fractional exponents.
 
 ## Installation
 
@@ -43,9 +46,9 @@ dotnet add package Magnitudo --prerelease
 dotnet add package Magnitudo.Analyzers --prerelease
 ```
 
-Then add a `.magnitudo` catalog as an `AdditionalFiles` item, or set
-`<MagnitudoIncludeSICatalog>true</MagnitudoIncludeSICatalog>` to use the bundled SI catalog.
-[Getting started](https://github.com/ArtisticRoomba/Magnitudo/blob/master/docs/install.md) walks through it.
+Then add a `.magnitudo` catalog as an `AdditionalFiles` item. You can also set
+`<MagnitudoIncludeSICatalog>true</MagnitudoIncludeSICatalog>` to use the SI catalog in the package.
+See [Getting started](https://github.com/ArtisticRoomba/Magnitudo/blob/master/docs/install.md) for more info.
 
 ## Recommended reading
 
@@ -59,16 +62,14 @@ Then add a `.magnitudo` catalog as an `AdditionalFiles` item, or set
 
 ## Bug reports and contributions
 
-Bug reports and pull requests are welcome on GitHub. Build and test with:
-
-```bash
-dotnet build Magnitudo.slnx -c Release
-dotnet test Magnitudo.slnx -c Release
-```
+Contributions and bug reports on [GitHub](https://github.com/ArtisticRoomba/Magnitudo) are appreciated.
 
 ## Copyright, credits, and license
 
 Magnitudo is licensed under the MIT license. See `LICENSE.TXT` for more info.
 
-Magnitudo began as `Numos.Units`, the dimensional analysis layer of the [Numos](https://github.com/ArtisticRoomba/Numos)
-atmospherics library. Numos needed to track quantities through a solution without wrapper types or runtime cost.
+Magnitudo started as `Numos.Units`, the dimensional analysis layer of the
+[Numos](https://github.com/ArtisticRoomba/Numos) atmospherics library.
+
+Numos needed to track quantities through a solution without wrapper types or runtime cost. Other libraries either
+weren't comprehensive enough or heavily penalized performance, so here we are.

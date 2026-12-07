@@ -1,35 +1,36 @@
 # Diagnostics
 
-Magnitudo reports eleven diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 and QNT008 are errors and
-are on by default. [QNT009](#qnt009) and [QNT010](#qnt010) are warnings and are on by default. [QNT007](#qnt007) is a warning and is off by
-default.
+Magnitudo reports eleven diagnostics in the `DimensionalAnalysis` category. QNT000 to QNT006 and QNT008 are errors, and
+their default setting is on. [QNT009](#qnt009) and [QNT010](#qnt010) are warnings, and their default setting is on.
+[QNT007](#qnt007) is a warning, and its default setting is off.
 
-Each message prints a quantity as its exponent vector. The analyzer compares exponents, so the vector is what it
-computed. A known quantity is followed by the catalog aliases that match it, such as `'temperature' (Kelvin, Kelvin64)`.
-A message lists at most three aliases and then `...`. A literal, an unknown value, and a quantity that no alias matches
-have no list.
+Each message shows a quantity as its exponent vector, because the analyzer compares exponents and the vector is what
+it calculated. After a known quantity, the message gives the catalog aliases that agree with it, such as
+`'temperature' (Kelvin, Kelvin64)`. A message shows not more than three aliases and then `...`. A literal, an unknown
+value, and a quantity that no alias agrees with have no list.
 
-QNT001 to QNT004 and QNT008 add a second sentence when both quantities are known and share a base dimension. The
-sentence gives the factor between them, so a reader sees which dimension is missing or extra. Pressure and force share
-mass, length, and time, so they get the sentence. Time and length share nothing, and a factor between them does not
-help, so they get none. Equal dimensions with different kinds get no sentence. See
+QNT001 to QNT004 and QNT008 add a second sentence when the two quantities are known and have one or more of the same
+base dimensions. The sentence gives the factor between them, so you can find the missing dimension or the dimension
+that is not necessary. Pressure and force each have mass, length, and time, so they get the sentence. Time and length
+have no base dimension that is the same, so a factor between them does not help you, and they get no sentence. Equal
+dimensions with different kinds get no sentence. Refer to
 [Messages show both exponents and alias names](gotchas.md#messages-show-both-exponents-and-alias-names).
 
-| ID | Title | Reported when |
-| --- | --- | --- |
-| [QNT000](#qnt000) | Invalid units catalog | A `.magnitudo` line cannot be parsed or is invalid. |
-| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, `%`, a comparison, a constant or relational pattern, `?:`, `??`, `switch`, an implicit array, `Equals`, `CompareTo`, `Task.WhenAll`, or a join key combines different dimensions. |
-| [QNT002](#qnt002) | Incompatible quantity assignment | An assigned value does not match the target's quantity. |
-| [QNT003](#qnt003) | Incompatible argument quantity | An argument does not match the parameter's quantity. |
-| [QNT004](#qnt004) | Incompatible return quantity | A returned value does not match the declared return quantity. |
-| [QNT005](#qnt005) | Invalid conversion class | A `[UnitConversions]` class is not static partial, or is generic or nested. |
-| [QNT006](#qnt006) | Argument must be dimensionless | A transcendental function such as `Math.Exp`, a `Pow` with a non-constant exponent or a non-fraction constant exponent, or a `Lerp` weight has a dimension. |
-| [QNT007](#qnt007) | Unchecked quantity | A known operand meets an unannotated one. Off by default. |
-| [QNT008](#qnt008) | Incompatible quantity cast | A cast to an alias changes the quantity of a known value. |
-| [QNT009](#qnt009) | Public quantity needs an attribute | Public API takes its quantity from an alias, which other assemblies cannot see. |
-| [QNT010](#qnt010) | Quantity differs from base member | A member declares a quantity that differs from the member it overrides or implements. |
+| ID                | Title                              | Reported when                                                                                                                                                                                                                   |
+|-------------------|------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| [QNT000](#qnt000) | Invalid units catalog              | The parser cannot parse a `.magnitudo` line, or the line is incorrect.                                                                                                                                                          |
+| [QNT001](#qnt001) | Incompatible quantities            | `+`, `-`, `%`, a comparison, a constant or relational pattern, `?:`, `??`, `switch`, an implicit array, `Equals`, `CompareTo`, `Task.WhenAll`, or a join key puts together different dimensions.                                |
+| [QNT002](#qnt002) | Incompatible quantity assignment   | An assigned value does not agree with the target's quantity.                                                                                                                                                                    |
+| [QNT003](#qnt003) | Incompatible argument quantity     | An argument does not agree with the parameter's quantity.                                                                                                                                                                       |
+| [QNT004](#qnt004) | Incompatible return quantity       | A returned value does not agree with the declared return quantity.                                                                                                                                                              |
+| [QNT005](#qnt005) | Invalid conversion class           | A `[UnitConversions]` class is not static partial, or is generic or nested.                                                                                                                                                     |
+| [QNT006](#qnt006) | Argument must be dimensionless     | An argument that must be dimensionless has a dimension: an argument of `Math.Exp` or another transcendental function, the base or the exponent of a `Pow` with an exponent that is not a constant fraction, or a `Lerp` weight. |
+| [QNT007](#qnt007) | Unchecked quantity                 | A known operand and an unannotated operand are in one operation. The default setting of the rule is off.                                                                                                                        |
+| [QNT008](#qnt008) | Incompatible quantity cast         | A cast to an alias changes the quantity of a known value.                                                                                                                                                                       |
+| [QNT009](#qnt009) | Public quantity needs an attribute | Public API gets its quantity from an alias, and other assemblies cannot read the alias.                                                                                                                                         |
+| [QNT010](#qnt010) | Quantity differs from base member  | A member declares a quantity that is different from the quantity of the member that it overrides or implements.                                                                                                                 |
 
-[Code fixes](#code-fixes) covers the diagnostics that have an editor fix.
+[Code fixes](#code-fixes) shows the diagnostics that have a code fix in the editor.
 
 The examples use this catalog:
 
@@ -48,27 +49,36 @@ ratio       | Ratio          | global::System.Single | 1
 
 `Invalid units catalog: {0}`
 
-The generator reports this on the offending line of a `.magnitudo` file. It skips the line and loads the rest. The
-analyzer reads the catalog silently, so the error needs the generator to run.
-[Catalog errors](catalog.md#catalog-errors) lists every message.
+QNT000 is a parse error for the catalog. The generator reports it on the line with the error in a `.magnitudo` file.
+The generator then ignores the line and reads the remaining lines. The analyzer reads the catalog but does not report
+errors, so QNT000 shows only when the generator runs.
+[Catalog errors](catalog.md#catalog-errors) shows all the messages.
 
 ```text
 Units.magnitudo(4,1): error QNT000: Invalid units catalog: Invalid dimension entry 'length=-1.5'.
 ```
 
-Exponents are integers. Expect follow-on C# errors wherever the skipped alias appears.
+Exponents are integers. The ignored line declares no alias, so C# errors also occur at each position that uses that
+alias.
 
-Other causes are an unknown, repeated, or empty `kind` or `affine` option, a native integer storage type, an alias that is a C# keyword, a conversion on a non-floating storage
-type, and a conversion scale or offset that is zero or out of range for its storage type.
+QNT000 has these other causes:
+
+- An unknown or empty `kind` or `affine` option, or one that occurs more than one time.
+- A storage type that is a native integer.
+- An alias that is a C# keyword.
+- A conversion on a storage type that is not floating-point.
+- A conversion scale that is zero, or a scale or offset that is out of the range of its storage type.
 
 ## QNT001
 
 `Operator '{0}' cannot combine {1} and {2}`
 
-The analyzer reports this on `+`, `-`, `%`, `==`, `!=`, `<`, `<=`, `>`, or `>=` when both operands are known and their
-dimensions differ. It also reports operands with equal dimensions and conflicting kinds, such as `torque + energy`.
-Two absolute quantities (`affine`) added together, or an absolute quantity subtracted from a relative one, are also
-QNT001. The message marks absolute quantities as in `temperature (absolute)`. See
+QNT001 is the error for a sum or a comparison of two different dimensions. The analyzer reports it on `+`, `-`, `%`,
+`==`, `!=`, `<`, `<=`, `>`, or `>=` when the two operands are known and have different dimensions. It also reports
+operands with equal dimensions and different kinds, such as `torque + energy`.
+
+The sum of two absolute quantities (`affine`) is also QNT001, and so is an absolute quantity subtracted from a relative
+one. The message identifies absolute quantities, as in `temperature (absolute)`. Refer to
 [Kinds and absolute quantities](catalog.md#kinds-and-absolute-quantities).
 
 ```csharp
@@ -79,11 +89,12 @@ internal static float Total(Pascal pressure, Kelvin temperature) => pressure + t
 error QNT001: Operator '+' cannot combine 'length^-1 mass^1 time^-2' (Pascal) and 'temperature' (Kelvin)
 ```
 
-No mechanical fix exists, because the expression is wrong. A sum of pressure and temperature usually means a missing
-term or two swapped variables.
+There is no automatic correction, because the expression is incorrect. A sum of pressure and temperature is usually the
+result of a missing term or of two variables in incorrect positions.
 
-The same message covers the branches of `c ? a : b`, `a ?? b`, and a switch expression. The operator text is `?:`,
-`??`, or `switch`. A switch expression reports once, naming its first known arm and the first arm that differs.
+The analyzer uses the same message for the branches of `c ? a : b`, `a ?? b`, and a switch expression. The operator
+text is `?:`, `??`, or `switch`. For a switch expression, the analyzer reports the error one time. The message gives the
+first known arm and the first arm that is different.
 
 ```csharp
 Metre m = flag ? length : time;
@@ -93,29 +104,33 @@ Metre m = flag ? length : time;
 error QNT001: Operator '?:' cannot combine 'length' (Metre) and 'time' (Second)
 ```
 
-The result of a mismatched expression is unknown, so the assignment adds no second diagnostic. A literal or unknown
-branch does not trigger the check. An arm that throws has no value and is skipped. A conditional or coalesce of
-arrays, collections, or tuples compares every position, so `flag ? lengths : times` reports for `Metre[]` and
-`Second[]`. The elements of an implicit array such as `new[] { length, time }` are one more case. The operator text is
-`new[]`. A target with a known quantity reports QNT002, QNT003, or QNT004 at the element instead. A target that cannot
-report, such as a `float[]` parameter, leaves the QNT001 report. An implicit array of implicit arrays follows the same
-rule. A collection expression among its elements, as in `new[] { new[] { length }, [time] }`, follows it too. So does
-one nested deeper, as in `new[] { new[] { new[] { length } }, [[time]] }`.
+The result of an expression with this error is unknown, so the assignment does not add a second diagnostic. A literal
+or unknown branch does not cause this diagnostic. An arm that throws has no value, so the analyzer ignores it.
 
-`Equals` and `CompareTo` on a number follow the rule of `==`. `length.Equals(time)`, `length.CompareTo(time)`, and
-`object.Equals(length, time)` report with the method name as the operator text. A call to `Task.WhenAll` with tasks
-of different quantities reports with the operator text `Task.WhenAll`. The two key selectors of a LINQ join follow the
-rule of `==` too. The operator text is `equals` for `join ... on a equals b` and the method name for a call.
+For branches that are arrays, collections, or tuples, the analyzer compares each position. Thus,
+`flag ? lengths : times` is QNT001 for a `Metre[]` and a `Second[]`.
 
-A dimensionless `Ratio` is a quantity, so `d + r` fails with `cannot combine 'length' (Metre) and 'dimensionless' (Ratio)`. Use
-`d * r`. A literal takes the other side's quantity, so `distance > 0f` passes.
+The elements of an implicit array such as `new[] { length, time }` use the same rule, with the operator text `new[]`.
+When the target has a known quantity, the analyzer reports QNT002, QNT003, or QNT004 on the element. When the target
+cannot get an error, as for a `float[]` parameter, the analyzer reports QNT001. The same rules are applicable to an
+implicit array of implicit arrays, and to a collection expression in it, as in `new[] { new[] { length }, [time] }`.
+They are also applicable at deeper levels, as in `new[] { new[] { new[] { length } }, [[time]] }`.
+
+`Equals` and `CompareTo` on a number use the rule of `==`. `length.Equals(time)`, `length.CompareTo(time)`, and
+`object.Equals(length, time)` are QNT001, and the operator text is the method name. A call to `Task.WhenAll` with tasks
+of different quantities is QNT001 with the operator text `Task.WhenAll`. The two key selectors of a LINQ join also use
+the rule of `==`. The operator text is `equals` for `join ... on a equals b`, and the method name for a call.
+
+A dimensionless `Ratio` is a quantity, so `d + r` gives the error
+`cannot combine 'length' (Metre) and 'dimensionless' (Ratio)`. Use `d * r`. A literal gets the other side's quantity,
+so `distance > 0f` gives no diagnostic.
 
 ## QNT002
 
 `Cannot assign {0} to {1}`
 
-The analyzer reports this on an assignment, an initializer, a compound assignment, or a vector store. The message
-names the value first and the target second.
+QNT002 is the check that the value agrees with the target that it goes into. The analyzer reports it on an assignment,
+an initializer, a compound assignment, or a vector store. The message gives the value first and the target second.
 
 ```csharp
 Kelvin temperature = pressure;
@@ -125,15 +140,15 @@ Metre v = d / t;
 // error QNT002: Cannot assign 'length^1 time^-1' (MetrePerSecond) to 'length' (Metre). The value has an extra factor of 'time^-1'.
 ```
 
-The second case is a formula that produced a velocity. Change the target to `MetrePerSecond`.
+In the second example, the formula gives a velocity, so change the target to `MetrePerSecond`.
 
-The code fix changes the declared type to a matching alias.
+The code fix changes the declared type to an alias that agrees with the value.
 
-A declaration pattern reports this too. That includes one nested in a property or positional pattern, as in
-`x is { Length: Second s }`, where the input is the quantity of `Length`. A declaration under `and`, parentheses, or
-`not` reports as well.
+The analyzer also reports QNT002 for a declaration pattern. This includes a declaration pattern in a property pattern
+or a positional pattern, as in `x is { Length: Second s }`, where the input is the quantity of `Length`. It also
+reports a declaration in `and`, in parentheses, or in `not`.
 
-`*=` and `/=` need a dimensionless right side, because anything else changes the target's dimension:
+For `*=` and `/=`, the right operand must be dimensionless, because a different value changes the target's dimension:
 
 ```csharp
 distance *= time;    // Cannot assign 'length^1 time^1' to 'length' (Metre). The value has an extra factor of 'time'.
@@ -147,8 +162,8 @@ float raw = pressure;
 // error QNT002: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'
 ```
 
-Declare the alias type: `Pascal raw = pressure;`. A `var` local is not an unannotated target, because it takes the
-quantity of its initializer. Dimensionless values and discards are exempt.
+Declare the alias type, as in `Pascal raw = pressure;`. A `var` local is not an unannotated target, because it gets
+the quantity of its initializer. This rule is not applicable to dimensionless values and discards.
 
 A vector store is an assignment of each lane, and so is each `out` argument of `Vector.Widen`:
 
@@ -161,9 +176,10 @@ Vector.Widen(p, out Vector<double> low, out Vector<double> high);
 // error QNT002 on each out argument: Cannot assign 'length^-1 mass^1 time^-2' (Pascal) to 'unannotated scalar'
 ```
 
-Here `pressures` is a `Pascal[]` and `temperatures` is a `Kelvin[]`. Declare the halves as `Vector<Pascal64>`.
+Here `pressures` is a `Pascal[]` and `temperatures` is a `Kelvin[]`. Declare the halves as
+`Vector<Pascal64>`.
 
-A whole array or collection carries the quantity of its elements. The message says so:
+A full array or collection has the quantity of its elements. The message shows this:
 
 ```csharp
 Metre[] heights = pressures;
@@ -171,11 +187,13 @@ Metre[] heights = pressures;
 // The value has an extra factor of 'length^-2 mass^1 time^-2'.
 ```
 
-The analyzer reports this only when both element quantities are known. A plain `float[]` on either side is silent.
+The analyzer reports this error only when the two element quantities are known, so a plain `float[]` on one side
+gives no diagnostic.
 
-The message names the innermost position of the mismatch. A collection reads `elements of`, a pointer reads
-`pointee of`, and a function pointer or delegate reads `return of` or `parameter #1 of`. Any other generic type reads
-`type argument` with the name of the type parameter. So does a dictionary, because its entry has a key beside the value:
+The message gives the innermost position that does not agree. For a collection, the message says `elements of`, and
+for a pointer, it says `pointee of`. For a function pointer or a delegate, it says `return of` or `parameter #1 of`.
+For all other generic types, it says `type argument` and the name of the type parameter. A dictionary uses this form
+too, because its entry has a key and a value:
 
 ```csharp
 delegate*<Second, Second> w = p;   // p is a delegate*<Metre, Second>
@@ -191,25 +209,26 @@ Dictionary<int, Second> d = byIndex;   // byIndex is a Dictionary<int, Metre>
 // error QNT002: Cannot assign 'type argument TValue of length' (Metre) to 'type argument TValue of time' (Second).
 ```
 
-A tuple element and the root keep the plain form, as in `Cannot assign 'length' (Metre) to 'time' (Second)`.
-[QNT010](#qnt010) names positions the same way.
+A tuple element and the root use the plain form, as in `Cannot assign 'length' (Metre) to 'time' (Second)`.
+[QNT010](#qnt010) gives positions in the same way.
 
-A collection expression, an array initializer, and a spread check each element against the target. The report goes on
-the element:
+For a collection expression, an array initializer, and a spread, the analyzer compares each element with the target,
+so the diagnostic goes on the element:
 
 ```csharp
 Metre[] heights = [length, time];
 // error QNT002: Cannot assign 'time' (Second) to 'length' (Metre)
 ```
 
-A plain element of a tuple type follows the scalar rule. `(Metre, float) t = (length, time);` is QNT002 on `time`,
-like `float raw = time;`.
+The scalar rule is applicable to a plain element of a tuple type. `(Metre, float) t = (length, time);` is QNT002 on
+`time`, as `float raw = time;` is.
 
 ## QNT003
 
 `Argument has quantity {0}, but parameter '{1}' requires {2}`
 
-The analyzer reports this when a parameter has a quantity and the argument does not satisfy it.
+The analyzer reports QNT003 when a parameter has a quantity and the argument does not agree with it. QNT003 is QNT002
+for the value that you give to a call.
 
 ```csharp
 internal static void SetTarget(Kelvin value) { }
@@ -221,33 +240,37 @@ SetTarget(raw);
 // error QNT003: Argument has quantity 'unannotated scalar', but parameter 'value' requires 'temperature' (Kelvin)
 ```
 
-An unannotated argument fails here even though assignment accepts it.
-[How Magnitudo works](how-it-works.md#what-each-position-accepts) gives the reason. Annotate `raw` at its source, or
-cast it at the call, as in `SetTarget((Kelvin)raw)`. The code fix adds that cast. Literals such as `SetTarget(0f)` pass.
+An unannotated argument causes an error here, but an assignment accepts it.
+[How Magnitudo works](how-it-works.md#what-each-position-accepts) gives the cause. Annotate `raw` at its source, or
+cast it at the call, as in `SetTarget((Kelvin)raw)`. The code fix adds that cast. Literals such as `SetTarget(0f)` give
+no diagnostic.
 
-A call through a generic delegate checks its arguments against the written type arguments. With
+For a call through a generic delegate, the analyzer compares the arguments with the written type arguments. With
 `Func<Metre, Second> f`, `f(time)` is QNT003, as for a delegate that you declare.
 
-The expanded form of a `params` array or `params` collection checks each value. That covers `params ReadOnlySpan<Metre>`,
-`params IEnumerable<Metre>`, and `params List<Metre>`. A collection expression argument such as `Take([time])` reports on
-the element. A method group converted to a delegate reports here when a parameter of the method conflicts with the
-delegate parameter. With `delegate void Take(Metre m);` and `void F(Second s)`, `Take t = F;` is QNT003 on `F`.
-The message for a method group reads `Delegate argument has quantity {0}, but method parameter '{1}' requires {2}`.
+For the expanded form of a `params` array or `params` collection, the analyzer examines each value. This includes
+`params ReadOnlySpan<Metre>`, `params IEnumerable<Metre>`, and `params List<Metre>`. For a collection expression
+argument such as `Take([time])`, the diagnostic goes on the element.
 
-A collection argument compares element quantities. Passing a `Pascal[]` to a `Metre[]` or `ReadOnlySpan<Metre>`
-parameter reports `Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values'
-requires 'elements of length' (Metre)`, followed by the factor sentence. A `float[]` argument is silent.
+A method group that converts to a delegate gets QNT003 when a parameter of the method does not agree with the delegate
+parameter. With `delegate void Take(Metre m);` and `void F(Second s)`, `Take t = F;` is QNT003 on `F`. The message for
+a method group is `Delegate argument has quantity {0}, but method parameter '{1}' requires {2}`.
 
-For `out`, the caller's variable must accept the parameter's quantity. `Read(out p)` with `Pascal p` and an
-`out Kelvin` parameter fails. The message still names the argument first. The check reaches every position of a tuple
-or collection, so `out (Second, Second) p` fails for an `out (Metre, Second)` parameter. A `ref` argument is checked in
-both directions. A discard is never wrong.
+For a collection argument, the analyzer compares element quantities. If you give a `Pascal[]` to a `Metre[]` or
+`ReadOnlySpan<Metre>` parameter, the message is
+`Argument has quantity 'elements of length^-1 mass^1 time^-2' (Pascal), but parameter 'values'
+requires 'elements of length' (Metre)`, and then the factor sentence. A `float[]` argument gives no diagnostic.
 
-A member of a C# 14 extension block checks its receiver against the parameter of the block. With
-`extension(Metre x)`, the call `time.Plus(length)` reports `time` as an argument for the parameter `x`.
+For `out`, the caller's variable must accept the parameter's quantity, so `Read(out p)` with `Pascal p` and an
+`out Kelvin` parameter is an error. The message gives the argument first. The analyzer compares each position of a
+tuple or collection, so `out (Second, Second) p` is an error for an `out (Metre, Second)` parameter. The analyzer
+examines a `ref` argument in the two directions. A discard always agrees.
 
-`Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, and `MinMagnitude` on `Math` and `MathF` need matching arguments. The
-first known argument sets the expected quantity:
+A member of a C# 14 extension block compares its receiver with the parameter of the block. With `extension(Metre x)`,
+the call `time.Plus(length)` is QNT003, and the message gives `time` as the argument for the parameter `x`.
+
+`Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, and `MinMagnitude` on `Math` and `MathF` must have arguments that agree.
+The first known argument sets the quantity that the other arguments must have:
 
 ```csharp
 Math.Max(pressure, temperature);
@@ -255,31 +278,38 @@ Math.Max(pressure, temperature);
 // 'length^-1 mass^1 time^-2' (Pascal)
 ```
 
-Generated conversions carry quantities too, so `UnitConversions.ToCelsius(pressure)` fails the same way.
+Generated conversions also have quantities, so `UnitConversions.ToCelsius(pressure)` gives the same error.
 
-Vector helpers such as `Vector.Min`, `Vector.ConditionalSelect`, and `Vector.LessThan` follow the same rule. The
-[helper table](how-it-works.md#vector-helper-methods) lists them. For `FusedMultiplyAdd(a, b, c)`, the addend `c` must
-match the product $[a][b]$.
+The same rule is applicable to vector helpers such as `Vector.Min`, `Vector.ConditionalSelect`, and `Vector.LessThan`.
+The [helper table](how-it-works.md#vector-helper-methods) shows them. For `FusedMultiplyAdd(a, b, c)`, the addend `c`
+must agree with the product $[a][b]$.
 
 ## QNT004
 
 `Returned expression has quantity {0}, but the method returns {1}`
 
-The analyzer reports this on a `return` statement or an expression body. Property getters are checked against the
-property. Async methods are checked against the `T` of `Task<T>`. Local functions and lambdas with a declared return
-quantity are checked against themselves, not the enclosing method. A lambda converted to a delegate that you declare
-with an alias return, as in `delegate Metre Measure();`, is checked against that return. A lambda converted to a generic
-delegate is checked against the alias that the type argument writes, as in `Func<Kelvin> f = () => pressure;`. A lambda
-passed to a source method follows the parameter type, so `Run(() => time)` fails for `void Run(Func<Metre> f)`. Conversion
-operator bodies are checked like methods.
+QNT004 is QNT002 for the value that a method returns. The analyzer reports it on a `return` statement or an expression
+body. It compares these with the declared return quantity, with these rules:
 
-A method group reports this when its return quantity conflicts with the delegate return. The report goes on the method
-group, because it has no returned expression. With `delegate Metre Measure();` and `Second GetTime()`, `Measure m = GetTime;`
-is QNT004. The message reads `Method returns {0}, but the delegate returns {1}`. A generic method group such as
-`Func<Metre> f = Gen<Second>;` or `gs.Get` for a `G<Second> gs` is checked from the aliases written in the source. A
-collection expression in a `return` reports on the element.
+- The analyzer compares a property getter with the property.
+- It compares an async method with the `T` of `Task<T>`.
+- For a local function or a lambda with a declared return quantity, it uses that quantity and not the quantity of the
+  outer method.
+- For a lambda that converts to a delegate that you declare with an alias return, as in `delegate Metre Measure();`, it
+  uses that return.
+- For a lambda that converts to a generic delegate, it uses the alias that the type argument writes, as in
+  `Func<Kelvin> f = () => pressure;`.
+- For a lambda that you give to a source method, it uses the parameter type, so `Run(() => time)` is an error for
+  `void Run(Func<Metre> f)`.
+- It examines the body of a conversion operator as a method body.
 
-Newton's second law gives $[F] = M\,L\,T^{-2}$. Dropping one factor of time:
+A method group has no returned expression. Thus, when the return quantity of a method group does not agree with the
+delegate return, the diagnostic goes on the method group. With `delegate Metre Measure();` and `Second GetTime()`,
+`Measure m = GetTime;` is QNT004. The message is `Method returns {0}, but the delegate returns {1}`. For a generic
+method group such as `Func<Metre> f = Gen<Second>;` or `gs.Get` for a `G<Second> gs`, the analyzer uses the aliases
+written in the source. For a collection expression in a `return`, the diagnostic goes on the element.
+
+Newton's second law gives $[F] = M\,L\,T^{-2}$. In this formula, one factor of time is missing:
 
 ```csharp
 internal static Newton Force(Kilogram mass, Metre distance, Second time) => mass * distance / time;
@@ -289,26 +319,28 @@ internal static Newton Force(Kilogram mass, Metre distance, Second time) => mass
 error QNT004: Returned expression has quantity 'length^1 mass^1 time^-1', but the method returns 'length^1 mass^1 time^-2' (Newton). The value has an extra factor of 'time'.
 ```
 
-The sentence names the missing divisor. Divide by `time * time` to fix it.
+The sentence gives the missing divisor, so divide by `time * time` to correct the formula.
 
-A method that returns a plain `float` cannot return a quantity, for the same reason as `float x = pressure;`:
+A method that returns a plain `float` cannot return a quantity, because of the rule that is also applicable to
+`float x = pressure;`:
 
 ```csharp
 internal static float Raw(Pascal pressure) => pressure;
 // error QNT004: Returned expression has quantity 'length^-1 mass^1 time^-2' (Pascal), but the method returns 'unannotated scalar'
 ```
 
-A method declared to return `Kelvin` can return a raw `float`. The code fix changes the return type to a matching alias.
+A method declared to return `Kelvin` can return a raw `float`. The code fix changes the return type to an alias that
+agrees with the value.
 
-To rebuild a quantity from a plain number, such as `Math.Exp(logN)`, multiply it by a unit constant: `Math.Exp(logN) * Units.Mole`.
-See [Unit constants](catalog.md#unit-constants).
+To change a plain number, such as `Math.Exp(logN)`, back into a quantity, multiply it by a unit constant:
+`Math.Exp(logN) * Units.Mole`. Refer to [Unit constants](catalog.md#unit-constants).
 
 ## QNT005
 
 `Class '{0}' marked [UnitConversions] must be a static partial, non-generic, top-level class`
 
-The generator reports this at the class name when a `[UnitConversions]` class cannot receive conversions. It skips
-that class. The check runs only when the catalog has at least one quantity.
+The generator reports QNT005 at the class name when a `[UnitConversions]` class cannot get conversions, and it ignores
+that class. The check runs only when the catalog has a minimum of one quantity.
 
 ```csharp
 [Magnitudo.UnitConversions]
@@ -316,40 +348,47 @@ public static class Temperatures { }
 // error QNT005: Class 'Temperatures' marked [UnitConversions] must be a static partial, non-generic, top-level class
 ```
 
-Add `partial` so the generator can add the methods:
+Add `partial`, or else the generator cannot add the methods:
 
 ```csharp
 [Magnitudo.UnitConversions]
 public static partial class Temperatures { }
 ```
 
-A generic class needs its type parameters removed. A nested class needs to move to the top level.
+For a generic class, remove the type parameters. For a nested class, move it to the top level.
 
 ## QNT006
 
 `Argument of '{0}' has quantity {1}, but it must be dimensionless`
 
-The analyzer reports this on an argument of an exponential, logarithmic, trigonometric, or hyperbolic function. The
-functions are `Exp`, `Log`, `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Sinh`, `Cosh`, `Tanh`, `Asinh`, `Acosh`,
-`Atanh`, and their variants (`Exp2`, `ExpM1`, `Log10`, `LogP1`, `SinPi`, `SinCos`, and so on) on `Math`, `MathF`,
-`float`, and `double`. Every argument is checked, including the base in `Math.Log(a, newBase)`. Literal and unknown
-arguments pass.
+QNT006 is the unit check for functions that are correct only for a number without a unit. The analyzer reports it on
+an argument of an exponential, logarithmic, trigonometric, or hyperbolic function.
 
-`Pow` is checked in two cases. A variable exponent needs a dimensionless base and a dimensionless exponent. A
-constant exponent that is not a fraction with a denominator up to 12, such as `0.37`, needs a dimensionless base.
-The analyzer reports the base. A literal, unknown, or dimensionless base passes. A fraction such as `1.5` passes
-for any base, because it has a dimension rule.
+The functions are `Exp`, `Log`,
+`Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Sinh`, `Cosh`, `Tanh`, `Asinh`, `Acosh`, `Atanh`, and their variants.
+These functions are on `Math`, `MathF`, `float`, and `double`. Examples of the variants are `Exp2`, `ExpM1`, `Log10`,
+`LogP1`, `SinPi`, and `SinCos`. The analyzer examines all arguments. This includes the base in `Math.Log(a, newBase)`.
+Literal and unknown arguments give no diagnostic.
 
-A dimensioned base raised to a power like `0.37` has no unit. Empirical correlations hide this, because their
-constants absorb the unit. Divide the base by a reference value first:
+The analyzer examines `Pow` in two conditions. With a variable exponent, the base and the exponent must be
+dimensionless. With a constant exponent that is not a fraction with a denominator of 12 or less, such as `0.37`, the
+base must be dimensionless. The analyzer then reports the base. A literal, unknown, or dimensionless base gives no
+diagnostic. A fraction such as `1.5` gives no diagnostic for all bases, because the analyzer has a dimension rule for
+it.
+
+A power such as `0.37` of a base with a dimension has no unit. Empirical correlations do not show this,
+because their constants contain the unit. First, divide the base by a reference value:
 
 ```csharp
 MathF.Pow(pressure / referencePressure, 0.37f)
 ```
-`Lerp(a, b, t)` checks `t` only. QNT006 does not check `Atan2`. [QNT003](#qnt003) requires its two arguments to match.
 
-These functions are power series, so they add terms of every power of the argument. That is meaningful only when the
-argument has no dimension. An Arrhenius factor needs the activation energy divided by the thermal energy:
+For `Lerp(a, b, t)`, QNT006 examines only `t`. QNT006 does not examine `Atan2`. For `Atan2`, [QNT003](#qnt003) makes
+sure that its two arguments agree.
+
+These functions are power series, so they add terms of all powers of the argument. Terms of different powers have
+different units, so the sum is correct only when the argument has no dimension. For an Arrhenius factor, the argument
+must be the activation energy divided by the thermal energy:
 
 ```csharp
 internal static Ratio Arrhenius(Pascal activation, PascalPerMoleKelvin gasConstant, Kelvin t, Mole n) =>
@@ -360,10 +399,10 @@ internal static Ratio Arrhenius(Pascal activation, PascalPerMoleKelvin gasConsta
 error QNT006: Argument of 'MathF.Exp' has quantity 'amount^-1', but it must be dimensionless
 ```
 
-The amount of substance is missing from the denominator. Divide by `gasConstant * t * n` to fix it.
+The amount of substance is missing from the denominator, so divide by `gasConstant * t * n` to correct it.
 
-To take a log or a variable power of a quantity on purpose, divide it by a unit constant first, as in
-`Math.Log(pressure / Units.Pascal)`. The constant is exactly 1, so the value does not change. See
+To calculate a log or a variable power of a quantity on purpose, first divide the quantity by a unit constant, as in
+`Math.Log(pressure / Units.Pascal)`. The value of the constant is 1, so the value does not change. Refer to
 [Take logs and variable powers of a value in a unit](gotchas.md#take-logs-and-variable-powers-of-a-value-in-a-unit).
 
 The result of these functions is dimensionless, so `Metre m = MathF.Exp(raw);` is
@@ -373,30 +412,34 @@ The result of these functions is dimensionless, so `Metre m = MathF.Exp(raw);` i
 
 `Operator '{0}' combines {1} with an unannotated value, so the result is not checked`
 
-This rule is off by default. An unannotated value is unknown, and an unknown value never causes an error inside an
-expression. The result of `length + raw` is unknown, so every check downstream of it is also skipped. QNT007 lists
-those places.
+You can think of QNT007 as an audit that shows where the analyzer stops its checks. Its default setting is off. An
+unannotated value is unknown, and an unknown value does not cause an error in an expression. The result of
+`length + raw` is unknown, so the analyzer also does no checks on the code that uses this result. QNT007 shows those
+positions.
 
-The analyzer reports at the unknown operand when the other operand is known. A literal or a compile-time constant
-does not count as unknown, because it adopts the other operand's quantity. Two unknown operands are silent.
+The analyzer reports at the unknown operand when the other operand is known. A literal or a compile-time constant is
+not unknown, because it gets the other operand's quantity. Two unknown operands give no diagnostic.
 
 ```csharp
 Metre Shift(Metre length, float raw) => length + raw;
 // warning QNT007: Operator '+' combines 'length' (Metre) with an unannotated value, so the result is not checked
 ```
 
-The rule covers these constructs:
+The rule is applicable to these constructs:
 
-- The operators `+`, `-`, `%`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>`, and `>=`. String concatenation is excluded.
+- The operators `+`, `-`, `%`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>`, and `>=`. The rule is not applicable to string
+  concatenation.
 - The compound assignments `+=`, `-=`, `%=`, `*=`, and `/=` with a known target.
 - `Max`, `Min`, `Clamp`, `Hypot`, `IEEERemainder`, `Atan2`, `Lerp` endpoints, and scalar `FusedMultiplyAdd`.
-- The vector helpers that need matching operands, such as `Vector.Min`, `Vector.Multiply`, and `Vector.LessThan`.
+- The vector helpers that must have operands that agree, such as `Vector.Min`, `Vector.Multiply`, and
+  `Vector.LessThan`.
 
-The fix is to give the unknown value a quantity. Declare a typed local, such as `Metre shift = raw;`, or annotate the
-source. A hoisted `Vector<float> half` becomes `Vector<Ratio> half`.
+To correct the code, give the unknown value a quantity. Declare a typed local, such as `Metre shift = raw;`, or
+annotate the source. A `Vector<float> half` local becomes `Vector<Ratio> half`.
 
-QNT007 is meant for auditing code, not for always-on use. Raw values are normal at the edges of a program, so a
-project that adopts quantities step by step reports many warnings. Turn the rule on for a review, then turn it off:
+Use QNT007 for an audit of code, not as a rule that is always on. Raw values are usual at the boundaries of a program,
+so a project that starts to use quantities step by step gets many warnings. Enable the rule for an audit. Then disable
+it:
 
 ```ini
 [*.cs]
@@ -407,45 +450,48 @@ dotnet_diagnostic.QNT007.severity = warning
 
 `Cannot cast {0} to {1}`
 
-A cast to a catalog alias claims that quantity for the value. The claim is accepted for an unknown value, a literal, or
-a known value with the same dimension and a compatible kind. The analyzer reports a known value that differs. The
-message ends with the same factor sentence as QNT002 when the dimensions share a base dimension.
+You can think of a cast to a catalog alias as a message to the analyzer: "trust me, this is that quantity". The
+analyzer accepts the claim for an unknown value, a literal, or a known value with the same dimension and a compatible
+kind. It reports a known value that is different. The two dimensions can have one or more of the same base dimensions.
+Then the last sentence of the message is the same factor sentence as for QNT002.
 
 ```csharp
 Kelvin t = (Kelvin)pressure;
 // error QNT008: Cannot cast 'length^-1 mass^1 time^-2' (Pascal) to 'temperature' (Kelvin)
 ```
 
-The cast gives the alias's quantity to the expression even after the error, so one mistake reports once. These forms
-pass: `(Kelvin)raw`, `(Kelvin)293f`, `(Kelvin?)raw`, and `(Kelvin)temperature`. A cast can also attach a kind to a
-kindless value, as in `(NewtonMetre)(force * distance)`. A cast to a kinded alias of another kind, such as
-`(NewtonMetre)energy`, is QNT008.
+The cast gives the alias's quantity to the expression also after the error, so one mistake gives only one diagnostic.
+These casts give no diagnostic: `(Kelvin)raw`, `(Kelvin)293f`, `(Kelvin?)raw`, and `(Kelvin)temperature`. A cast can
+also attach a kind to a value without a kind, as in `(NewtonMetre)(force * distance)`. A cast to an alias with a kind,
+from a value with a different kind, such as `(NewtonMetre)energy`, is QNT008.
 
 A cast to a vector of an alias, such as `(Vector<Pascal>)v`, is a claim about the lane quantity. A known lane quantity
-that differs is QNT008.
+that is different is QNT008.
 
-A cast to a pointer type compares the pointee. `(Second*)lengths` for a `Metre*` is QNT008, and so is
-`(Metre*)(void*)times` for a `Second*`, because the cast keeps the pointee of its operand. A `void*` local that stores
-the pointer has no pointee, so `void* v = times; var p = (Metre*)v;` passes. A cast to a plain `float*` passes too.
-An integer drops the pointee in the same way. `(Metre*)(nint)times` and `(Metre*)(long)times` pass.
+A cast to a pointer type compares the pointee. `(Second*)lengths` for a `Metre*` is QNT008. `(Metre*)(void*)times` for
+a `Second*` is also QNT008, because the cast keeps the pointee of its operand. A `void*` local that contains the pointer
+has no pointee, so `void* v = times; var p = (Metre*)v;` gives no diagnostic. A cast to a plain `float*` also gives no
+diagnostic. An integer removes the pointee in the same way, so `(Metre*)(nint)times` and `(Metre*)(long)times` give no
+diagnostic.
 
-A cast through a user-defined conversion operator compares the cast target with the operator's return quantity. The
-operand is not part of that check. `(Second)span` is QNT008 when the operator returns `Metre`. The cast target is the
-claim for the expression, so `Second t = (Second)span;` reports only QNT008.
+A cast through a user-defined conversion operator compares the cast target with the operator's return quantity, and
+the operand is not part of that check. `(Second)span` is QNT008 when the operator returns `Metre`. The cast target is
+the claim for the expression, so `Second t = (Second)span;` gives only QNT008.
 
-Only a cast to an alias counts. A cast to `float` or `double` is transparent, so `float x = (float)pressure;` is still
-[QNT002](#qnt002). The `as` operator and pattern casts are not checked.
+QNT008 is applicable only to a cast to an alias. A cast to `float` or `double` keeps the quantity, so
+`float x = (float)pressure;` is [QNT002](#qnt002). The analyzer does not examine the `as` operator and pattern casts.
 
-The fix is to correct the value, or to convert it with a catalog conversion. Do not cast to change the unit.
+To correct the error, correct the value, or convert it with a catalog conversion. Do not use a cast to change the
+unit, because a cast changes the label and does not change the number.
 
 ## QNT009
 
 `'{0}' has quantity {1} from an alias, which other assemblies cannot see. Add {2}.`
 
-An alias erases to its primitive type in the compiled assembly. Code that references the library sees `float`, so the
-analyzer cannot check calls into it. The attribute carries the quantity in metadata. The rule reports a declaration that
-other assemblies can see and that has no attribute. That means a public or protected member, a protected internal
-member, or a member of a public type. A `private protected` member does not count.
+An alias erases to its primitive type in the compiled assembly. Code that refers to the library gets `float`, so the
+analyzer cannot examine calls into the library. The attribute keeps the quantity in metadata, so the rule reports a
+declaration that other assemblies can use and that has no attribute. This is a public or protected member, a protected
+internal member, or a member of a public type. The rule is not applicable to a `private protected` member.
 
 ```csharp
 public static void Set(Pascal pressure) { }
@@ -453,25 +499,28 @@ public static void Set(Pascal pressure) { }
 // cannot see. Add [Quantity("pressure")].
 ```
 
-A method that returns `Task<Alias>` or `ValueTask<Alias>` needs `[return: Quantity("id")]` too. The attribute
-describes the awaited value, which is the same quantity the analyzer reads for `await` inside the library.
+A method that returns `Task<Alias>` or `ValueTask<Alias>` must also have `[return: Quantity("id")]`. The attribute
+gives the quantity of the awaited value. This is the same quantity that the analyzer reads for `await` in the library.
 
-The rule covers fields, properties, indexers, method return types, and the parameters of methods, constructors,
-indexers, and delegates. It also covers the return type of a delegate and the return and parameter of a public
-conversion operator. It reports at the type in the declaration. A scalar alias, `Alias?`, and a lane vector such as
-`Vector<Pascal>` need `[Quantity]`. A collection of aliases, such as `Metre[]` or `List<Metre>`, needs
-`[ElementQuantity]`. A method return takes `[return: Quantity("pressure")]`. A generic type that holds no elements,
-such as `Func<Metre>` or `Lazy<Metre>`, is not reported, because no attribute can describe its type argument.
+The rule is applicable to fields, properties, indexers, method return types, and the parameters of methods,
+constructors, indexers, and delegates. It is also applicable to the return type of a delegate and the return and
+parameter of a public conversion operator.
 
-The fix is to add the attribute that the message names. The code fix does this.
+The diagnostic goes on the type in the declaration. A scalar alias, `Alias?`, and a lane vector such as
+`Vector<Pascal>` must have `[Quantity]`. A collection of aliases, such as `Metre[]` or `List<Metre>`, must have
+`[ElementQuantity]`. A method return gets `[return: Quantity("pressure")]`. The rule does not report a generic type
+without elements, such as `Func<Metre>` or `Lazy<Metre>`, because no attribute can give its type argument a quantity.
+
+To correct it, add the attribute that the message gives. The code fix does this.
 
 ```csharp
 public static void Set([Quantity("pressure")] Pascal pressure) { }
 ```
 
 A positional record parameter also declares a property. C# puts an unqualified attribute only on the parameter, so
-the generated property stays a plain `float` for other assemblies. The property needs its own
-`[property: Quantity("id")]`. The rule reports one QNT009 on the parameter type until both attributes exist.
+the generated property stays a plain `float` for other assemblies. The property must have its own
+`[property: Quantity("id")]`. The rule reports one QNT009 on the parameter type until the two attributes are on the
+parameter.
 
 ```csharp
 public sealed record Op(Kelvin Temperature);
@@ -481,25 +530,24 @@ public sealed record Op(Kelvin Temperature);
 public sealed record Op([Quantity("temperature")] [property: Quantity("temperature")] Kelvin Temperature);
 ```
 
-A property that the record body declares itself is an ordinary property. It carries its own `[Quantity]`, and the
-parameter needs only the parameter attribute.
+If the record body declares the property, it is a usual property. It has its own `[Quantity]`, and for the parameter,
+only the parameter attribute is necessary.
 
-The rule skips overrides and explicit interface implementations, because the base declaration holds the contract. It
-skips generated code. Events are not checked. The diagnostic
-carries the properties `Attribute`, `QuantityId`, and `Target` (`return`, `parameter`, or `member`) for the code fix.
-A record parameter adds `RecordProperty` (`true` when the property attribute is missing) and `ParameterMissing`
-(`true` when the parameter attribute is missing).
+The rule ignores overrides and explicit interface implementations, because the base declaration has the contract. It
+ignores generated code. It does not examine events. The diagnostic has the properties `Attribute`, `QuantityId`, and
+`Target` (`return`, `parameter`, or `member`) for the code fix. A record parameter adds `RecordProperty` (`true` when
+the property attribute is missing) and `ParameterMissing` (`true` when the parameter attribute is missing).
 
-An application that no other assembly references has no consumers. Turn the rule off for it with
+An application that no other assembly refers to has no consumers, so disable the rule for it with
 `dotnet_diagnostic.QNT009.severity = none` in `.editorconfig`.
 
 ## QNT010
 
 `'{0}' has quantity {1}, but '{2}' declares {3}`
 
-A member without a quantity inherits the quantity of the member it overrides or implements. A member that declares its
-own quantity must agree with that base member in dimension and kind. Otherwise code that calls the base member and code
-that calls the override would see different quantities for the same value.
+A member without a quantity gets the quantity of the member that it overrides or implements. A member that declares
+its own quantity must agree with that base member in dimension and kind. Or else, code that calls the base member and
+code that calls the override get different quantities for the same value.
 
 ```csharp
 class Base { public virtual Metre Size() => 1f; }
@@ -507,60 +555,64 @@ class Derived : Base { public override Second Size() => 1f; }
 // warning QNT010: 'Derived.Size' has quantity 'time' (Second), but 'Base.Size' declares 'length' (Metre)
 ```
 
-The rule covers properties, indexers, method returns, parameters, and element quantities. It compares every position of
-the written type, including tuple elements and the type arguments of a generic base. In `class D : B<Metre>`, an
-override of `T Get()` that returns `Second` reports. It reports at the type of the member or parameter. A member that conflicts with several base members gets one report for each. The fix is to change
-the quantity of the member or of the base member.
+The rule is applicable to properties, indexers, method returns, parameters, and element quantities. The analyzer
+compares each position of the written type, including tuple elements and the type arguments of a generic base. In
+`class D : B<Metre>`, an override of `T Get()` that returns `Second` gets QNT010. The diagnostic goes on the type of
+the member or parameter. A member that does not agree with more than one base member gets one diagnostic for each base
+member. To correct it, change the quantity of the member or of the base member.
 
-A member with no quantity of its own that implements interfaces with different quantities takes the first one and
-reports nothing. See [Quantities from several interfaces](missing.md#quantities-from-several-interfaces).
+If a member has no quantity of its own and implements interfaces with different quantities, it gets the first
+quantity, and the analyzer reports nothing. Refer to
+[Quantities from several interfaces](missing.md#quantities-from-several-interfaces).
 
 ## Code fixes
 
-`Magnitudo.Analyzers` ships a code fix assembly next to the analyzer. It lives in a separate assembly because an
-analyzer assembly must not reference the Roslyn workspace libraries. Each fix has a Fix All action for a document, a
-project, or a solution.
+`Magnitudo.Analyzers` contains a code fix assembly together with the analyzer. The code fixes are in a different
+assembly because an analyzer assembly must not refer to the Roslyn workspace libraries. Each code fix has a Fix All
+action for a document, a project, or a solution.
 
-| Diagnostic | Fix |
-| --- | --- |
-| [QNT002](#qnt002) | Changes the declared type of a local, field, or property to an alias that matches the value. |
-| [QNT003](#qnt003) | Casts an unannotated argument to an alias that matches the parameter. |
-| [QNT004](#qnt004) | Changes the return type of the method, local function, property, or indexer to an alias that matches the value. |
+| Diagnostic        | Fix                                                                                                                                           |
+|-------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| [QNT002](#qnt002) | Changes the declared type of a local, field, or property to an alias that agrees with the value.                                              |
+| [QNT003](#qnt003) | Casts an unannotated argument to an alias that agrees with the parameter.                                                                     |
+| [QNT004](#qnt004) | Changes the return type of the method, local function, property, or indexer to an alias that agrees with the value.                           |
 | [QNT009](#qnt009) | Adds `[Quantity("id")]`, `[ElementQuantity("id")]`, or `[return: Quantity("id")]`. A record parameter also gets `[property: Quantity("id")]`. |
 
-A fix offers one action per matching alias that has the same storage type as the code it changes. A `float` value gets
-`Kelvin` and a `double` value gets `Kelvin64`, because the other alias would change the value type. The QNT002 fix
-keeps a `?` on a nullable type and the trivia around the type. For an assignment `x = value;` it changes the
-declaration of `x` when `x` is a local in the same document.
+A code fix gives one action for each alias that agrees and that has the same storage type as the code that it
+changes. A `float` value gets `Kelvin` and a `double` value gets `Kelvin64`, because the other alias changes the value
+type. The QNT002 code fix keeps a `?` on a nullable type and the trivia around the type. For an assignment
+`x = value;`, it changes the declaration of `x` when `x` is a local in the same document.
 
-A fix offers nothing in these cases, because the change would be a guess:
+A code fix gives no action in these conditions, because it cannot know the correct change:
 
-- No alias matches the value.
+- No alias agrees with the value.
 - The mismatch is between collections, or between two known quantities in an argument (QNT003).
-- The declaration is `var`, shares one type with other variables, or has a generic, array, or `ref` type.
-- The method is `async`, or the return is inside a lambda.
-- The QNT003 argument is written with `in` or `ref`, because a cast cannot be passed by reference.
+- The declaration is `var`, declares more than one variable with one type, or has a generic, array, or `ref` type.
+- The method is `async`, or the return is in a lambda.
+- The QNT003 argument has `in` or `ref`, because C# cannot give a cast as a reference argument.
 
-The QNT003 cast adds parentheses when the argument is not a primary expression, as in `(Kelvin)(a + b)`. The QNT009 fix
-adds a new attribute list and never merges into an existing one. It writes `Quantity` when the file has
-`using Magnitudo;`, and `Magnitudo.Quantity` otherwise. It never adds a using directive.
+The QNT003 code fix adds parentheses when the argument is not a primary expression, as in `(Kelvin)(a + b)`. The QNT009
+code fix adds a new attribute list and does not put the attribute into an attribute list that the code has. It writes
+`Quantity` when the file has `using Magnitudo;`. If the file does not have this directive, it writes
+`Magnitudo.Quantity`. It does not add a using directive.
 
-Two attributes on a record parameter make the line long. The QNT009 fix reflows a positional record when the list has
-two or more parameters and the changed line is wider than 120 columns. Each parameter moves to its own line, one level
-deeper than the declaration. The fix keeps the line endings and tabs of the document. A list that already spans several
-lines keeps its layout.
+Two attributes on a record parameter make the line long. Thus, the QNT009 code fix can put each parameter of the
+positional record on its own line. It does this when the list has two or more parameters and the changed line is wider
+than 120 columns. The new lines are one level deeper than the declaration.
 
-Fix All adds every attribute of a document first. It then reflows each list once, so the fixes for separate parameters
-of one record do not conflict.
+The code fix keeps the line endings and tabs of the document. A
+list that is on more than one line keeps its layout.
 
-The analyzer passes the aliases to the fix as diagnostic properties. QNT002 and QNT004 carry `ValueAliases`. QNT003
-carries `ParameterAliases` when the argument is unannotated. QNT002 and QNT004 carry `Collection` for a collection
-mismatch.
+Fix All first adds all attributes of a document. Then it changes the layout of each list one time, so the code fixes
+for different parameters of one record agree.
+
+The analyzer gives the aliases to the code fix as diagnostic properties. QNT002 and QNT004 have `ValueAliases`. QNT003
+has `ParameterAliases` when the argument is unannotated. QNT002 and QNT004 have `Collection` for a collection mismatch.
 
 ## Severity and suppression
 
-These are ordinary Roslyn diagnostics. Magnitudo adds no controls of its own. Use `.editorconfig` to change a rule's
-severity for a project or folder:
+These are usual Roslyn diagnostics, and Magnitudo adds no controls of its own. Use `.editorconfig` to change a
+rule's severity for a project or folder:
 
 ```ini
 [*.cs]
@@ -568,7 +620,7 @@ dotnet_diagnostic.QNT003.severity = warning
 dotnet_diagnostic.QNT001.severity = none
 ```
 
-Use a pragma for a single statement:
+Use a pragma for one statement:
 
 ```csharp
 #pragma warning disable QNT001
@@ -576,5 +628,5 @@ return pressure + temperature;
 #pragma warning restore QNT001
 ```
 
-Each suppression is a hole in the analysis. A rule that needs suppressing in many places usually points to a missing
-catalog quantity or a missing annotation.
+Where you suppress a rule, you get no diagnostics from that rule. If you suppress a rule in many positions, the cause is
+usually a missing catalog quantity or a missing annotation.

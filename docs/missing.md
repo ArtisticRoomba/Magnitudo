@@ -1,69 +1,75 @@
 # What the analyzer does not check
 
-The analyzer stays quiet where it cannot see a quantity. The cases below produce no diagnostic. They are the usual
-reasons a mistake gets through.
+You can think of the analyzer as a tool that examines only the items that it can identify. Where it cannot find a
+quantity, it stops and returns an unknown result, and an unknown value does not cause an error. The conditions below
+give no diagnostic, and they are the usual causes when the analyzer does not find an error.
 
 ## Unknown results
 
-- Methods with plain `float` parameters and return types. Calling them is fine, but the result has no quantity.
-- Every other `Math` or `MathF` method outside the
+- Methods with plain `float` parameters and return types. Calls to these methods are correct, but the result has no
+  quantity.
+- All other `Math` or `MathF` methods that are not in the
   [table of combinations](how-it-works.md#how-quantities-combine), such as `Floor` and `Round`. Exponential,
-  logarithmic, and trigonometric functions are not in this group. Their results are dimensionless.
-- A root of a quantity whose exponents do not divide. `Math.Sqrt(area)` is a length, but `Math.Sqrt(distance)` and
-  `Math.Cbrt(area)` are unknown. `RootN` with a variable degree is unknown too.
+  logarithmic, and trigonometric functions are not in this group, because their results are dimensionless.
+- A root of a quantity with exponents that are not divisible by the degree of the root. `Math.Sqrt(area)` is a length,
+  but `Math.Sqrt(distance)` and `Math.Cbrt(area)` are unknown. `RootN` with a variable degree is also unknown.
 - `Pow` of a quantity with a constant fractional exponent that gives a non-integer exponent. `Math.Pow(length, 1.5)` is
-  unknown. A constant that is not a fraction with a denominator up to 12 reports
-  [QNT006](diagnostics.md#qnt006) on a base with a dimension. The base needs a reference value first, as in
+  unknown. A constant that is not a fraction with a denominator of 12 or less causes [QNT006](diagnostics.md#qnt006) on
+  a base with a dimension. The correct expression divides the base by a reference value first, as in
   `Math.Pow(pressure / referencePressure, 0.37)`.
-- Bitwise operators and shifts. The one exception is `&` on vectors, which keeps the quantity of the operand that is
-  not a mask. `Interlocked.And` and `Interlocked.Or` follow the same rule, so their results are unknown.
-- `var` locals initialized from unknown values.
+- Bitwise operators and shifts. Only `&` on vectors keeps a quantity: the quantity of the operand that is not a mask.
+  `Interlocked.And` and `Interlocked.Or` use the same rule, so their results are unknown.
+- `var` locals with an unknown initializer.
 
 ## Vector code
 
-- Vector helper methods outside the [helper table](how-it-works.md#vector-helper-methods). That covers
-  bit casts such as `AsVectorSingle` and `As<T, U>`, `BitwiseOr`, `Xor`, and shifts.
+- Vector helper methods that are not in the [helper table](how-it-works.md#vector-helper-methods). This includes bit
+  casts such as `AsVectorSingle` and `As<T, U>`, `BitwiseOr`, `Xor`, and shifts.
 - Hardware intrinsics such as `Avx.Add`, `Sse.Multiply`, `AdvSimd.Add`, and `Fma.MultiplyAdd`.
-- Masks. Comparison results have no quantity, so a mask turned back into a value, as in `AsVectorSingle(mask) * x`,
-  is unknown.
+- Masks. Comparison results have no quantity, so a mask that the code changes back into a value, as in
+  `AsVectorSingle(mask) * x`, is unknown.
 - Generic helpers. `Load<T>(T[] values, int i) => new Vector<T>(values, i)` returns an unknown vector, because `T` is
-  `float` at the call site. Load with `new Vector<float>(values, i)` directly, or write one helper per quantity.
-- `MemoryMarshal.Cast` assigned to a local with a declared type that writes a plain lane, as in
+  `float` at the call site. Use `new Vector<float>(values, i)` directly for the load, or write one helper for each
+  quantity.
+- `MemoryMarshal.Cast` that the code assigns to a local with a declared type that writes a plain lane, as in
   `ReadOnlySpan<Vector<float>> d = ...`. The assignment has a plain side, so the quantity is lost. Write
-  `ReadOnlySpan<Vector<Pascal>>`. A `var` local keeps the quantity.
+  `ReadOnlySpan<Vector<Pascal>>` as the type. A `var` local keeps the quantity.
 - Components of `Vector2`, `Vector3`, and `Vector4`. `.X` has no quantity.
-- Lanes that hold different quantities, such as an interleaved `xyzw` layout. A vector has one lane quantity.
+- Lanes that contain different quantities, such as an interleaved `xyzw` layout. A vector has one lane quantity.
 
 ## Constructs without a quantity
 
-- Whole collections and other shared positions with a plain side. `Metre[] xs = raw;`, `float[] xs = lengths;`, and
-  `Plain(pascals)` pass, because a shared position needs a known quantity on both sides. An element of a literal
-  follows the scalar rule, so `float[] xs = [length];` is QNT002.
-- Inferred type arguments. `Pick(length, time)` for `T Pick<T>(T a, T b)` has an unknown result and reports nothing.
-  `Pick(length, raw)` does not check `raw`.
-- A method group parameter with a plain `float` on either side. Both sides need a known quantity.
-- A downcast to a generic type that is not a base of the value. The analyzer cannot map the type arguments.
-- Checks inside generic bodies. `T` is unknown there, as in `Vector<T>` helpers and generic math.
-- A `dynamic` value. `dynamic d = length;` is silent, and later reads of `d` have no quantity.
-- Flow-sensitive quantities. The first initializer fixes a `var` local, and later writes do not change it.
+- Full collections and other shared positions with a plain side. `Metre[] xs = raw;`, `float[] xs = lengths;`, and
+  `Plain(pascals)` give no diagnostic, because the analyzer compares a shared position only when the two sides have a
+  known quantity. The scalar rule is applicable to an element of a literal, so `float[] xs = [length];` is QNT002.
+  [Positions below the root](how-it-works.md#positions-below-the-root) gives the rule.
+- Inferred type arguments. `Pick(length, time)` for `T Pick<T>(T a, T b)` has an unknown result and gives no
+  diagnostic. The analyzer does not examine `raw` in `Pick(length, raw)`.
+- A method group parameter with a plain `float` on one of the two sides. The two sides must have a known quantity.
+- A downcast to a generic type that is not a base of the value. The analyzer cannot map the type arguments of the
+  two types.
+- Checks in generic bodies. `T` is unknown there, as in `Vector<T>` helpers and generic math.
+- A `dynamic` value. `dynamic d = length;` gives no diagnostic, and later reads of `d` have no quantity.
+- Quantities that change with control flow. The first initializer sets the quantity of a `var` local, and later
+  assignments do not change it.
 - String concatenation. `"p=" + pressure + " T=" + temperature` is not a sum.
 
 ## Quantities from several interfaces
 
-A member that implements interface members with different quantities and declares none takes the first one. The
-analyzer reports nothing. The order is the overridden member, then the interfaces in the order that Roslyn lists them.
-Declare the quantity on the member to make the choice explicit. [QNT010](diagnostics.md#qnt010) then reports each
-base member that disagrees.
+If a member implements interface members with different quantities and declares no quantity, it gets the first
+quantity, and the analyzer reports nothing. The order is the overridden member, then the interfaces in the order that
+Roslyn gives them. To select the quantity, declare it on the member. Then
+[QNT010](diagnostics.md#qnt010) reports each base member that does not agree.
 
 ## Code the analyzer skips
 
-- Generated code. Roslyn treats `*.g.cs` files and files marked `<auto-generated/>` as generated.
-- Code in other assemblies, unless its declarations carry `[Quantity]` or `[ElementQuantity]`. A library gets
-  [QNT009](diagnostics.md#qnt009) for public API that lacks them.
-- Nested positions in other assemblies. An attribute describes only the root and the element, so a
-  `Dictionary<Metre, Second>` from a library is not checked per type argument.
+- Generated code. Roslyn identifies `*.g.cs` files and files with `<auto-generated/>` as generated code.
+- Code in other assemblies, unless its declarations have `[Quantity]` or `[ElementQuantity]`. A library gets
+  [QNT009](diagnostics.md#qnt009) for public API that does not have these attributes.
+- Nested positions in other assemblies. An attribute gives only the root and the element quantity, so the analyzer
+  does not examine each type argument of a `Dictionary<Metre, Second>` from a library.
 
 ## Not in the model
 
 - Fractional exponents. Exponents are integers, so a catalog cannot declare $L^{1/2}$.
-- Two meanings for one dimension. See [Gotchas](gotchas.md#same-dimension-different-meaning).
+- Two meanings for one dimension. Refer to [Gotchas](gotchas.md#same-dimension-different-meaning).

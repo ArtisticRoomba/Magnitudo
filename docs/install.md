@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes a project from no Magnitudo to its first build error.
+This page gives the steps from a project without Magnitudo to its first build error.
 
 ## Add the packages
 
@@ -11,18 +11,20 @@ This page takes a project from no Magnitudo to its first build error.
 </ItemGroup>
 ```
 
-`Magnitudo` holds the `[Quantity]` and `[ElementQuantity]` attributes. Your compiled code references them, so it is a
-normal dependency. `Magnitudo.Analyzers` holds the generator, the analyzer, and the code fixes. It runs only inside the compiler, so
-`PrivateAssets="all"` keeps it out of your consumers' dependency graph.
+`Magnitudo` contains the `[Quantity]` and `[ElementQuantity]` attributes. Your compiled code refers to them, so it is a
+usual dependency. `Magnitudo.Analyzers` contains the generator, the analyzer, and the code fixes. It runs only in the
+compiler, so `PrivateAssets="all"` keeps it out of the dependency graph of your consumers.
 
-Both packages always ship with the same version. Do not mix versions.
+The two packages always have the same version, so use the same version for the two packages.
 
 ## Requirements
 
-The `Magnitudo` package targets `netstandard2.0` and `net10.0`, so it works from .NET Framework 4.6.1 and later.
+The target frameworks of the `Magnitudo` package are `netstandard2.0` and `net10.0`, so the package operates on .NET
+Framework 4.6.1 and later.
 
-The generated aliases are `global using` directives, which need C# 10 or later. Projects that target .NET Framework or
-`netstandard` default to C# 7.3, so set the language version:
+The generated aliases are `global using` directives, and these directives are available only in C# 10 or later. The
+default language version of a project with a .NET Framework or `netstandard` target is C# 7.3, so set the language
+version:
 
 ```xml
 <PropertyGroup>
@@ -30,19 +32,19 @@ The generated aliases are `global using` directives, which need C# 10 or later. 
 </PropertyGroup>
 ```
 
-The analyzer needs a compiler that supports Roslyn 4.0. Use one of these or a later release:
+For the analyzer, a compiler with Roslyn 4.0 or later is necessary. Use one of these tools or a later release:
 
 | Tool | Minimum version |
 | --- | --- |
 | .NET SDK | 6.0 |
 | Visual Studio | 2022 17.0 |
 
-An older compiler reports warning CS8032 and skips the analyzer. No aliases are generated, so every alias in your
-code is an unknown type.
+A compiler with a Roslyn version before 4.0 gives warning CS8032 and does not run the analyzer. The generator then
+makes no aliases, so each alias in your code is an unknown type.
 
 ## Write a catalog
 
-Create a file with the `.magnitudo` extension and pass it to the compiler:
+Make a file with the `.magnitudo` extension. Then give the file to the compiler:
 
 ```xml
 <ItemGroup>
@@ -59,13 +61,13 @@ gasCoefficient | PascalPerMoleKelvin | global::System.Single | mass=1,length=-1,
 ```
 
 Each line is a quantity: a stable ID, the alias name, the storage type, and the dimension. The dimension is a list of
-exponents or an expression over other quantities, such as `force / area`. The [catalog format](catalog.md) covers every
-field.
+exponents or an expression of other quantities, such as `force / area`. The [catalog format](catalog.md) page gives
+all the fields.
 
 ### Start from the SI catalog
 
-The package ships the SI quantities, so a project can skip the base and derived lines. Set one property and the
-aliases `Metre`, `Second`, `Pascal`, `Newton`, and the rest exist:
+The package contains the SI quantities, so a project can use them as its base and derived lines. Set this
+property to get the aliases `Metre`, `Second`, `Pascal`, `Newton`, and the remaining SI aliases:
 
 ```xml
 <PropertyGroup>
@@ -73,12 +75,14 @@ aliases `Metre`, `Second`, `Pascal`, `Newton`, and the rest exist:
 </PropertyGroup>
 ```
 
-Do not redeclare those aliases in your own catalog. Your catalog can add lines that reference SI IDs, as in
-`wavenumber | Wavenumber | float | 1 / length`. The [SI catalog](catalog.md#si-catalog) section lists what it contains.
+Do not declare those aliases again in your own catalog. Your catalog can add lines that refer to SI IDs, as in
+`wavenumber | Wavenumber | float | 1 / length`. The [SI catalog](catalog.md#si-catalog) section shows what the SI
+catalog contains.
 
 ## Use the aliases
 
-The generator emits one `global using` per line, so `Metre`, `Kelvin`, `Pascal`, and the rest are now types in every file:
+The generator emits one `global using` for each line, so `Metre`, `Kelvin`, `Pascal`, and the other aliases are types
+in all files:
 
 ```csharp
 internal static Pascal IdealGasPressure(Mole amount, Kelvin temperature, PascalPerMoleKelvin coefficient)
@@ -87,13 +91,13 @@ internal static Pascal IdealGasPressure(Mole amount, Kelvin temperature, PascalP
 }
 ```
 
-This compiles because the exponents of the three factors add up to a pressure. Change one `*` to `+` and the build
-fails with [QNT001](diagnostics.md#qnt001).
+This code compiles because the product of the three factors has the dimension of a pressure. If you change one `*` to
+`+`, the build gives error [QNT001](diagnostics.md#qnt001).
 
 ## Annotate public API
 
-Aliases vanish from compiled metadata. Another assembly that calls a `Pascal` method sees a plain `float`. Put the
-quantity in an attribute on any public declaration that other assemblies call:
+Aliases are not in compiled metadata, so a different assembly that calls a `Pascal` method gets a plain `float`. Put the
+quantity in an attribute on each public declaration that other assemblies call:
 
 ```csharp
 [return: Quantity("pressure")]
@@ -102,18 +106,20 @@ public static float Pressure([Quantity("amount")] float amount, [Quantity("tempe
 public static void Fill([ElementQuantity("length")] float[] heights) { ... }
 ```
 
-Inside one assembly, the alias is enough.
+In one assembly, the alias is sufficient.
 
 ## Migrate existing code
 
-A large codebase rarely compiles clean on the first build. Downgrade the noisiest rule while you add annotations:
+A large codebase usually has errors on the first build. Thus, decrease the severity of the rule that gives the most
+errors while you add annotations:
 
 ```ini
 [*.cs]
 dotnet_diagnostic.QNT003.severity = warning
 ```
 
-Plain `float` code compiles without errors until it meets a quantity. Passing it to a quantity parameter is
-[QNT003](diagnostics.md#qnt003), and storing a quantity in it is [QNT002](diagnostics.md#qnt002), including `total +=
-pressure`. Start at storage boundaries such as fields, arrays, and public methods. Work inward from there. [How
-Magnitudo works](how-it-works.md) explains which positions accept unannotated values.
+Plain `float` code compiles without errors until you use it with a quantity. If you give it to a quantity parameter,
+the result is [QNT003](diagnostics.md#qnt003). If you write a quantity to it, the result is
+[QNT002](diagnostics.md#qnt002), and this includes `total +=
+pressure`. Start at storage boundaries such as fields, arrays, and public methods. Then continue to the code in
+these boundaries. [How Magnitudo works](how-it-works.md) shows which positions accept unannotated values.
