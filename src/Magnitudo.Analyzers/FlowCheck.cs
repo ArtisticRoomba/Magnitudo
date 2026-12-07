@@ -541,7 +541,8 @@ public sealed partial class DimensionalAnalysisAnalyzer
                         return;
                 }
             }
-            else if (target.Kind != ShadowKind.Array || value.Kind != ShadowKind.Array)
+            else if (target.Kind is not (ShadowKind.Array or ShadowKind.Pointer) ||
+                     value.Kind != target.Kind)
             {
                 return;
             }

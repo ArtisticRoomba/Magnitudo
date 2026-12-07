@@ -9245,6 +9245,116 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
+    public async Task FixedStatementPointsAtTheElementsOfItsSource()
+    {
+        const string source = """
+                              using System;
+
+                              internal struct Holder
+                              {
+                                  internal Metre Length;
+                              }
+
+                              internal static unsafe class Physics
+                              {
+                                  internal static void Valid(
+                                      Metre[] lengths, Span<Metre> span, float[] raws, ref Holder holder, string text)
+                                  {
+                                      fixed (Metre* p = lengths) { Metre a = *p; }
+                                      fixed (Metre* p = span) { Metre a = p[1]; }
+                                      fixed (Metre* p = &holder.Length) { Metre a = *p; }
+                                      fixed (Metre* p = &lengths[0], q = &lengths[1]) { Metre a = *q; }
+                                      fixed (Metre* p = raws) { }
+                                      fixed (float* p = lengths) { Second a = *p; }
+                                      fixed (char* p = text) { }
+                                  }
+
+                                  internal static void Invalid(
+                                      Metre[] lengths, Second[] times, Span<Metre> span, ref Holder holder)
+                                  {
+                                      fixed (Metre* p = lengths) { Second a = *p; }
+                                      fixed (Metre* p = span) { Second a = p[1]; }
+                                      fixed (Metre* p = &holder.Length) { Second a = *p; }
+                                      fixed (Metre* p = times) { }
+                                      fixed (Metre* p = &times[0]) { }
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(new[] { "QNT002 *p", "QNT002 p[1]", "QNT002 *p", "QNT002 times", "QNT002 &times[0]" }));
+
+        Assert.That(
+            diagnostics[3].GetMessage(),
+            Is.EqualTo("Cannot assign 'pointee of time' (Second) to 'pointee of length' (Metre)"));
+    }
+
+    [Test]
+    public async Task PointerAssignmentComparesThePointee()
+    {
+        const string source = """
+                              internal static unsafe class Physics
+                              {
+                                  internal static void Use(Metre* lengths, Second* times, float* raws)
+                                  {
+                                      Metre* a = lengths;
+                                      Metre* b = times;
+                                      Metre* c = raws;
+                                      float* d = lengths;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics.Select(item => $"{item.Id} {SpanText(item)}"), Is.EqualTo(new[] { "QNT002 times" }));
+    }
+
+    [Test]
+    public async Task PointerCastComparesThePointee()
+    {
+        const string source = """
+                              internal static unsafe class Physics
+                              {
+                                  internal static void Use(Metre* lengths, Second* times, float* raws)
+                                  {
+                                      var a = (Metre*)lengths;
+                                      var b = (Second*)lengths;
+                                      var c = (Metre*)raws;
+                                      var d = (Metre*)(void*)times;
+                                      void* stored = times;
+                                      var e = (Metre*)stored;
+                                      var f = (Metre*)(nint)times;
+                                      var g = (Metre*)(long)times;
+                                      var h = (Metre*)(byte*)times;
+                                  }
+
+                                  internal static void Functions(
+                                      delegate*<Second, Second> seconds, delegate*<Metre, Metre> lengths)
+                                  {
+                                      var i = (delegate*<Metre, Metre>)(nint)seconds;
+                                      var j = (delegate*<Metre, Metre>)lengths;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT008 (Second*)lengths",
+                    "QNT008 (Metre*)(void*)times",
+                    "QNT008 (Metre*)(byte*)times"
+                }));
+    }
+
+    [Test]
     public async Task LaterLambdaKeepsTheTypeArgumentThatAnArgumentBound()
     {
         const string source = """
@@ -14797,6 +14907,71 @@ public sealed class DimensionalAnalysisAnalyzerTests
         Assert.That(
             diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
             Is.EqualTo(new[] { "QNT002 a[0]", "QNT002 time" }));
+    }
+
+    [Test]
+    public async Task PointerAccessTakesTheQuantityOfThePointedAtType()
+    {
+        const string source = """
+                              internal static unsafe class Physics
+                              {
+                                  internal static void Invalid(Metre length, Second time, Metre* lengths, float* raw)
+                                  {
+                                      Second a = lengths[0];
+                                      Second b = *lengths;
+                                      *lengths = time;
+                                      lengths[0] = time;
+                                      *(lengths + 1) = time;
+                                      *raw = length;
+                                      raw[0] = length;
+                                  }
+
+                                  internal static void Valid(Metre length, Metre* lengths, float* raw, Metre** table)
+                                  {
+                                      *lengths = length;
+                                      lengths[1] = length;
+                                      *(lengths + 1) = length;
+                                      *lengths++ = length;
+                                      Metre a = *lengths;
+                                      Metre b = lengths[0];
+                                      Metre c = *table[0];
+                                      float d = *raw;
+                                      *raw = 5f;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(item => $"{item.Id} {SpanText(item)}"),
+            Is.EqualTo(
+                new[]
+                {
+                    "QNT002 lengths[0]", "QNT002 *lengths", "QNT002 *lengths = time", "QNT002 lengths[0] = time",
+                    "QNT002 *(lengths + 1) = time", "QNT002 *raw = length", "QNT002 raw[0] = length"
+                }));
+    }
+
+    [Test]
+    public async Task PointerReadsPassToAParameterOfTheSameQuantity()
+    {
+        const string source = """
+                              internal static unsafe class Physics
+                              {
+                                  private static void TakeMetre(Metre value) { }
+
+                                  internal static void Valid(Metre* lengths)
+                                  {
+                                      TakeMetre(*lengths);
+                                      TakeMetre(lengths[2]);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(diagnostics, Is.Empty);
     }
 
     [Test]

@@ -330,7 +330,9 @@ A known quantity cannot become unknown. `float x = pressure;` would drop the uni
 A cast to an alias is a claim. It gives an unknown value or a literal the alias's quantity. A known value must already
 have the same dimension and a compatible kind, or the cast is [QNT008](diagnostics.md#qnt008). The cast can add a kind
 to a kindless value, as in `(NewtonMetre)(force * distance)`. The analyzer reads the cast type as written, so a cast to
-`Vector<Pascal>` claims the lane quantity the same way.
+`Vector<Pascal>` claims the lane quantity the same way. A cast to a pointer type compares the pointee, so
+`(Second*)lengths` for a `Metre*` is QNT008. A cast through an integer, as in `(Metre*)(nint)times`, ends the shape of
+the pointer and passes.
 
 ### Positions below the root
 
@@ -431,6 +433,14 @@ the call itself and checks each argument.
   `ReadOnlySpan<Second> r = lengthSpan;` is QNT002, and `ReadOnlySpan<float> r = lengthSpan;` passes.
 - A member of an anonymous object keeps the quantity of its initializer. The member writes no type, so an implicit
   array in it has no slot to check against.
+- A pointer has the shape of the type it points at. With `Metre* p`, `*p` and `p[i]` are lengths on both sides of an
+  assignment. `*p = time` is [QNT002](diagnostics.md#qnt002), and `Second s = *p;` is too. A `float*` is a plain target,
+  so `*raw = length` is QNT002 for the lost unit.
+- `&length` points at a length, also in a `var` declaration. Two pointers view the same storage, so `Metre* p = times;`
+  for a `Second*` is QNT002. A pointer to a plain `float` on either side passes.
+- A `fixed` statement points at the elements of its source. `fixed (Metre* p = lengths)`, `fixed (Metre* p = span)`, and
+  `fixed (Metre* p = &length)` give lengths. `fixed (Metre* p = times)` is QNT002 on `times`, because the pointer would
+  read seconds as lengths. A string and a type with its own `GetPinnableReference` give no quantity.
 - A `with` expression has the shape of its operand.
 - `await` reads the result of any awaitable, including a custom one. `Second s = await t;` is QNT002 for a
   `Task<Metre>`.

@@ -297,10 +297,17 @@ public sealed partial class DimensionalAnalysisAnalyzer
         {
             rootInferred = false;
             var original = operation;
-            if (FindExplicitCast(operation) is { } explicitCast &&
-                ReadType(((CastExpressionSyntax)explicitCast.Syntax).Type, explicitCast.Type) is
+            if (FindExplicitCast(operation) is { } explicitCast)
+            {
+                // An integer holds an address and no pointee, so the cast ends the shape of its operand.
+                if (explicitCast.Operand.Type is IPointerTypeSymbol or IFunctionPointerTypeSymbol &&
+                    IsAddressInteger(explicitCast.Type))
+                    return Shadow.Leaf(explicitCast.Type, QuantityValue.Unknown);
+
+                if (ReadType(((CastExpressionSyntax)explicitCast.Syntax).Type, explicitCast.Type) is
                     { Kind: not (ShadowKind.Leaf or ShadowKind.Opaque or ShadowKind.TypeParameter) } cast)
-                return FillUnknown(cast, ShadowOf(explicitCast.Operand));
+                    return FillUnknown(cast, ShadowOf(explicitCast.Operand));
+            }
 
             operation = UnwrapShadowOperation(operation);
             switch (operation)
@@ -472,6 +479,13 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 }
                 case { } stackAlloc when stackAlloc.Kind == OperationKind.None && IsStackAllocSyntax(stackAlloc.Syntax):
                     return StackAllocShadow(stackAlloc);
+                case IBinaryOperation { Type: IPointerTypeSymbol, OperatorMethod: null } pointerSum:
+                    // Pointer arithmetic keeps the pointee: `p + 1` points at the same type as `p`.
+                    return InferredShadow(pointerSum.LeftOperand.Type is IPointerTypeSymbol
+                        ? pointerSum.LeftOperand
+                        : pointerSum.RightOperand);
+                case IIncrementOrDecrementOperation { Type: IPointerTypeSymbol } step:
+                    return InferredShadow(step.Target);
                 case IIncrementOrDecrementOperation { OperatorMethod: { IsStatic: true } stepMethod } userStep
                     when IsQuantityOperator(stepMethod):
                     return OperatorResultShadow(stepMethod, new[] { userStep.Target });
@@ -479,6 +493,16 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     when IsQuantityOperator(stepMethod):
                     // A C# 14 instance operator changes its target in place, so the value keeps the target shadow.
                     return InferredShadow(userStep.Target);
+                case { } pointerAccess when IsPointerAccess(pointerAccess):
+                    rootInferred = true;
+                    return PointeeShadow(pointerAccess);
+                case IAddressOfOperation { Reference: not IMethodReferenceOperation } address:
+                    // `&length` points at a `Metre`, also when the pointer goes into a `var`.
+                    rootInferred = true;
+                    return Shadow.Pointer(address.Type, InferredShadow(address.Reference));
+                case { Kind: OperationKind.None, Type: IPointerTypeSymbol pinned } pin when IsFixedInitializer(pin):
+                    rootInferred = true;
+                    return PinnedShadow(pin, pinned);
                 case ITupleOperation tuple:
                 {
                     // A target-typed literal such as `(1, null)` has no natural type. The conversion gives it.
@@ -561,6 +585,53 @@ public sealed partial class DimensionalAnalysisAnalyzer
                 INamedTypeSymbol named => named.TypeArguments.Any(MentionsTypeParameter),
                 _ => false
             };
+        }
+
+        // Roslyn 4.0 has no interface for `*p` or `p[i]`. The operation has kind None, and its first child is the
+        // pointer.
+        private static bool IsPointerAccess(IOperation operation)
+        {
+            return operation.Kind == OperationKind.None &&
+                   operation.Syntax is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.PointerIndirectionExpression }
+                       or ElementAccessExpressionSyntax &&
+                   GetFirstChild(operation)?.Type is IPointerTypeSymbol;
+        }
+
+        // The initializer of a `fixed` declaration wraps the pinned value, which is an array, a span, `&x`, or a string.
+        // Roslyn 4.0 gives it no interface, only the pointer type and one child.
+        private static bool IsFixedInitializer(IOperation operation)
+        {
+            return operation.Parent is IVariableInitializerOperation &&
+                   operation.Syntax.Parent?.Parent?.Parent?.Parent is FixedStatementSyntax;
+        }
+
+        // `fixed (Metre* p = lengths)` points at the elements of `lengths`, and `fixed (Metre* p = &x)` at `x`. Another
+        // pinned value, such as a string or a type with `GetPinnableReference`, gives no shadow.
+        private Shadow PinnedShadow(IOperation pin, ITypeSymbol pointerType)
+        {
+            if (GetFirstChild(pin) is not { } pinned)
+                return Shadow.Opaque;
+
+            var value = InferredShadow(pinned);
+            if (value.Kind == ShadowKind.Pointer)
+                return value;
+
+            var element = value.Kind == ShadowKind.Array ||
+                          value.Type is INamedTypeSymbol named && LaneVectors.IsSpanOrMemory(named)
+                ? ElementOf(value)
+                : Shadow.Opaque;
+
+            return element.Kind == ShadowKind.Opaque ? Shadow.Opaque : Shadow.Pointer(pointerType, element);
+        }
+
+        // The shadow of the pointed-at type, as `Metre* p` writes it. A pointer that has no pointer shadow, such as a
+        // stored `void*`, gives a plain leaf, because the unit of the target is unknown.
+        private Shadow PointeeShadow(IOperation access)
+        {
+            if (GetFirstChild(access) is { } pointer && InferredShadow(pointer) is { Kind: ShadowKind.Pointer } shadow)
+                return shadow.Children[0];
+
+            return Shadow.Leaf(UnwrapNullable(access.Type), QuantityValue.Unknown);
         }
 
         // `values[^1]` on a type with a `Length` or `Count` and an `int` indexer. The compiler indexes with an
@@ -716,6 +787,12 @@ public sealed partial class DimensionalAnalysisAnalyzer
             }
         }
 
+        private static bool IsAddressInteger(ITypeSymbol? type)
+        {
+            return type?.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_UInt64
+                or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
+        }
+
         // Keeps the shape of the cast type and takes the quantity of the operand where the cast writes none.
         private static Shadow FillUnknown(Shadow cast, Shadow operand)
         {
@@ -725,7 +802,7 @@ public sealed partial class DimensionalAnalysisAnalyzer
                     return !cast.Quantity.IsKnown && operand.Kind == ShadowKind.Leaf && operand.Quantity.IsKnown
                         ? cast.WithQuantity(operand.Quantity)
                         : cast;
-                case ShadowKind.Array or ShadowKind.Named
+                case ShadowKind.Array or ShadowKind.Named or ShadowKind.Pointer
                     when operand.Kind == cast.Kind && operand.Children.Length == cast.Children.Length:
                 {
                     var builder = ImmutableArray.CreateBuilder<Shadow>(cast.Children.Length);

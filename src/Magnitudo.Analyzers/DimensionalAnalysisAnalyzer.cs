@@ -923,7 +923,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 case IIncrementOrDecrementOperation { OperatorMethod: { } stepMethod } userStep
                     when IsQuantityOperator(stepMethod):
                     return LeafQuantity(ShadowOf(userStep), null);
-                case IIncrementOrDecrementOperation step:
+                case IIncrementOrDecrementOperation { Type: not IPointerTypeSymbol } step:
                     // `x++` adds a literal 1, so the value has the quantity of `x`, also absolute.
                     return Infer(step.Target);
                 case ILocalReferenceOperation local:
@@ -964,6 +964,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 case { } when (int)operation.Kind == ImplicitIndexerReferenceKind:
                 case IAssignmentOperation { Target: not IDiscardOperation }
                     when operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation:
+                case { Kind: OperationKind.None } when IsPointerAccess(operation):
                     return LeafQuantity(ShadowOf(operation), null);
                 case IInvocationOperation invocation:
                 {

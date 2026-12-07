@@ -201,12 +201,19 @@ Do not edit released sections by hand pretty please.
 - An anonymous type keeps its member quantities through LINQ.
   `Second s = lengths.Select(x => new { V = x }).First().V;`, the same query written with `select new { ... }`, and
   `new[] { lengths }.SelectMany(row => row).First()` compiled before and now report QNT002.
+- A pointer has the quantity of the type it points at. `Second s = *p;` and `*p = time` for a `Metre*` compiled before
+  and now report QNT002. A write to a `float*` still reports the lost unit.
 - `%` and `%=` now need operands of one quantity, like `-`. `length % time` compiled before and now reports QNT001, and
   `length %= time` reports QNT002. The result has the quantity of the dividend. `Math.IEEERemainder`,
   `MathF.IEEERemainder`, and `float.Ieee754Remainder` check their arguments like `Min` and `Max`.
 - `++` and `--` now keep the quantity of the operand. `Second s = length++;` compiled before and now reports QNT002. A
   user-defined `operator ++` or `operator --` gives the declared return of the operator, and `Interlocked.Increment`
   and `Interlocked.Decrement` return the quantity of the location.
+- A cast to a pointer type is now compared by pointee. `(Second*)lengths` for a `Metre*` and `(Metre*)(void*)times`
+  for a `Second*` compiled before and now report QNT008. A cast of a stored `void*` local or of an integer, as in
+  `(Metre*)(nint)times`, passes.
+- A `fixed` statement and a pointer assignment are now checked against the pointee. `fixed (Metre* p = times)` and
+  `Metre* p = secondsPointer;` compiled before and now report QNT002.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
   `from x in lengths from Second y in raws select y` has `Second` elements.
@@ -343,8 +350,9 @@ Do not edit released sections by hand pretty please.
 - A collection expression for a `[CollectionBuilder]` type no longer takes a plain element from `IEnumerable<float>`.
   With `Create(ReadOnlySpan<Metre>)`, `Built b = [length];` reported QNT002 before and now passes.
 - The analyzer no longer reports a false QNT003 for the results of the new rules. `Take(lengths.Sum())`,
-  `Take(Volatile.Read(ref length))`, and `Take((await Task.WhenAll(one, two))[0])` for a `Take(Metre length)`
-  parameter pass.
+  `Take(Volatile.Read(ref length))`, `Take((await Task.WhenAll(one, two))[0])`, and `Take(*p)` for a
+  `Take(Metre length)` parameter pass.
+- A write through a `Metre*` no longer reports a false QNT002. `*p = length` and `p[0] = length` pass.
 - The analyzer no longer reports a false QNT003 for `++` and `--`. `Take(length++)`, `Take(--length)`, and
   `Take(Interlocked.Increment(ref count))` pass for a parameter of the same quantity.
 - A null-conditional access keeps the shape of its member. `var a = holder?.Arr; Take(a[0]);` and
@@ -394,13 +402,14 @@ Do not edit released sections by hand pretty please.
 
 ### Other
 
-- A mismatch below the root now names its position. A delegate reads `'return of length'` or
-  `'parameter #1 of length'`, and another generic type reads `'type argument T of length'`. These positions read
-  `'elements of length'` before, and QNT010 read them as `'length'`. The message of a collection element, a tuple
+- A mismatch below the root now names its position. A pointer reads `'pointee of length'`, a delegate reads
+  `'return of length'` or `'parameter #1 of length'`, and another generic type reads `'type argument T of length'`.
+  These positions read `'elements of length'` before, and QNT010 read them as `'length'`. The message of a collection element, a tuple
   element, and the root is the same. The value of a dictionary reads `'type argument TValue of length'`.
 - The docs are rewritten and expanded. This covers the catalog, diagnostics, gotchas, how-it-works, missing, and install
   pages, and the README.
 - The missing page no longer lists `AsSpan` or slices as unchecked.
+- The missing page no longer lists pointer access as unchecked.
 
 ### Internal
 

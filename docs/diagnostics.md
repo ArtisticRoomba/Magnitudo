@@ -173,9 +173,9 @@ Metre[] heights = pressures;
 
 The analyzer reports this only when both element quantities are known. A plain `float[]` on either side is silent.
 
-The message names the innermost position of the mismatch. A collection reads `elements of`, and a delegate reads
-`return of` or `parameter #1 of`. Any other generic type reads `type argument` with the name of the type parameter. So
-does a dictionary, because its entry has a key beside the value:
+The message names the innermost position of the mismatch. A collection reads `elements of`, a pointer reads
+`pointee of`, and a delegate reads `return of` or `parameter #1 of`. Any other generic type reads
+`type argument` with the name of the type parameter. So does a dictionary, because its entry has a key beside the value:
 
 ```csharp
 Func<Second> f = getLength;        // getLength is a Func<Metre>
@@ -420,6 +420,11 @@ kindless value, as in `(NewtonMetre)(force * distance)`. A cast to a kinded alia
 
 A cast to a vector of an alias, such as `(Vector<Pascal>)v`, is a claim about the lane quantity. A known lane quantity
 that differs is QNT008.
+
+A cast to a pointer type compares the pointee. `(Second*)lengths` for a `Metre*` is QNT008, and so is
+`(Metre*)(void*)times` for a `Second*`, because the cast keeps the pointee of its operand. A `void*` local that stores
+the pointer has no pointee, so `void* v = times; var p = (Metre*)v;` passes. A cast to a plain `float*` passes too.
+An integer drops the pointee in the same way. `(Metre*)(nint)times` and `(Metre*)(long)times` pass.
 
 A cast through a user-defined conversion operator compares the cast target with the operator's return quantity. The
 operand is not part of that check. `(Second)span` is QNT008 when the operator returns `Metre`. The cast target is the
