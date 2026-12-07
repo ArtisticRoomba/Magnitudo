@@ -183,12 +183,13 @@ $$
 | --- | --- | --- |
 | `a * b`, `a / b` | Exponents added or subtracted | None |
 | `a + b`, `a - b` | The common dimension | [QNT001](diagnostics.md#qnt001) if they differ |
+| `a % b` | The dimension of `a`. Never absolute. | QNT001 if they differ |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Not a quantity | QNT001 if they differ |
 | `-a`, `+a`, `(a)`, casts to `float`, `double`, or a non-alias type | The operand's quantity | None |
 | `(Kelvin)a`, a cast to a catalog alias or a vector of one such as `(Vector<Pascal>)a` | The alias's quantity | [QNT008](diagnostics.md#qnt008) if `a` is known and differs |
 | `c ? a : b`, `a ?? b` | The common dimension, otherwise unknown. A branch that throws is skipped. | QNT001 if both branches are known and differ |
 | `x switch { ... }` | The common dimension of the arms, otherwise unknown | QNT001 if two known arms differ. Arms that throw are skipped. |
-| `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot` on `Math`, `MathF`, `float`, or `double`. `MaxNumber`, `MinNumber`, `MaxMagnitudeNumber`, and `MinMagnitudeNumber` on `float` or `double` only. | The common dimension. `Hypot` is never absolute. The others stay absolute when every known argument is absolute. | [QNT003](diagnostics.md#qnt003) if arguments differ |
+| `Abs`, `Clamp`, `Max`, `MaxMagnitude`, `Min`, `MinMagnitude`, `Hypot`, `IEEERemainder`, `Ieee754Remainder` on `Math`, `MathF`, `float`, or `double`. `MaxNumber`, `MinNumber`, `MaxMagnitudeNumber`, and `MinMagnitudeNumber` on `float` or `double` only. | The common dimension. `Hypot` and the remainders are never absolute. The others stay absolute when every known argument is absolute. | [QNT003](diagnostics.md#qnt003) if arguments differ |
 | `CopySign(x, y)` on `Math`, `MathF`, `float`, or `double` | $[x]$ | None, because `y` only supplies a sign |
 | `Sqrt(x)` on `Math`, `MathF`, `float`, or `double` | $[x]^{1/2}$ when every exponent of $[x]$ is even, otherwise unknown | None |
 | `Cbrt(x)` | $[x]^{1/3}$ when every exponent is divisible by 3, otherwise unknown | None |
@@ -487,6 +488,13 @@ errors for the same reason, and `total *= ratio` is not. String concatenation wi
 A user-defined operator is a call. The analyzer checks each operand against the parameter, as seen through the generic
 type. With `operator +(Vec<T>, Vec<T>)`, `Vec<Metre> + Vec<Second>` is QNT003 on the right operand. A C# 14
 `operator +=` checks its value the same way. The result has the quantity of the operator return.
+
+`%` is a subtraction for dimensions. A remainder only makes sense for a divisor of the same quantity, so `length % time`
+is [QNT001](diagnostics.md#qnt001) and `length %= time` is QNT002. A literal takes the quantity of the other operand.
+The result has the quantity of the dividend, with the kind kept when both sides agree. The result is never absolute.
+The remainder of a point such as a `Kelvin` by a period is a step inside the period, so `t % period` is a difference.
+The analyzer does not report an absolute dividend. `IEEERemainder` and `Ieee754Remainder` follow the same rule as
+`Min` and `Max`, so mismatched arguments are [QNT003](diagnostics.md#qnt003).
 
 A tuple comparison checks each position. `(length, time) == (time, length)` is QNT001 once for each mismatched position.
 

@@ -18,7 +18,7 @@ help, so they get none. Equal dimensions with different kinds get no sentence. S
 | ID | Title | Reported when |
 | --- | --- | --- |
 | [QNT000](#qnt000) | Invalid units catalog | A `.magnitudo` line cannot be parsed or is invalid. |
-| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, a comparison, a constant or relational pattern, `?:`, `??`, `switch`, an implicit array, `Equals`, `CompareTo`, `Task.WhenAll`, or a join key combines different dimensions. |
+| [QNT001](#qnt001) | Incompatible quantities | `+`, `-`, `%`, a comparison, a constant or relational pattern, `?:`, `??`, `switch`, an implicit array, `Equals`, `CompareTo`, `Task.WhenAll`, or a join key combines different dimensions. |
 | [QNT002](#qnt002) | Incompatible quantity assignment | An assigned value does not match the target's quantity. |
 | [QNT003](#qnt003) | Incompatible argument quantity | An argument does not match the parameter's quantity. |
 | [QNT004](#qnt004) | Incompatible return quantity | A returned value does not match the declared return quantity. |
@@ -65,7 +65,7 @@ type, and a conversion scale or offset that is zero or out of range for its stor
 
 `Operator '{0}' cannot combine {1} and {2}`
 
-The analyzer reports this on `+`, `-`, `==`, `!=`, `<`, `<=`, `>`, or `>=` when both operands are known and their
+The analyzer reports this on `+`, `-`, `%`, `==`, `!=`, `<`, `<=`, `>`, or `>=` when both operands are known and their
 dimensions differ. It also reports operands with equal dimensions and conflicting kinds, such as `torque + energy`.
 Two absolute quantities (`affine`) added together, or an absolute quantity subtracted from a relative one, are also
 QNT001. The message marks absolute quantities as in `temperature (absolute)`. See
@@ -384,9 +384,9 @@ Metre Shift(Metre length, float raw) => length + raw;
 
 The rule covers these constructs:
 
-- The operators `+`, `-`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>`, and `>=`. String concatenation is excluded.
-- The compound assignments `+=`, `-=`, `*=`, and `/=` with a known target.
-- `Max`, `Min`, `Clamp`, `Hypot`, `Atan2`, `Lerp` endpoints, and scalar `FusedMultiplyAdd`.
+- The operators `+`, `-`, `%`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>`, and `>=`. String concatenation is excluded.
+- The compound assignments `+=`, `-=`, `%=`, `*=`, and `/=` with a known target.
+- `Max`, `Min`, `Clamp`, `Hypot`, `IEEERemainder`, `Atan2`, `Lerp` endpoints, and scalar `FusedMultiplyAdd`.
 - The vector helpers that need matching operands, such as `Vector.Min`, `Vector.Multiply`, and `Vector.LessThan`.
 
 The fix is to give the unknown value a quantity. Declare a typed local, such as `Metre shift = raw;`, or annotate the

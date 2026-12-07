@@ -15,9 +15,8 @@ reasons a mistake gets through.
   unknown. A constant that is not a fraction with a denominator up to 12 reports
   [QNT006](diagnostics.md#qnt006) on a base with a dimension. The base needs a reference value first, as in
   `Math.Pow(pressure / referencePressure, 0.37)`.
-- The `%` operator, bitwise operators, shifts, `++`, and `--`. The one exception is `&` on vectors, which keeps the
-  quantity of the operand that is not a mask. `Interlocked.And` and `Interlocked.Or` follow the same rule, so their
-  results are unknown.
+- Bitwise operators, shifts, `++`, and `--`. The one exception is `&` on vectors, which keeps the quantity of the
+  operand that is not a mask. `Interlocked.And` and `Interlocked.Or` follow the same rule, so their results are unknown.
 - `var` locals initialized from unknown values.
 
 ## Vector code

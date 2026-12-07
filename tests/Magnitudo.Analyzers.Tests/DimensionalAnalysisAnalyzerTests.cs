@@ -764,34 +764,12 @@ public sealed class DimensionalAnalysisAnalyzerTests
             Is.EqualTo("Cannot assign 'length' (Metre) to 'time' (Second)"));
     }
 
-    [Test]
-    public async Task InterlockedAndAndOrProduceUnknown()
-    {
-        const string source = """
-                              using System.Threading;
-
-                              internal static class Physics
-                              {
-                                  internal static void Run(ref Count count)
-                                  {
-                                      Bytes a = Interlocked.And(ref count, 3);
-                                      Bytes b = Interlocked.Or(ref count, 3);
-                                  }
-                              }
-                              """;
-
-        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, IntegerCatalog);
-
-        Assert.That(diagnostics, Is.Empty);
-    }
-
-    [TestCase("count % bytes")]
     [TestCase("count & bytes")]
     [TestCase("count | bytes")]
     [TestCase("count ^ bytes")]
     [TestCase("count << bytes")]
     [TestCase("count >> bytes")]
-    public async Task RemainderBitwiseAndShiftOperatorsProduceUnknown(string expression)
+    public async Task BitwiseAndShiftOperatorsProduceUnknown(string expression)
     {
         string source = $$"""
                           internal static class Physics
@@ -811,7 +789,7 @@ public sealed class DimensionalAnalysisAnalyzerTests
     }
 
     [Test]
-    public async Task RemainderOfMismatchedQuantitiesHasNoDiagnostic()
+    public async Task RemainderOfMismatchedQuantitiesIsReported()
     {
         const string source = """
                               internal static class Physics
@@ -824,6 +802,195 @@ public sealed class DimensionalAnalysisAnalyzerTests
                               """;
 
         ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT001 distance % time" }));
+    }
+
+    [Test]
+    public async Task RemainderChecksTheOperandsLikeASum()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Metre width, Second time)
+                                  {
+                                      Second a = length % width;
+                                      Metre b = length % width;
+                                      Metre c = length % time;
+                                      Metre d = time % length;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 length % width", "QNT001 length % time", "QNT001 time % length" }));
+
+        Assert.That(diagnostics[1].GetMessage(), Does.Contain("'%'"));
+    }
+
+    [Test]
+    public async Task RemainderWithALiteralTakesTheOtherQuantity()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length)
+                                  {
+                                      Metre a = length % 2f;
+                                      Metre b = 10f % length;
+                                      Second c = length % 2f;
+                                      Second d = 10f % length;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 length % 2f", "QNT002 10f % length" }));
+    }
+
+    [Test]
+    public async Task RemainderOfAnAbsoluteQuantityIsADifference()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Kelvin t, KelvinDelta period)
+                                  {
+                                      KelvinDelta a = t % period;
+                                      KelvinDelta b = t % t;
+                                      Kelvin c = t % period;
+                                      var sum = (t % period) + t;
+                                      var twice = (t % t) + (t % t);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, TemperatureCatalog);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task RemainderKeepsTheKindWhenBothSidesAgree()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(NewtonMetre torque, NewtonMetre other, Joule energy)
+                                  {
+                                      var kept = torque % other;
+                                      Joule bad = kept;
+                                      var mixed = torque % 2f;
+                                      Joule alsoBad = mixed;
+                                      var clash = torque % energy;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, KindCatalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 kept", "QNT002 mixed", "QNT001 torque % energy" }));
+    }
+
+    [Test]
+    public async Task RemainderAssignmentChecksTheValueLikeSubtractionAssignment()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, Metre width, Second time)
+                                  {
+                                      length %= width;
+                                      length %= time;
+                                      length %= 2f;
+                                      Second s = length %= width;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EqualTo(new[] { "QNT002 length %= time", "QNT002 length %= width" }));
+    }
+
+    [TestCase("MathF.IEEERemainder(length, width)")]
+    [TestCase("(float)Math.IEEERemainder(length, width)")]
+    [TestCase("float.Ieee754Remainder(length, width)")]
+    public async Task IeeeRemainderHasTheQuantityOfTheDividend(string expression)
+    {
+        string source = $$"""
+                          using System;
+
+                          internal static class Physics
+                          {
+                              internal static void Run(Metre length, Metre width, Second time)
+                              {
+                                  Metre ok = {{expression}};
+                                  Second bad = {{expression}};
+                                  Metre mismatch = MathF.IEEERemainder(length, time);
+                              }
+                          }
+                          """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EquivalentTo(new[] { "QNT002 " + expression, "QNT003 time" }));
+    }
+
+    [Test]
+    public async Task RemainderReportsAnUncheckedOperand()
+    {
+        const string source = """
+                              internal static class Physics
+                              {
+                                  internal static void Run(Metre length, float raw)
+                                  {
+                                      Metre a = length % raw;
+                                      Metre b = raw % length;
+                                      Metre c = length % 2f;
+                                      length %= raw;
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzeWithUnchecked(source, Catalog);
+
+        Assert.That(
+            diagnostics.Select(diagnostic => $"{diagnostic.Id} {SpanText(diagnostic)}"),
+            Is.EquivalentTo(new[] { "QNT007 raw", "QNT007 raw", "QNT007 raw" }));
+    }
+
+    [Test]
+    public async Task InterlockedAndAndOrProduceUnknown()
+    {
+        const string source = """
+                              using System.Threading;
+
+                              internal static class Physics
+                              {
+                                  internal static void Run(ref Count count)
+                                  {
+                                      Bytes a = Interlocked.And(ref count, 3);
+                                      Bytes b = Interlocked.Or(ref count, 3);
+                                  }
+                              }
+                              """;
+
+        ImmutableArray<Diagnostic> diagnostics = await Analyze(source, IntegerCatalog);
 
         Assert.That(diagnostics, Is.Empty);
     }

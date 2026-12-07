@@ -582,7 +582,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             var target = Infer(targetOperation);
             var value = Infer(valueOperation);
             if (kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract
-                    or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide &&
+                    or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder &&
                 target.IsKnown)
             {
                 // An unannotated target is QNT002 territory, so only a known target counts here.
@@ -621,7 +621,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             var left = target.IsKnown ? target : QuantityValue.LiteralScalar;
             var result = kind switch
             {
-                BinaryOperatorKind.Add or BinaryOperatorKind.Subtract => value,
+                BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Remainder => value,
                 BinaryOperatorKind.Multiply => left.Multiply(value),
                 BinaryOperatorKind.Divide => left.Divide(value),
                 _ => QuantityValue.Unknown
@@ -997,7 +997,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                     {
                         return PreserveQuantity(
                             invocation.Arguments.Select(argument => Infer(argument.Value)),
-                            invocation.TargetMethod.Name != "Hypot");
+                            invocation.TargetMethod.Name is not ("Hypot" or "IEEERemainder" or "Ieee754Remainder"));
                     }
 
                     if (IsLinqAggregate(invocation.TargetMethod))
@@ -1086,6 +1086,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 BinaryOperatorKind.Subtract => MergeSum(left, right, true),
                 BinaryOperatorKind.Multiply => left.Multiply(right),
                 BinaryOperatorKind.Divide => left.Divide(right),
+                BinaryOperatorKind.Remainder => MergeRemainder(left, right),
                 BinaryOperatorKind.And when LaneVectors.IsLaneVector(binary.Type) => MaskMerge(left, right),
                 _ => QuantityValue.Unknown
             };
@@ -1419,6 +1420,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
             return kind is
                 BinaryOperatorKind.Add
                 or BinaryOperatorKind.Subtract
+                or BinaryOperatorKind.Remainder
                 or BinaryOperatorKind.Equals
                 or BinaryOperatorKind.NotEquals
                 or BinaryOperatorKind.LessThan
@@ -1651,7 +1653,7 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
 
             return method.Name is "Abs" or "Clamp" or "CopySign" or "Hypot" or "Max" or "MaxMagnitude"
                 or "MaxMagnitudeNumber" or "MaxNumber" or "Min" or "MinMagnitude" or "MinMagnitudeNumber"
-                or "MinNumber";
+                or "MinNumber" or "IEEERemainder" or "Ieee754Remainder";
         }
 
         private static string GetOperatorText(IBinaryOperation operation)
@@ -1764,6 +1766,29 @@ public sealed partial class DimensionalAnalysisAnalyzer : DiagnosticAnalyzer
                 return QuantityValue.Unknown;
 
             return QuantityValue.AreCompatible(left, right) ? QuantityValue.Combine(left, right) : QuantityValue.Unknown;
+        }
+
+        /// <summary>
+        ///     Combines the operands of <c>%</c>.
+        /// </summary>
+        /// <remarks>
+        ///     A remainder has the quantity of the dividend, and the divisor must match it, so the rule is that of
+        ///     <c>-</c> without the point arithmetic. A literal takes the quantity of the other side. The kind stays
+        ///     when both sides agree. The result is never absolute, because the remainder of a point is a step
+        ///     within a period, not a point. The analyzer does not report an absolute dividend.
+        /// </remarks>
+        private static QuantityValue MergeRemainder(QuantityValue left, QuantityValue right)
+        {
+            if (left.IsLiteralScalar)
+                return right.WithoutAffine();
+
+            if (right.IsLiteralScalar)
+                return left.WithoutAffine();
+
+            if (!left.IsKnown || !right.IsKnown || !QuantityValue.AreCompatible(left, right))
+                return QuantityValue.Unknown;
+
+            return QuantityValue.Combine(left, right).WithoutAffine();
         }
 
         /// <summary>

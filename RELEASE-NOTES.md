@@ -201,6 +201,9 @@ Do not edit released sections by hand pretty please.
 - An anonymous type keeps its member quantities through LINQ.
   `Second s = lengths.Select(x => new { V = x }).First().V;`, the same query written with `select new { ... }`, and
   `new[] { lengths }.SelectMany(row => row).First()` compiled before and now report QNT002.
+- `%` and `%=` now need operands of one quantity, like `-`. `length % time` compiled before and now reports QNT001, and
+  `length %= time` reports QNT002. The result has the quantity of the dividend. `Math.IEEERemainder`,
+  `MathF.IEEERemainder`, and `float.Ieee754Remainder` check their arguments like `Min` and `Max`.
 - A query with several `from` clauses and `SelectMany` with a result selector keep the quantities of their range
   variables. `Metre m = (from x in lengths from y in times select y).First();` compiled before and now reports QNT002.
   `from x in lengths from Second y in raws select y` has `Second` elements.
