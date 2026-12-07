@@ -24,6 +24,12 @@ Do not edit released sections by hand pretty please.
 
 ### Internal
 
+*None yet*
+
+## 0.5.0-beta.2
+
+### Internal
+
 - The code fix tests now pass on a Windows checkout with CRLF line endings.
 
 ## 0.5.0-beta.1
