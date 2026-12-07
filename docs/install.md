@@ -6,8 +6,8 @@ This page gives the steps from a project without Magnitudo to its first build er
 
 ```xml
 <ItemGroup>
-    <PackageReference Include="Magnitudo" Version="0.4.0-beta.1"/>
-    <PackageReference Include="Magnitudo.Analyzers" Version="0.4.0-beta.1" PrivateAssets="all"/>
+    <PackageReference Include="Magnitudo" Version="0.5.0-beta.1"/>
+    <PackageReference Include="Magnitudo.Analyzers" Version="0.5.0-beta.1" PrivateAssets="all"/>
 </ItemGroup>
 ```
 

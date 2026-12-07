@@ -8,6 +8,28 @@ Do not edit released sections by hand pretty please.
 
 ### Breaking changes
 
+*None yet*
+
+### New features
+
+*None yet*
+
+### Bugfixes
+
+*None yet*
+
+### Other
+
+*None yet*
+
+### Internal
+
+*None yet*
+
+## 0.5.0-beta.1
+
+### Breaking changes
+
 - The default `UnitConversions` class now exists for every catalog, including catalogs without conversion lines. A
   project that grants `InternalsVisibleTo` to another catalog project can hit CS0436. Mark a class `[UnitConversions]`
   to avoid it.
