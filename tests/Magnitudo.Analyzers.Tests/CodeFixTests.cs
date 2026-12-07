@@ -577,8 +577,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "    public static Pascal Value;",
                 "    [Quantity(\"pressure\")]\n    public static Pascal Value;")));
     }
@@ -599,8 +599,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "    [System.Obsolete]\n",
                 "    [System.Obsolete]\n    [Quantity(\"pressure\")]\n")));
     }
@@ -620,8 +620,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "    public static Pascal Get",
                 "    [return: Quantity(\"pressure\")]\n    public static Pascal Get")));
     }
@@ -638,8 +638,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "public delegate Pascal",
                 "[return: Quantity(\"pressure\")]\npublic delegate Pascal")));
     }
@@ -659,8 +659,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "    public static implicit operator Pascal",
                 "    [return: Quantity(\"pressure\")]\n    public static implicit operator Pascal")));
     }
@@ -681,8 +681,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "    public static Task<Pascal> Get",
                 "    [return: Quantity(\"pressure\")]\n    public static Task<Pascal> Get")));
     }
@@ -702,8 +702,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "    public static Metre[] Values;",
                 "    [ElementQuantity(\"length\")]\n    public static Metre[] Values;")));
     }
@@ -723,8 +723,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "    public Metre this",
                 "    [Quantity(\"length\")]\n    public Metre this")));
     }
@@ -848,8 +848,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "[System.CLSCompliant(true)]\n",
                 "[System.CLSCompliant(true)]\n    [Quantity(\"pressure\")]\n")));
     }
@@ -870,8 +870,8 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
-            Is.EqualTo(source.Replace(
+            fixedSource.Replace("\r\n", "\n"),
+            Is.EqualTo(source.Replace("\r\n", "\n").Replace(
                 "// old\n",
                 "// old\n    [Quantity(\"pressure\")]\n")));
     }
@@ -1004,14 +1004,14 @@ public sealed class CodeFixTests
         var fixedSource = await CodeFixTestHelper.ApplyFix(QuantityAttribute, source, "QNT009");
 
         Assert.That(
-            fixedSource,
+            fixedSource.Replace("\r\n", "\n"),
             Is.EqualTo(
                 """
                 public record Segment(
                     [Magnitudo.Quantity("length")] [property: Magnitudo.Quantity("length")] Metre Start,
                     Metre End,
                     Second Duration);
-                """));
+                """.Replace("\r\n", "\n")));
     }
 
     [Test]
